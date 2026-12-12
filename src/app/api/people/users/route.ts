@@ -1,0 +1,137 @@
+import { NextRequest, NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { getDb } from "@/db";
+import { users } from "@/db/schema";
+import { getEnv } from "@/lib/env";
+import { recordAudit } from "@/lib/audit";
+import { checkLastHodSafeguard, requireAuthorizedUser } from "@/lib/auth/permissions";
+import { revokeAllSessionsForUser } from "@/lib/auth/session";
+import { USER_ROLES } from "@/lib/settings/defaults";
+
+const UpdateUserSchema = z.object({
+  id: z.string().trim().min(1),
+  action: z.enum(["update", "suspend", "reactivate", "revoke"]),
+  name: z.string().trim().min(2).max(120).optional(),
+  role: z.enum(USER_ROLES).optional(),
+  section: z.string().trim().max(80).nullable().optional(),
+  sectionHead: z.boolean().optional(),
+  campusScope: z.string().trim().max(120).nullable().optional(),
+  dailyTarget: z.coerce.number().int().min(0).max(20).optional(),
+});
+
+export async function PATCH(request: NextRequest) {
+  const env = await getEnv();
+  const auth = await requireAuthorizedUser(env.DB, "people.manage");
+  if ("response" in auth) return auth.response;
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
+  }
+
+  const parsed = UpdateUserSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message || "Invalid account update." },
+      { status: 400 }
+    );
+  }
+
+  const input = parsed.data;
+  const db = getDb(env.DB);
+  const rows = await db.select().from(users).where(eq(users.id, input.id)).limit(1);
+  const target = rows[0];
+  if (!target) {
+    return NextResponse.json({ error: "User account not found." }, { status: 404 });
+  }
+
+  const nextRole = input.role ?? target.role;
+  let nextStatus = target.status;
+  if (input.action === "suspend") nextStatus = "Suspended";
+  else if (input.action === "revoke") nextStatus = "Revoked";
+  else if (input.action === "reactivate") nextStatus = "Active";
+
+  const safeguard = await checkLastHodSafeguard(env.DB, target, nextRole, nextStatus);
+  if (!safeguard.allowed) {
+    return NextResponse.json({ error: safeguard.reason }, { status: 409 });
+  }
+
+  const nowIso = new Date().toISOString();
+  const oldSnapshot = {
+    name: target.name,
+    role: target.role,
+    section: target.section,
+    sectionHead: target.sectionHead,
+    campusScope: target.campusScope,
+    dailyTarget: target.dailyTarget,
+    status: target.status,
+    revokedAt: target.revokedAt,
+  };
+
+  if (input.action === "suspend" || input.action === "revoke") {
+    const revokedAt = input.action === "revoke" ? nowIso : target.revokedAt;
+    await db
+      .update(users)
+      .set({ status: nextStatus, revokedAt })
+      .where(eq(users.id, target.id));
+
+    const droppedSessions = await revokeAllSessionsForUser(env.DB, target.id);
+    await recordAudit(env.DB, {
+      actorUserId: auth.user.id,
+      actorEmail: auth.user.email,
+      action: input.action === "revoke" ? "user_revoked" : "user_suspended",
+      entityType: "user",
+      entityId: target.id,
+      oldValue: oldSnapshot,
+      newValue: { ...oldSnapshot, status: nextStatus, revokedAt, droppedSessions },
+    });
+
+    return NextResponse.json({ ok: true, droppedSessions });
+  }
+
+  if (input.action === "reactivate") {
+    await db
+      .update(users)
+      .set({ status: "Active", revokedAt: null })
+      .where(eq(users.id, target.id));
+
+    await recordAudit(env.DB, {
+      actorUserId: auth.user.id,
+      actorEmail: auth.user.email,
+      action: "user_reactivated",
+      entityType: "user",
+      entityId: target.id,
+      oldValue: oldSnapshot,
+      newValue: { ...oldSnapshot, status: "Active", revokedAt: null },
+    });
+
+    return NextResponse.json({ ok: true });
+  }
+
+  const updated = {
+    name: input.name ?? target.name,
+    role: nextRole,
+    section: input.section !== undefined ? input.section || null : target.section,
+    sectionHead: input.sectionHead ?? target.sectionHead,
+    campusScope:
+      input.campusScope !== undefined ? input.campusScope || null : target.campusScope,
+    dailyTarget: input.dailyTarget ?? target.dailyTarget,
+  };
+
+  await db.update(users).set(updated).where(eq(users.id, target.id));
+
+  await recordAudit(env.DB, {
+    actorUserId: auth.user.id,
+    actorEmail: auth.user.email,
+    action: "user_updated",
+    entityType: "user",
+    entityId: target.id,
+    oldValue: oldSnapshot,
+    newValue: { ...updated, status: target.status },
+  });
+
+  return NextResponse.json({ ok: true });
+}

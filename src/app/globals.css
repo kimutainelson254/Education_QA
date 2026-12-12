@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-public-sans), system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-literata), Georgia, serif;
+  --color-elm-navy: #1B1361;
+  --color-elm-gold: #C9A227;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

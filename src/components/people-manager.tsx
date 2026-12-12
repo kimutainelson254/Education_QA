@@ -1,0 +1,791 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  Copy,
+  Laptop,
+  MailPlus,
+  RefreshCw,
+  ShieldBan,
+  ShieldCheck,
+  UserCog,
+  Users,
+} from "lucide-react";
+
+interface ActiveDevice {
+  id: string;
+  userAgent: string | null;
+  ipHint: string | null;
+  lastSeenAt: string;
+}
+
+interface UserRecord {
+  id: string;
+  email: string;
+  name: string;
+  role: "HOD" | "QUASO" | "Data Analyst" | "Education Manager";
+  section: string | null;
+  sectionHead: boolean;
+  campusScope: string | null;
+  dailyTarget: number;
+  status: "Active" | "Suspended" | "Revoked";
+  revokedAt: string | null;
+  lastLoginAt: string | null;
+  createdAt: string;
+  activeSessions: ActiveDevice[];
+}
+
+interface InvitationRecord {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  section: string | null;
+  sectionHead: boolean;
+  campusScope: string | null;
+  dailyTarget: number;
+  invitedBy: string;
+  expiresAt: string;
+  acceptedAt: string | null;
+  cancelledAt: string | null;
+  createdAt: string;
+  state: "Pending" | "Accepted" | "Expired" | "Cancelled";
+}
+
+function formatNairobi(iso: string | null): string {
+  if (!iso) return "Never";
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Africa/Nairobi",
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
+
+function statusPillClass(status: string): string {
+  switch (status) {
+    case "Active":
+    case "Accepted":
+      return "bg-[#EEF6E2] text-[#24400A] border-[#CFE5AE]";
+    case "Pending":
+      return "bg-[#EEEDF7] text-[#1B1361] border-[#CFCDE0]";
+    case "Suspended":
+    case "Expired":
+      return "bg-[#FDF3E1] text-[#8A5300] border-[#F3D9A6]";
+    default:
+      return "bg-[#FDECEA] text-[#B42318] border-[#F1B7B1]";
+  }
+}
+
+export function PeopleManager({ currentUserId }: { currentUserId: string }) {
+  const [users, setUsers] = useState<UserRecord[]>([]);
+  const [invitations, setInvitations] = useState<InvitationRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState("");
+  const [notice, setNotice] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [inviteLink, setInviteLink] = useState("");
+
+  // Invite form state
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+  const [role, setRole] = useState<UserRecord["role"]>("QUASO");
+  const [section, setSection] = useState("");
+  const [sectionHead, setSectionHead] = useState(false);
+  const [campusScope, setCampusScope] = useState("All");
+  const [dailyTarget, setDailyTarget] = useState("3");
+
+  // Edit / confirmation modal state
+  const [editingUser, setEditingUser] = useState<UserRecord | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    user: UserRecord;
+    action: "suspend" | "revoke";
+  } | null>(null);
+  const [devicesOpenFor, setDevicesOpenFor] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/people");
+      const data = (await res.json()) as {
+        users?: UserRecord[];
+        invitations?: InvitationRecord[];
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || "Could not load people directory.");
+      setUsers(data.users || []);
+      setInvitations(data.invitations || []);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not load people directory.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function sendInvite(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy("invite");
+    setNotice("");
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/people/invitations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email,
+          name,
+          role,
+          section,
+          sectionHead,
+          campusScope,
+          dailyTarget: Number(dailyTarget || 3),
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        signInUrl?: string;
+        expiresAt?: string;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || "Could not send invitation.");
+      setInviteLink(data.signInUrl || "");
+      setNotice(
+        `Invitation recorded for ${email.trim().toLowerCase()} (expires ${formatNairobi(
+          data.expiresAt || null
+        )}). Share the sign-in link below.`
+      );
+      setEmail("");
+      setName("");
+      setSection("");
+      setSectionHead(false);
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not create invitation.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function handleInviteAction(id: string, action: "resend" | "cancel") {
+    setBusy(`inv:${id}`);
+    setNotice("");
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/people/invitations", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, action }),
+      });
+      const data = (await res.json()) as { signInUrl?: string; error?: string };
+      if (!res.ok) throw new Error(data.error || "Could not update invitation.");
+      if (action === "resend" && data.signInUrl) setInviteLink(data.signInUrl);
+      setNotice(action === "resend" ? "Invitation extended for 7 days." : "Invitation cancelled.");
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Invitation update failed.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function saveUserEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingUser) return;
+    setBusy(`edit:${editingUser.id}`);
+    setNotice("");
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/people/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: editingUser.id,
+          action: "update",
+          name: editingUser.name,
+          role: editingUser.role,
+          section: editingUser.section || "",
+          sectionHead: editingUser.sectionHead,
+          campusScope: editingUser.campusScope || "",
+          dailyTarget: editingUser.dailyTarget,
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(data.error || "Could not update member.");
+      setEditingUser(null);
+      setNotice(`Updated ${editingUser.name}'s role and scope. Changes apply on next page load.`);
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not update member.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function runStatusAction(
+    user: UserRecord,
+    action: "suspend" | "reactivate" | "revoke"
+  ) {
+    setBusy(`status:${user.id}`);
+    setNotice("");
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/people/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: user.id, action }),
+      });
+      const data = (await res.json()) as { droppedSessions?: number; error?: string };
+      if (!res.ok) throw new Error(data.error || "Could not update status.");
+      setConfirmAction(null);
+      setNotice(
+        action === "reactivate"
+          ? `${user.name} reactivated.`
+          : `${user.name} ${action === "revoke" ? "revoked" : "suspended"} (${
+              data.droppedSessions ?? 0
+            } active sessions closed immediately).`
+      );
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not update status.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E2E1EC] bg-white p-6 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EEEDF7] text-[#1B1361]">
+            <Users className="h-5 w-5" strokeWidth={1.75} />
+          </div>
+          <div>
+            <h2 className="font-serif text-xl font-bold text-[#1B1361]">
+              People &amp; access
+            </h2>
+            <p className="text-sm text-[#55536B]">
+              Invite QA team members by verified Google account, adjust roles and scopes, or revoke access at once.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          disabled={loading}
+          onClick={load}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
+        >
+          <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
+          Refresh
+        </button>
+      </div>
+
+      {notice ? (
+        <div className="flex items-start gap-2 rounded-xl border border-[#CFE5AE] bg-[#EEF6E2] px-4 py-3 text-sm font-medium text-[#24400A]">
+          <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" strokeWidth={1.75} />
+          <span>{notice}</span>
+        </div>
+      ) : null}
+
+      {errorMsg ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-[#F1B7B1] bg-[#FDECEA] px-4 py-3 text-sm font-medium text-[#B42318]"
+        >
+          {errorMsg}
+        </div>
+      ) : null}
+
+      {inviteLink ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#CFCDE0] bg-[#EEEDF7] px-4 py-3 text-xs text-[#1B1361]">
+          <div>
+            <span className="font-semibold">Sign in with Google link: </span>
+            <code className="font-mono">{inviteLink}</code>
+          </div>
+          <button
+            type="button"
+            onClick={() => void navigator.clipboard.writeText(inviteLink)}
+            className="inline-flex items-center gap-1 rounded-lg bg-[#1B1361] px-3 py-1.5 font-semibold text-white"
+          >
+            <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+            Copy link
+          </button>
+        </div>
+      ) : null}
+
+      {/* Invite Form */}
+      <form
+        onSubmit={sendInvite}
+        className="rounded-2xl border border-[#E2E1EC] bg-white p-6 shadow-sm space-y-4"
+      >
+        <div className="flex items-center gap-2 text-[#1B1361]">
+          <MailPlus className="h-5 w-5" strokeWidth={1.75} />
+          <h3 className="font-serif text-base font-bold">Invite a team member</h3>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="space-y-1 text-xs font-semibold text-[#18153A]">
+            Google email address *
+            <input
+              type="email"
+              required
+              placeholder="name@school.org"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal"
+            />
+          </label>
+          <label className="space-y-1 text-xs font-semibold text-[#18153A]">
+            Full name *
+            <input
+              type="text"
+              required
+              placeholder="Full name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal"
+            />
+          </label>
+          <label className="space-y-1 text-xs font-semibold text-[#18153A]">
+            Role *
+            <select
+              value={role}
+              onChange={(e) => {
+                const next = e.target.value as UserRecord["role"];
+                setRole(next);
+                setDailyTarget(next === "HOD" || next === "QUASO" ? "3" : "1");
+              }}
+              className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-2 text-sm font-normal"
+            >
+              <option value="QUASO">QUASO</option>
+              <option value="HOD">HOD</option>
+              <option value="Data Analyst">Data Analyst</option>
+              <option value="Education Manager">Education Manager</option>
+            </select>
+          </label>
+          <label className="space-y-1 text-xs font-semibold text-[#18153A]">
+            Section
+            <input
+              type="text"
+              placeholder="e.g. English, Arabic, Somali"
+              value={section}
+              onChange={(e) => setSection(e.target.value)}
+              className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal"
+            />
+          </label>
+          <label className="space-y-1 text-xs font-semibold text-[#18153A]">
+            Campus scope
+            <input
+              type="text"
+              placeholder="All or campus name"
+              value={campusScope}
+              onChange={(e) => setCampusScope(e.target.value)}
+              className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal"
+            />
+          </label>
+          <label className="space-y-1 text-xs font-semibold text-[#18153A]">
+            Daily target
+            <input
+              type="number"
+              min={0}
+              max={20}
+              value={dailyTarget}
+              onChange={(e) => setDailyTarget(e.target.value)}
+              className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal tabular-nums"
+            />
+          </label>
+          <label className="flex items-center gap-2 pt-5 text-xs font-semibold text-[#18153A]">
+            <input
+              type="checkbox"
+              checked={sectionHead}
+              onChange={(e) => setSectionHead(e.target.checked)}
+              className="h-4 w-4 rounded border-[#CFCDE0]"
+            />
+            Section Head permissions
+          </label>
+          <div className="flex items-end">
+            <button
+              type="submit"
+              disabled={busy === "invite"}
+              className="w-full rounded-xl bg-[#1B1361] px-4 py-2.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
+            >
+              {busy === "invite" ? "Creating invitation..." : "Create 7-day invitation"}
+            </button>
+          </div>
+        </div>
+      </form>
+
+      {/* Inline destructive action confirmation */}
+      {confirmAction ? (
+        <div
+          role="dialog"
+          aria-label="Confirm access change"
+          className="rounded-2xl border-2 border-[#B42318] bg-[#FDECEA] p-5 flex flex-wrap items-center justify-between gap-4"
+        >
+          <div className="text-sm text-[#18153A]">
+            <p className="font-bold text-[#B42318]">
+              {confirmAction.action === "revoke"
+                ? `Revoke access for ${confirmAction.user.name}?`
+                : `Suspend ${confirmAction.user.name}?`}
+            </p>
+            <p className="text-xs text-[#55536B] mt-1">
+              {confirmAction.action === "revoke"
+                ? `All signed-in sessions for ${confirmAction.user.email} will close immediately and future Google sign-ins will be blocked. Historical records remain intact.`
+                : `All signed-in sessions for ${confirmAction.user.email} will close immediately until you reactivate the account.`}
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmAction(null)}
+              className="rounded-xl border border-[#CFCDE0] bg-white px-4 py-2 text-xs font-semibold text-[#18153A]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={busy.startsWith("status:")}
+              onClick={() => void runStatusAction(confirmAction.user, confirmAction.action)}
+              className="rounded-xl bg-[#B42318] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+            >
+              {confirmAction.action === "revoke" ? "Confirm revoke" : "Confirm suspend"}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Inline edit drawer/panel */}
+      {editingUser ? (
+        <form
+          onSubmit={saveUserEdit}
+          className="rounded-2xl border-2 border-[#1B1361] bg-white p-5 shadow-sm space-y-4"
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="font-serif text-base font-bold text-[#1B1361]">
+              Edit access · {editingUser.email}
+            </h3>
+            <button
+              type="button"
+              onClick={() => setEditingUser(null)}
+              className="text-xs font-semibold text-[#55536B] hover:text-[#18153A]"
+            >
+              Close
+            </button>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            <label className="space-y-1 text-xs font-semibold">
+              Name
+              <input
+                type="text"
+                required
+                value={editingUser.name}
+                onChange={(e) => setEditingUser({ ...editingUser, name: e.target.value })}
+                className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal"
+              />
+            </label>
+            <label className="space-y-1 text-xs font-semibold">
+              Role
+              <select
+                value={editingUser.role}
+                onChange={(e) =>
+                  setEditingUser({
+                    ...editingUser,
+                    role: e.target.value as UserRecord["role"],
+                  })
+                }
+                className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-2 text-sm font-normal"
+              >
+                <option value="QUASO">QUASO</option>
+                <option value="HOD">HOD</option>
+                <option value="Data Analyst">Data Analyst</option>
+                <option value="Education Manager">Education Manager</option>
+              </select>
+            </label>
+            <label className="space-y-1 text-xs font-semibold">
+              Section
+              <input
+                type="text"
+                value={editingUser.section || ""}
+                onChange={(e) =>
+                  setEditingUser({ ...editingUser, section: e.target.value })
+                }
+                className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal"
+              />
+            </label>
+            <label className="space-y-1 text-xs font-semibold">
+              Campus scope
+              <input
+                type="text"
+                value={editingUser.campusScope || ""}
+                onChange={(e) =>
+                  setEditingUser({ ...editingUser, campusScope: e.target.value })
+                }
+                className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal"
+              />
+            </label>
+            <label className="space-y-1 text-xs font-semibold">
+              Daily target
+              <input
+                type="number"
+                min={0}
+                max={20}
+                value={editingUser.dailyTarget}
+                onChange={(e) =>
+                  setEditingUser({
+                    ...editingUser,
+                    dailyTarget: Number(e.target.value || 0),
+                  })
+                }
+                className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal"
+              />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="flex items-center gap-2 text-xs font-semibold">
+              <input
+                type="checkbox"
+                checked={editingUser.sectionHead}
+                onChange={(e) =>
+                  setEditingUser({ ...editingUser, sectionHead: e.target.checked })
+                }
+                className="h-4 w-4 rounded border-[#CFCDE0]"
+              />
+              Section Head permissions
+            </label>
+            <button
+              type="submit"
+              disabled={busy.startsWith("edit:")}
+              className="rounded-xl bg-[#1B1361] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+            >
+              Save changes
+            </button>
+          </div>
+        </form>
+      ) : null}
+
+      {/* Team Directory */}
+      <section className="rounded-2xl border border-[#E2E1EC] bg-white p-6 shadow-sm space-y-4">
+        <h3 className="font-serif text-base font-bold text-[#1B1361]">
+          Accounts ({users.length})
+        </h3>
+        <div className="overflow-x-auto rounded-xl border border-[#E2E1EC]">
+          <table className="w-full text-xs border-collapse">
+            <thead className="bg-[#EEEDF7] text-[#1B1361]">
+              <tr>
+                <th className="p-3 text-left">Person</th>
+                <th className="p-3 text-left">Role &amp; section</th>
+                <th className="p-3 text-left">Scope / target</th>
+                <th className="p-3 text-left">Status</th>
+                <th className="p-3 text-left">Last sign-in (EAT)</th>
+                <th className="p-3 text-left">Devices</th>
+                <th className="p-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E2E1EC]">
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="p-6 text-center text-[#55536B]">
+                    Loading directory...
+                  </td>
+                </tr>
+              ) : users.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-6 text-center text-[#55536B]">
+                    No accounts yet.
+                  </td>
+                </tr>
+              ) : (
+                users.map((u) => (
+                  <tr key={u.id} className="align-top">
+                    <td className="p-3">
+                      <p className="font-semibold text-[#18153A]">
+                        {u.name}
+                        {u.id === currentUserId ? " (You)" : ""}
+                      </p>
+                      <p className="text-[#55536B]">{u.email}</p>
+                    </td>
+                    <td className="p-3">
+                      <p className="font-semibold">{u.role}</p>
+                      <p className="text-[#55536B]">
+                        {u.section || "—"}
+                        {u.sectionHead ? " · Section Head" : ""}
+                      </p>
+                    </td>
+                    <td className="p-3 tabular-nums">
+                      <p>{u.campusScope || "All"}</p>
+                      <p className="text-[#55536B]">{u.dailyTarget}/day</p>
+                    </td>
+                    <td className="p-3">
+                      <span
+                        className={`inline-block rounded-full border px-2.5 py-0.5 font-semibold ${statusPillClass(
+                          u.status
+                        )}`}
+                      >
+                        {u.status}
+                      </span>
+                    </td>
+                    <td className="p-3 whitespace-nowrap text-[#55536B]">
+                      {formatNairobi(u.lastLoginAt)}
+                    </td>
+                    <td className="p-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDevicesOpenFor(devicesOpenFor === u.id ? null : u.id)
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#CFCDE0] px-2.5 py-1 font-semibold text-[#1B1361]"
+                      >
+                        <Laptop className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        {u.activeSessions.length} active
+                      </button>
+                      {devicesOpenFor === u.id && u.activeSessions.length > 0 ? (
+                        <ul className="mt-2 space-y-1 text-[11px] text-[#55536B]">
+                          {u.activeSessions.map((d) => (
+                            <li key={d.id} className="rounded bg-[#F5F5F9] p-1.5">
+                              <span className="font-semibold">{d.ipHint || "Web"}</span> ·{" "}
+                              {formatNairobi(d.lastSeenAt)}
+                              <div className="truncate max-w-[220px]">{d.userAgent || "Browser"}</div>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </td>
+                    <td className="p-3 text-right">
+                      <div className="inline-flex flex-wrap justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setEditingUser(u)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#CFCDE0] px-2.5 py-1 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+                        >
+                          <UserCog className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          Edit
+                        </button>
+                        {u.status === "Active" ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmAction({ user: u, action: "suspend" })}
+                              className="rounded-lg border border-[#F3D9A6] bg-[#FDF3E1] px-2.5 py-1 font-semibold text-[#8A5300]"
+                            >
+                              Suspend
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmAction({ user: u, action: "revoke" })}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#F1B7B1] bg-[#FDECEA] px-2.5 py-1 font-semibold text-[#B42318]"
+                            >
+                              <ShieldBan className="h-3.5 w-3.5" strokeWidth={1.75} />
+                              Revoke
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy.startsWith("status:")}
+                            onClick={() => void runStatusAction(u, "reactivate")}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#CFE5AE] bg-[#EEF6E2] px-2.5 py-1 font-semibold text-[#24400A]"
+                          >
+                            <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            Reactivate
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Invitations History */}
+      <section className="rounded-2xl border border-[#E2E1EC] bg-white p-6 shadow-sm space-y-4">
+        <h3 className="font-serif text-base font-bold text-[#1B1361]">
+          Invitations ({invitations.length})
+        </h3>
+        <div className="overflow-x-auto rounded-xl border border-[#E2E1EC]">
+          <table className="w-full text-xs border-collapse">
+            <thead className="bg-[#EEEDF7] text-[#1B1361]">
+              <tr>
+                <th className="p-3 text-left">Invited person</th>
+                <th className="p-3 text-left">Role &amp; section</th>
+                <th className="p-3 text-left">Status</th>
+                <th className="p-3 text-left">Expires (EAT)</th>
+                <th className="p-3 text-left">Invited by</th>
+                <th className="p-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E2E1EC]">
+              {invitations.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="p-6 text-center text-[#55536B]">
+                    No invitations sent yet.
+                  </td>
+                </tr>
+              ) : (
+                invitations.map((inv) => (
+                  <tr key={inv.id}>
+                    <td className="p-3">
+                      <p className="font-semibold text-[#18153A]">{inv.name}</p>
+                      <p className="text-[#55536B]">{inv.email}</p>
+                    </td>
+                    <td className="p-3">
+                      {inv.role}
+                      {inv.section ? ` · ${inv.section}` : ""}
+                      {inv.sectionHead ? " · Section Head" : ""}
+                    </td>
+                    <td className="p-3">
+                      <span
+                        className={`inline-block rounded-full border px-2.5 py-0.5 font-semibold ${statusPillClass(
+                          inv.state
+                        )}`}
+                      >
+                        {inv.state === "Pending" ? "Invited" : inv.state}
+                      </span>
+                    </td>
+                    <td className="p-3 whitespace-nowrap text-[#55536B]">
+                      {formatNairobi(inv.expiresAt)}
+                    </td>
+                    <td className="p-3 text-[#55536B]">{inv.invitedBy}</td>
+                    <td className="p-3 text-right">
+                      {inv.state === "Pending" || inv.state === "Expired" ? (
+                        <div className="inline-flex gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busy === `inv:${inv.id}`}
+                            onClick={() => void handleInviteAction(inv.id, "resend")}
+                            className="rounded-lg border border-[#CFCDE0] px-2.5 py-1 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+                          >
+                            Resend
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy === `inv:${inv.id}`}
+                            onClick={() => void handleInviteAction(inv.id, "cancel")}
+                            className="rounded-lg border border-[#F1B7B1] bg-[#FDECEA] px-2.5 py-1 font-semibold text-[#B42318]"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-[#55536B]">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
