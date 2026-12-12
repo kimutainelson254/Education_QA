@@ -1,0 +1,37 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# Testing
+/coverage
+/playwright-report
+/test-results
+
+# Next.js & OpenNext & Wrangler
+/.next/
+/out/
+/build
+/.open-next/
+/.wrangler/
+/cloudflare-env.d.ts
+
+# Secrets & local environment
+.env
+.env*
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+
+# Staff & Sheet exports (must never be committed)
+/exports/
+/scratch/
+*.csv
+*.xlsx
+
+# TypeScript & OS
+.DS_Store
+*.tsbuildinfo
+next-env.d.ts
+npm-debug.log*
