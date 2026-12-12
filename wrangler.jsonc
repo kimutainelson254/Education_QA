@@ -1,0 +1,122 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "quaso-dashboard",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-03-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    "REPORTS_SHEET_ID": "1yNbsvWFz1sRW7UW3TSkrqZ3PXEC_LKQoTFLY_Qg6uAk"
+  },
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "quaso-dashboard-db",
+      "database_id": "1cb52f31-20d3-47d1-92b1-c10200598889",
+      "migrations_dir": "drizzle"
+    }
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "JOBS",
+        "queue": "quaso-dashboard-jobs"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "quaso-dashboard-jobs",
+        "max_batch_size": 10,
+        "max_retries": 3,
+        "dead_letter_queue": "quaso-dashboard-jobs-dlq"
+      }
+    ]
+  },
+  "ratelimits": [
+    {
+      "name": "AUTH_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 20, "period": 60 }
+    },
+    {
+      "name": "AI_LIMITER",
+      "namespace_id": "1002",
+      "simple": { "limit": 30, "period": 60 }
+    },
+    {
+      "name": "VERIFY_LIMITER",
+      "namespace_id": "1003",
+      "simple": { "limit": 10, "period": 60 }
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "*/15 * * * *",
+      "0 6 * * *"
+    ]
+  },
+  "env": {
+    "staging": {
+      "name": "quaso-dashboard-staging",
+      "observability": {
+        "enabled": true
+      },
+      "vars": {
+        "REPORTS_SHEET_ID": "1yNbsvWFz1sRW7UW3TSkrqZ3PXEC_LKQoTFLY_Qg6uAk"
+      },
+      "triggers": {
+        "crons": [
+          "*/15 * * * *",
+          "0 6 * * *"
+        ]
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "quaso-dashboard-db-staging",
+          "database_id": "9086f732-c7b7-44c4-85ce-8bfb2e0bc753",
+          "migrations_dir": "drizzle"
+        }
+      ],
+      "queues": {
+        "producers": [
+          {
+            "binding": "JOBS",
+            "queue": "quaso-dashboard-jobs-staging"
+          }
+        ],
+        "consumers": [
+          {
+            "queue": "quaso-dashboard-jobs-staging",
+            "max_batch_size": 10,
+            "max_retries": 3,
+            "dead_letter_queue": "quaso-dashboard-jobs-dlq-staging"
+          }
+        ]
+      },
+      "ratelimits": [
+        {
+          "name": "AUTH_LIMITER",
+          "namespace_id": "1001",
+          "simple": { "limit": 20, "period": 60 }
+        },
+        {
+          "name": "AI_LIMITER",
+          "namespace_id": "1002",
+          "simple": { "limit": 30, "period": 60 }
+        },
+        {
+          "name": "VERIFY_LIMITER",
+          "namespace_id": "1003",
+          "simple": { "limit": 10, "period": 60 }
+        }
+      ]
+    }
+  }
+}
