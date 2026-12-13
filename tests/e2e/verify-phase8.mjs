@@ -68,6 +68,21 @@ async function main() {
   );
   console.log("✔ Cross-origin API mutation rejected with HTTP 403.");
 
+  // 2b. PWA Manifest, Icons, Service Worker & Offline Page checks
+  const { res: mfRes } = await checkEndpoint("/manifest.webmanifest", {}, [200]);
+  const mf = await mfRes.json();
+  assert.equal(mf.name, "ELM QA Dashboard");
+  assert.equal(mf.short_name, "ELM QA");
+  assert.equal(mf.theme_color, "#1B1361");
+  assert.equal(mf.display, "standalone");
+  await checkEndpoint("/sw.js", {}, [200]);
+  await checkEndpoint("/offline", {}, [200]);
+  await checkEndpoint("/icons/icon-192.png", {}, [200]);
+  await checkEndpoint("/icons/icon-512.png", {}, [200]);
+  await checkEndpoint("/icons/icon-maskable-512.png", {}, [200]);
+  await checkEndpoint("/api/notifications/push", {}, [401]);
+  console.log("✔ PWA manifest, service worker, offline page, icons, and Push auth gate verified.");
+
   // 3. Google OIDC Authorization PKCE Redirect Check
   const { res: oauthRes } = await checkEndpoint("/api/auth/google", {}, [307]);
   const loc = oauthRes.headers.get("location") || "";

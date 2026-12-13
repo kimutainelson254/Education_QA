@@ -1,0 +1,65 @@
+{
+  "id": "/",
+  "name": "ELM QA Dashboard",
+  "short_name": "ELM QA",
+  "description": "Quality Assurance & Standards Office workspace for ELM International Schools.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#1B1361",
+  "background_color": "#F6F7FB",
+  "categories": ["education", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/desktop-wide.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "ELM QA Dashboard desktop overview"
+    },
+    {
+      "src": "/screenshots/mobile-narrow.png",
+      "sizes": "390x844",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "ELM QA Dashboard mobile view"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "New daily report",
+      "short_name": "Daily report",
+      "description": "Record today's campus visit or non-observation report",
+      "url": "/reports/daily",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "My actions",
+      "short_name": "Actions",
+      "description": "Review open and overdue QA action items",
+      "url": "/actions",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

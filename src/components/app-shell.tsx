@@ -35,6 +35,8 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { clearOfflineDrafts } from "@/lib/offline/draft-queue";
+import { PwaController } from "./pwa-controller";
 
 export interface AppShellUser {
   id: string;
@@ -223,14 +225,36 @@ export function AppShell({
     return () => clearTimeout(timer);
   }, [query, searchOpen]);
 
+  async function clearClientSessionState() {
+    try {
+      localStorage.removeItem("quaso_daily_draft_v1");
+      localStorage.removeItem("quaso_weekly_draft_v1");
+    } catch {
+      // ignore
+    }
+    await clearOfflineDrafts();
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration().catch(() => null);
+      reg?.active?.postMessage({ type: "CLEAR_USER_CACHES" });
+    }
+    if (typeof caches !== "undefined") {
+      const keys = await caches.keys().catch(() => [] as string[]);
+      await Promise.all(
+        keys.filter((k) => k.startsWith("quaso-pages")).map((k) => caches.delete(k))
+      );
+    }
+  }
+
   async function signOutOne() {
     setBusySignOut("one");
+    await clearClientSessionState();
     await fetch("/api/auth/signout", { method: "POST" });
     window.location.href = "/";
   }
 
   async function signOutAll() {
     setBusySignOut("all");
+    await clearClientSessionState();
     await fetch("/api/auth/signout-all", { method: "POST" });
     window.location.href = "/";
   }
@@ -248,7 +272,7 @@ export function AppShell({
       <div className="flex items-center justify-between gap-2 px-5 py-5 border-b border-white/10">
         <Link href="/" className="flex items-center gap-3">
           <img
-            src="https://apps.elmischools.com/assets/elm-logo.png"
+            src="/icons/elm-crest.png"
             alt="ELM International Schools"
             className="h-9 w-9 rounded-xl bg-white p-1 object-contain"
           />
@@ -567,6 +591,7 @@ export function AppShell({
           tabIndex={-1}
           className="mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 pt-6 pb-20 lg:py-8 focus:outline-none"
         >
+          <PwaController />
           {children}
         </main>
 

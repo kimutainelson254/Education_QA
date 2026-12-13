@@ -109,7 +109,7 @@ export default async function HomePage({
         <div className="mx-auto max-w-5xl px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <img
-              src="https://apps.elmischools.com/assets/elm-logo.png"
+              src="/icons/elm-crest.png"
               alt="ELM International Schools"
               className="h-9 w-auto rounded bg-white p-1"
             />

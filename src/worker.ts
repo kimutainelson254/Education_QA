@@ -43,6 +43,8 @@ const worker = {
         "img-src 'self' data: https://apps.elmischools.com",
         "font-src 'self' data:",
         "connect-src 'self'",
+        "worker-src 'self'",
+        "manifest-src 'self'",
         "object-src 'none'",
         "base-uri 'self'",
         "form-action 'self'",

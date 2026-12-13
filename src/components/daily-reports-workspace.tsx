@@ -10,8 +10,18 @@ import {
   RotateCcw,
   Save,
   Sparkles,
+  Trash2,
+  UploadCloud,
   X,
 } from "lucide-react";
+import {
+  enqueueOfflineReport,
+  flushOfflineOutbox,
+  listOfflineOutbox,
+  onOutboxChange,
+  removeOfflineOutboxItem,
+  type OfflineOutboxItem,
+} from "@/lib/offline/draft-queue";
 import {
   ChipGroup,
   ConfirmDialog,
@@ -120,6 +130,7 @@ export function DailyReportsWorkspace() {
 
   const [pulledObs, setPulledObs] = useState<PulledObs[]>([]);
   const [pulling, setPulling] = useState(false);
+  const [outboxItems, setOutboxItems] = useState<OfflineOutboxItem[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
@@ -210,6 +221,14 @@ export function DailyReportsWorkspace() {
   useEffect(() => {
     void loadReports();
   }, [loadReports]);
+
+  useEffect(() => {
+    const syncList = () => {
+      void listOfflineOutbox().then(setOutboxItems);
+    };
+    syncList();
+    return onOutboxChange(syncList);
+  }, []);
 
   const pullObservations = useCallback(async (targetDate: string) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) return;
@@ -371,16 +390,44 @@ export function DailyReportsWorkspace() {
               greenFlags,
             };
 
-      const res = await fetch("/api/reports/daily", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const json = (await res.json()) as { message?: string; error?: string };
-      if (!res.ok) throw new Error(json.error || "Could not submit daily report.");
-      setNotice(json.message || "Daily report saved.");
-      localStorage.removeItem(DRAFT_KEY);
-      await loadReports();
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        await enqueueOfflineReport({
+          kind: mode === "non_observation" ? "daily_non_obs" : "daily_observation",
+          title: `${visitDate} · ${mode === "non_observation" ? nonObsCampuses.join(", ") || "Non-Observation" : campus || "Daily Visit"}`,
+          payload,
+        });
+        setNotice(
+          "You are offline. This report is queued safely in IndexedDB on this device and will send automatically when your connection returns."
+        );
+        localStorage.removeItem(DRAFT_KEY);
+        return;
+      }
+
+      try {
+        const res = await fetch("/api/reports/daily", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const json = (await res.json()) as { message?: string; error?: string };
+        if (!res.ok) throw new Error(json.error || "Could not submit daily report.");
+        setNotice(json.message || "Daily report saved.");
+        localStorage.removeItem(DRAFT_KEY);
+        await loadReports();
+      } catch (networkErr) {
+        if (networkErr instanceof TypeError) {
+          await enqueueOfflineReport({
+            kind: mode === "non_observation" ? "daily_non_obs" : "daily_observation",
+            title: `${visitDate} · ${mode === "non_observation" ? nonObsCampuses.join(", ") || "Non-Observation" : campus || "Daily Visit"}`,
+            payload,
+          });
+          setNotice(
+            "Connection dropped while sending. Your report was saved in the device offline queue and will retry automatically."
+          );
+          return;
+        }
+        throw networkErr;
+      }
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -465,6 +512,52 @@ export function DailyReportsWorkspace() {
           reason={errorMsg}
           nextStep="Review the highlighted section below and press Submit again. Your typed notes stay saved locally."
         />
+      ) : null}
+
+      {outboxItems.length > 0 ? (
+        <div className="no-print rounded-2xl border border-[#F3D9A6] bg-[#FDF9EE] p-4 space-y-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold text-[#8A5300] flex items-center gap-1.5">
+              <UploadCloud className="h-4 w-4" strokeWidth={1.75} />
+              Waiting to be sent from this device ({outboxItems.length})
+            </span>
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await flushOfflineOutbox();
+                if (res.sent > 0) {
+                  setNotice(`Sent ${res.sent} queued offline report(s).`);
+                  await loadReports();
+                } else {
+                  setErrorMsg("Still unable to reach the server. Your reports remain safely queued.");
+                }
+              }}
+              className="rounded-xl bg-[#1B1361] px-3 py-1 font-semibold text-white"
+            >
+              Send now
+            </button>
+          </div>
+          <div className="space-y-1">
+            {outboxItems.map((it) => (
+              <div
+                key={it.id}
+                className="flex items-center justify-between gap-2 rounded-xl bg-white border border-[#EBDDA8] px-3 py-1.5"
+              >
+                <span className="font-medium text-[#18153A] truncate">
+                  {it.title} ({it.queuedAt.slice(0, 16).replace("T", " ")})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void removeOfflineOutboxItem(it.id)}
+                  className="text-[#B42318] hover:underline shrink-0 inline-flex items-center gap-1"
+                >
+                  <Trash2 className="h-3 w-3" strokeWidth={1.75} />
+                  Discard
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
       ) : null}
 
       <form onSubmit={submitForm} className="space-y-4">

@@ -65,6 +65,11 @@ export function NotificationsWorkspace({ isHod }: { isHod: boolean }) {
   const [mailerConfigured, setMailerConfigured] = useState(false);
 
   const [loading, setLoading] = useState(true);
+  const [pushInfo, setPushInfo] = useState<{
+    configured: boolean;
+    publicKey: string | null;
+    subscribedCount: number;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
@@ -88,6 +93,10 @@ export function NotificationsWorkspace({ isHod }: { isHod: boolean }) {
       if (json.preferences) setPrefs(json.preferences);
       setHodStatus(json.hodStatus || null);
       setMailerConfigured(Boolean(json.mailerConfigured));
+      const pRes = await fetch("/api/notifications/push").catch(() => null);
+      if (pRes && pRes.ok) {
+        setPushInfo((await pRes.json()) as NonNullable<typeof pushInfo>);
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not load notifications.");
     } finally {
@@ -140,6 +149,48 @@ export function NotificationsWorkspace({ isHod }: { isHod: boolean }) {
       await load();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not save preferences.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function enablePushOnDevice() {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+      setErrorMsg("Web Push is not supported in this browser.");
+      return;
+    }
+    if (!pushInfo?.publicKey) {
+      setErrorMsg("VAPID Web Push keys are not configured on staging yet.");
+      return;
+    }
+    setBusy(true);
+    setErrorMsg("");
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") {
+        setErrorMsg("Notification permission was not granted in the browser.");
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const raw = atob(pushInfo.publicKey.replace(/-/g, "+").replace(/_/g, "/"));
+      const keyBytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) keyBytes[i] = raw.charCodeAt(i);
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: keyBytes,
+      });
+      const json = sub.toJSON();
+      const res = await fetch("/api/notifications/push", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint: sub.endpoint, keys: json.keys }),
+      });
+      const out = (await res.json()) as { message?: string; error?: string };
+      if (!res.ok) throw new Error(out.error || "Could not register push subscription.");
+      setNotice(out.message || "Push notifications active on this device.");
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not enable Web Push.");
     } finally {
       setBusy(false);
     }
@@ -358,6 +409,27 @@ export function NotificationsWorkspace({ isHod }: { isHod: boolean }) {
             <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.75} />
             Save channel preferences
           </button>
+
+          {prefs.pushEnabled ? (
+            <div className="rounded-xl border border-[#CFCDE0] bg-[#F6F7FB] p-4 space-y-2 text-xs">
+              <p className="font-bold text-[#1B1361]">
+                Device Web Push Status ({pushInfo?.subscribedCount ?? 0} registered device(s))
+              </p>
+              <p className="text-[#55536B] leading-relaxed">
+                On iPhone and iPad, install ELM QA via <strong>Share → Add to Home Screen</strong> before enabling push notifications.
+              </p>
+              <button
+                type="button"
+                disabled={busy || !pushInfo?.configured}
+                onClick={() => void enablePushOnDevice()}
+                className="rounded-xl border border-[#1B1361] bg-white px-3.5 py-1.5 font-semibold text-[#1B1361] disabled:opacity-50"
+              >
+                {pushInfo?.configured
+                  ? "Enable push on this device"
+                  : "VAPID keys pending setup (Phase 9 ready)"}
+              </button>
+            </div>
+          ) : null}
         </form>
       ) : hodStatus ? (
         <div className="space-y-5">
