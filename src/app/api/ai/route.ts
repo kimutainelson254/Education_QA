@@ -5,12 +5,37 @@ import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { runGeminiRequest } from "@/lib/ai/gemini";
 
 const AiRequestSchema = z.object({
-  mode: z.enum(["polish", "draft_section"]),
+  mode: z.enum(["polish", "draft_section", "draft_full"]),
   reportType: z.string().trim().min(1).max(60),
+  fieldName: z.string().trim().max(60).optional(),
   fields: z.record(z.string(), z.string()).optional(),
-  promptContext: z.string().trim().max(8000).optional(),
+  promptContext: z.string().trim().max(12000).optional(),
   scrubRoster: z.boolean().optional().default(true),
 });
+
+function parseAiJsonFields(rawText: string): Record<string, string> {
+  const stripped = rawText
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  let obj: unknown;
+  try {
+    obj = JSON.parse(stripped);
+  } catch {
+    const start = stripped.indexOf("{");
+    const end = stripped.lastIndexOf("}");
+    if (start === -1 || end <= start) throw new Error("No JSON object found");
+    obj = JSON.parse(stripped.slice(start, end + 1));
+  }
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+    throw new Error("Expected JSON object");
+  }
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+    out[k] = typeof v === "string" ? v : v == null ? "" : String(v);
+  }
+  return out;
+}
 
 export async function POST(request: NextRequest) {
   const env = await getEnv();
@@ -59,7 +84,7 @@ export async function POST(request: NextRequest) {
     if (!res.ok) return NextResponse.json({ error: res.error }, { status: 400 });
 
     try {
-      const parsedOut = JSON.parse(res.text) as Record<string, string>;
+      const parsedOut = parseAiJsonFields(res.text);
       return NextResponse.json({ ok: true, model: res.model, fields: parsedOut });
     } catch {
       return NextResponse.json(
@@ -69,10 +94,44 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  if (d.mode === "draft_full") {
+    const expectedKeys = Object.keys(d.fields || {});
+    if (expectedKeys.length === 0) {
+      return NextResponse.json(
+        { error: "Specify which report fields should be drafted." },
+        { status: 400 }
+      );
+    }
+
+    const res = await runGeminiRequest(env, {
+      userEmail: auth.user.email,
+      reportType: d.reportType,
+      fieldName: d.fieldName || "draftFullReport",
+      jsonMode: true,
+      scrubRoster: d.scrubRoster,
+      prompt: `Draft each requested Quality Assurance report field in clear British English from the verified metrics and notes below. Do not invent facts, numbers, or learner names. If a field has existing draft notes in INPUT FIELDS, improve and complete them concisely.\n\nReturn ONLY a valid JSON object with these exact keys: ${JSON.stringify(
+        expectedKeys
+      )}\n\nINPUT FIELDS:\n${JSON.stringify(d.fields || {})}\n\nVERIFIED DATA CONTEXT:\n${
+        d.promptContext || "No extra context supplied."
+      }`,
+    });
+    if (!res.ok) return NextResponse.json({ error: res.error }, { status: 400 });
+
+    try {
+      const parsedOut = parseAiJsonFields(res.text);
+      return NextResponse.json({ ok: true, model: res.model, fields: parsedOut });
+    } catch {
+      return NextResponse.json(
+        { error: "AI returned malformed JSON while drafting. Your original text was kept." },
+        { status: 502 }
+      );
+    }
+  }
+
   const res = await runGeminiRequest(env, {
     userEmail: auth.user.email,
     reportType: d.reportType,
-    fieldName: "draftSection",
+    fieldName: d.fieldName || "draftSection",
     jsonMode: false,
     scrubRoster: d.scrubRoster,
     prompt: d.promptContext || "Summarise the supplied QA metrics cleanly.",

@@ -7,7 +7,16 @@ import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { getAllSettings } from "@/lib/settings/store";
-import { addDaysIso, lastWednesday, todayNairobiIso, weekStartFor } from "@/lib/qa/rules";
+import {
+  addDaysIso,
+  computeActionOverdue,
+  eachDayIso,
+  isSchoolDay,
+  lastWednesday,
+  normalizeCampus,
+  todayNairobiIso,
+  weekStartFor,
+} from "@/lib/qa/rules";
 
 const WeeklySubmitSchema = z.object({
   weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a valid week start date."),
@@ -123,6 +132,103 @@ export async function GET(request: NextRequest) {
           (w.officerName || "").trim().toLowerCase() === myNameLower
       );
 
+  const schoolDays = eachDayIso(weekStart, weekEnd).filter((d) =>
+    isSchoolDay(d, settings.academic_calendar?.holidays || [])
+  ).length;
+
+  const campusAgg = new Map<
+    string,
+    { campus: string; visits: number; lateBuses: number; lessons: number; scoreSum: number }
+  >();
+  const ensureCampus = (rawCampus: string | null | undefined, rawSec: string | null | undefined) => {
+    const key = normalizeCampus(rawCampus, rawSec, settings.campuses);
+    let row = campusAgg.get(key);
+    if (!row) {
+      row = { campus: key, visits: 0, lateBuses: 0, lessons: 0, scoreSum: 0 };
+      campusAgg.set(key, row);
+    }
+    return row;
+  };
+  for (const d of weekDaily) {
+    const row = ensureCampus(d.campus, d.sectionVisited || d.section);
+    row.visits += 1;
+    if (!d.isNonObservation) {
+      row.lateBuses += Number(d.lateBusesCount ?? 0);
+    }
+  }
+  for (const o of weekObs) {
+    const row = ensureCampus(o.campus, o.section);
+    row.lessons += 1;
+    row.scoreSum += Number(o.percentage ?? 0);
+  }
+  const campusRows = Array.from(campusAgg.values())
+    .map((r) => ({
+      campus: r.campus,
+      visits: r.visits,
+      lateBuses: r.lateBuses,
+      lessons: r.lessons,
+      avgScorePct: r.lessons > 0 ? Math.round((r.scoreSum / r.lessons) * 10) / 10 : null,
+    }))
+    .sort((a, b) => b.lessons - a.lessons || b.visits - a.visits || a.campus.localeCompare(b.campus));
+
+  const openItems = allActions
+    .filter(
+      (a) =>
+        (a.status || "Open") !== "Closed" &&
+        ((a.officerEmail || "").trim().toLowerCase() === myEmailLower ||
+          scopeSet.has((a.officerName || "").trim().toLowerCase()))
+    )
+    .map((a) => {
+      const { ageDays, overdue } = computeActionOverdue(
+        a,
+        today,
+        settings.thresholds?.actionOverdueDays ?? 14
+      );
+      return {
+        id: a.id,
+        issueTitle: a.issueTitle || a.issue || "Action item",
+        campus: a.campus || "",
+        category: a.category || "",
+        priority: a.priority || "Medium",
+        ageDays,
+        overdue,
+      };
+    })
+    .sort((a, b) => Number(b.overdue) - Number(a.overdue) || b.ageDays - a.ageDays)
+    .slice(0, 15);
+
+  const visitedCampusNames = campusRows.filter((r) => r.visits > 0).map((r) => r.campus);
+  const autoOverview = autoNonObsOnly
+    ? `Non-observation week (${daysReported} of ${schoolDays} school days reported across ${visitedCampusNames.join(", ") || "assigned campuses"}). ${actionsClosed} action item(s) closed this week.`
+    : `Covered ${daysReported} of ${schoolDays} school days across ${visitedCampusNames.join(", ") || "assigned campuses"}. Observed ${weekObs.length} lesson(s)${avgScorePct !== null ? ` with an average score of ${avgScorePct}%` : ""}; recorded ${lateBuses} late bus(es) and closed ${actionsClosed} action item(s).`;
+
+  const pacingNotes = weekDaily
+    .map((d) => {
+      const bits = [
+        d.lessonPlansRating ? `Lesson plans: ${d.lessonPlansRating}` : "",
+        d.schemesOfWorkRating ? `Schemes: ${d.schemesOfWorkRating}` : "",
+        d.syllabusCoverage ? `Syllabus: ${d.syllabusCoverage}` : "",
+        d.syllabusNotes || "",
+      ].filter(Boolean);
+      return bits.length > 0 ? `${d.campus || "Campus"}: ${bits.join(" · ")}` : "";
+    })
+    .filter(Boolean);
+  const autoPacing = pacingNotes.slice(0, 6).join("\n");
+
+  const trainingNotes = weekDaily
+    .map((d) =>
+      d.followUpNotes || d.activityDetails
+        ? `${d.campus || "Campus"}: ${[d.activityDetails, d.followUpNotes].filter(Boolean).join(" — ")}`
+        : ""
+    )
+    .filter(Boolean);
+  const autoTraining = trainingNotes.slice(0, 6).join("\n");
+
+  const autoCommendations = weekDaily
+    .map((d) => (d.greenFlags ? `${d.campus || "Campus"}: ${d.greenFlags}` : ""))
+    .filter(Boolean)
+    .join("\n");
+
   return NextResponse.json({
     weekStart,
     weekEnd,
@@ -133,8 +239,15 @@ export async function GET(request: NextRequest) {
       avgScorePct,
       lateBuses,
       daysReported,
+      schoolDays,
       actionsClosed,
       autoNonObsOnly,
+      campusRows,
+      openItems,
+      autoOverview,
+      autoPacing,
+      autoTraining,
+      autoCommendations,
       dailyNotes: weekDaily.map((d) => ({
         date: d.visitDate,
         campus: d.campus,

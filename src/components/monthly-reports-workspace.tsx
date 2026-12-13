@@ -5,9 +5,11 @@ import {
   CalendarRange,
   CheckCircle2,
   Printer,
+  RefreshCw,
   RotateCcw,
   Sparkles,
 } from "lucide-react";
+import { formatDateDMY } from "@/lib/qa/date-format";
 import { printWithTitle } from "@/lib/qa/print";
 import {
   EmptyState,
@@ -20,6 +22,18 @@ import {
   UxErrorBanner,
 } from "./ui/feedback";
 
+interface MonthlyWeeklyRow {
+  id: string;
+  weekStart: string;
+  weekEnd: string;
+  officerName: string;
+  lessonsObserved: number;
+  avgScore: number | null;
+  lateBuses: number;
+  daysReported: number;
+  overview: string;
+}
+
 interface MonthlyComputed {
   lessonsObserved: number;
   prevLessonsObserved: number;
@@ -30,6 +44,18 @@ interface MonthlyComputed {
   weeksIncluded: string[];
   recurringIssues: Array<{ text: string; periods: string[]; count: number }>;
   weeklyCount: number;
+  weeklyBreakdown?: MonthlyWeeklyRow[];
+  actionsSummary?: {
+    openCount: number;
+    overdueCount: number;
+    closedCount: number;
+    summaryText: string;
+  };
+  autoOverview?: string;
+  autoTraining?: string;
+  autoPacing?: string;
+  autoCommendations?: string;
+  autoRecommendations?: string;
 }
 
 interface MonthlyReportRow {
@@ -58,11 +84,35 @@ export function MonthlyReportsWorkspace() {
   const [prioritiesNextMonth, setPrioritiesNextMonth] = useState("");
 
   const [loading, setLoading] = useState(true);
+  const [pulling, setPulling] = useState(false);
+  const [aiBusyField, setAiBusyField] = useState<string | null>(null);
+  const [draftingFull, setDraftingFull] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [polishing, setPolishing] = useState(false);
   const [prevSnapshot, setPrevSnapshot] = useState<Record<string, string> | null>(null);
   const [notice, setNotice] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+
+  const applyPulledMonth = useCallback((c: MonthlyComputed, overwriteIfBlankOnly: boolean) => {
+    setComputed(c);
+    if (c.recurringIssues.length > 0 && (!overwriteIfBlankOnly || !keyIssues.trim())) {
+      setKeyIssues(
+        c.recurringIssues.map((i) => `- ${i.text} (raised in ${i.count} week(s))`).join("\n")
+      );
+    }
+    if (!overwriteIfBlankOnly) {
+      if (!overview.trim() && c.autoOverview) setOverview(c.autoOverview);
+      if (!actionsStatus.trim() && c.actionsSummary?.summaryText) {
+        setActionsStatus(c.actionsSummary.summaryText);
+      }
+      if (!training.trim() && c.autoTraining) setTraining(c.autoTraining);
+      if (!pacingCurriculum.trim() && c.autoPacing) setPacingCurriculum(c.autoPacing);
+      if (!commendations.trim() && c.autoCommendations) setCommendations(c.autoCommendations);
+      if (!prioritiesNextMonth.trim() && c.autoRecommendations) {
+        setPrioritiesNextMonth(c.autoRecommendations);
+      }
+    }
+  }, [keyIssues, overview, actionsStatus, training, pacingCurriculum, commendations, prioritiesNextMonth]);
 
   const loadMonth = useCallback(async (targetMonth?: string) => {
     setLoading(true);
@@ -82,11 +132,13 @@ export function MonthlyReportsWorkspace() {
       if (json.prevMonth) setPrevMonth(json.prevMonth);
       if (json.computed) {
         setComputed(json.computed);
-        if (json.computed.recurringIssues.length > 0 && !keyIssues) {
-          setKeyIssues(
-            json.computed.recurringIssues
-              .map((i) => `- ${i.text} (raised in ${i.count} week(s))`)
-              .join("\n")
+        if (json.computed.recurringIssues.length > 0) {
+          setKeyIssues((prev) =>
+            prev.trim()
+              ? prev
+              : json.computed!.recurringIssues
+                  .map((i) => `- ${i.text} (raised in ${i.count} week(s))`)
+                  .join("\n")
           );
         }
       }
@@ -96,11 +148,150 @@ export function MonthlyReportsWorkspace() {
     } finally {
       setLoading(false);
     }
-  }, [keyIssues]);
+  }, []);
 
   useEffect(() => {
     void loadMonth();
   }, [loadMonth]);
+
+  async function pullMonthlyAnalysis() {
+    setPulling(true);
+    setErrorMsg("");
+    setNotice("");
+    try {
+      const qs = month ? `?month=${encodeURIComponent(month)}` : "";
+      const res = await fetch(`/api/reports/monthly${qs}`);
+      const json = (await res.json()) as {
+        month?: string;
+        prevMonth?: string;
+        computed?: MonthlyComputed;
+        reports?: MonthlyReportRow[];
+        error?: string;
+      };
+      if (!res.ok || !json.computed) {
+        throw new Error(json.error || "Could not pull monthly analysis.");
+      }
+      if (json.month) setMonth(json.month);
+      if (json.prevMonth) setPrevMonth(json.prevMonth);
+      applyPulledMonth(json.computed, false);
+      if (json.reports) setReports(json.reports);
+      setNotice(
+        `Pulled ${json.computed.weeklyCount} weekly report(s), ${json.computed.lessonsObserved} lesson observation(s), and ${json.computed.recurringIssues.length} recurring theme(s) for ${json.month || month}.`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not pull monthly analysis.");
+    } finally {
+      setPulling(false);
+    }
+  }
+
+  function snapshotMonthly() {
+    return {
+      overview,
+      keyIssues,
+      actionsStatus,
+      training,
+      pacingCurriculum,
+      commendations,
+      prioritiesNextMonth,
+    };
+  }
+
+  function buildMonthlyAiContext(): string {
+    if (!computed) return `Month: ${month} (previous: ${prevMonth}).`;
+    const weekLines = (computed.weeklyBreakdown || [])
+      .map(
+        (w) =>
+          `${w.weekStart} to ${w.weekEnd} (${w.officerName || "Officer"}): ${w.lessonsObserved} lessons, avg ${w.avgScore ?? "N/A"}%, ${w.lateBuses} late buses. ${w.overview ? `Summary: ${w.overview.slice(0, 180)}` : ""}`
+      )
+      .join("\n");
+    const issueLines = computed.recurringIssues
+      .map((i) => `- ${i.text} (${i.count} week(s))`)
+      .join("\n");
+    return [
+      `Month: ${month} vs ${prevMonth}`,
+      `Lessons observed: ${computed.lessonsObserved} (previous month: ${computed.prevLessonsObserved})`,
+      `Average observation score: ${computed.avgScore ?? "N/A"}% (previous month: ${computed.prevAvgScore ?? "N/A"}%)`,
+      `Days reported: ${computed.daysReported}, Late buses: ${computed.lateBuses}, Weekly reports compiled: ${computed.weeklyCount}`,
+      computed.actionsSummary ? `Actions summary: ${computed.actionsSummary.summaryText}` : "",
+      issueLines ? `Recurring weekly issues:\n${issueLines}` : "",
+      weekLines ? `Weekly reports included:\n${weekLines}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  async function draftMonthlyField(
+    field: "overview" | "keyIssues" | "prioritiesNextMonth",
+    instruction: string
+  ) {
+    setAiBusyField(field);
+    setErrorMsg("");
+    setNotice("");
+    const snapshot = snapshotMonthly();
+    try {
+      const res = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "draft_section",
+          reportType: "Monthly Report",
+          fieldName: field,
+          promptContext: `${instruction}\n\nExisting text (refine if present):\n${snapshot[field] || "None"}\n\n${buildMonthlyAiContext()}`,
+        }),
+      });
+      const json = (await res.json()) as { text?: string; model?: string; error?: string };
+      if (!res.ok || !json.text) throw new Error(json.error || "Could not draft section with AI.");
+      setPrevSnapshot(snapshot);
+      if (field === "overview") setOverview(json.text);
+      if (field === "keyIssues") setKeyIssues(json.text);
+      if (field === "prioritiesNextMonth") setPrioritiesNextMonth(json.text);
+      setNotice(`Drafted section with AI (${json.model || "Gemini"}).`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not draft section with AI.");
+    } finally {
+      setAiBusyField(null);
+    }
+  }
+
+  async function draftFullMonthlyWithAi() {
+    setDraftingFull(true);
+    setErrorMsg("");
+    setNotice("");
+    const snapshot = snapshotMonthly();
+    try {
+      const res = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "draft_full",
+          reportType: "Monthly Report",
+          fieldName: "monthlyFullDraft",
+          fields: snapshot,
+          promptContext: buildMonthlyAiContext(),
+        }),
+      });
+      const json = (await res.json()) as {
+        fields?: Record<string, string>;
+        model?: string;
+        error?: string;
+      };
+      if (!res.ok || !json.fields) throw new Error(json.error || "Could not draft monthly report with AI.");
+      setPrevSnapshot(snapshot);
+      if (json.fields.overview) setOverview(json.fields.overview);
+      if (json.fields.keyIssues) setKeyIssues(json.fields.keyIssues);
+      if (json.fields.actionsStatus) setActionsStatus(json.fields.actionsStatus);
+      if (json.fields.training) setTraining(json.fields.training);
+      if (json.fields.pacingCurriculum) setPacingCurriculum(json.fields.pacingCurriculum);
+      if (json.fields.commendations) setCommendations(json.fields.commendations);
+      if (json.fields.prioritiesNextMonth) setPrioritiesNextMonth(json.fields.prioritiesNextMonth);
+      setNotice(`Drafted Monthly Report with AI (${json.model || "Gemini"}). Review all sections carefully before submitting.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "AI full draft failed.");
+    } finally {
+      setDraftingFull(false);
+    }
+  }
 
   async function polishWithAi() {
     setPolishing(true);
@@ -202,6 +393,15 @@ export function MonthlyReportsWorkspace() {
           />
           <button
             type="button"
+            disabled={pulling || loading}
+            onClick={() => void pullMonthlyAnalysis()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-[#EEEDF7] px-3.5 py-2 text-xs font-bold text-[#1B1361] hover:bg-[#E2E0F2] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${pulling ? "animate-spin" : ""}`} strokeWidth={1.75} />
+            {pulling ? "Pulling..." : "Pull this month's analysis"}
+          </button>
+          <button
+            type="button"
             onClick={() => printWithTitle(`ELM_QA_Monthly_Report_${month || "Current"}`, "portrait")}
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
           >
@@ -278,9 +478,61 @@ export function MonthlyReportsWorkspace() {
             </div>
           ) : null}
 
+          {computed && computed.weeklyBreakdown && computed.weeklyBreakdown.length > 0 ? (
+            <div className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-4 space-y-2 text-xs">
+              <p className="font-bold text-[#1B1361]">
+                Weekly reports included this month ({computed.weeklyBreakdown.length})
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead className="text-[#55536B] border-b border-[#E4E6F0]">
+                    <tr>
+                      <th className="py-1.5 pr-3 text-left font-semibold">Week</th>
+                      <th className="py-1.5 px-2 text-left font-semibold">Officer</th>
+                      <th className="py-1.5 px-2 text-right font-semibold">Days</th>
+                      <th className="py-1.5 px-2 text-right font-semibold">Lessons</th>
+                      <th className="py-1.5 pl-2 text-right font-semibold">Average %</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E4E6F0]">
+                    {computed.weeklyBreakdown.map((w) => (
+                      <tr key={w.id}>
+                        <td className="py-1.5 pr-3 tabular-nums text-[#55536B]">
+                          {formatDateDMY(w.weekStart)} to {formatDateDMY(w.weekEnd)}
+                        </td>
+                        <td className="py-1.5 px-2 font-medium text-[#18153A]">{w.officerName || "Officer"}</td>
+                        <td className="py-1.5 px-2 text-right tabular-nums">{w.daysReported}</td>
+                        <td className="py-1.5 px-2 text-right tabular-nums">{w.lessonsObserved}</td>
+                        <td className="py-1.5 pl-2 text-right tabular-nums">
+                          {w.avgScore !== null ? `${w.avgScore}%` : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
+
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className="space-y-1 text-xs font-semibold">
-              Monthly executive overview *
+            <div className="space-y-1 text-xs font-semibold">
+              <div className="flex items-center justify-between gap-2">
+                <span>Monthly executive overview *</span>
+                <button
+                  type="button"
+                  disabled={aiBusyField === "overview"}
+                  onClick={() =>
+                    void draftMonthlyField(
+                      "overview",
+                      "Write a crisp 3-5 sentence British English monthly executive overview strictly using the verified figures, month-on-month comparison, and weekly reports below."
+                    )
+                  }
+                  className="no-print inline-flex items-center gap-1 rounded-lg border border-[#CFCDE0] bg-[#EEEDF7] px-2.5 py-1 text-[11px] font-bold text-[#1B1361] disabled:opacity-50"
+                >
+                  <Sparkles className="h-3 w-3" strokeWidth={1.75} />
+                  {aiBusyField === "overview" ? "Drafting..." : "Draft with AI"}
+                </button>
+              </div>
               <textarea
                 rows={4}
                 required
@@ -289,9 +541,25 @@ export function MonthlyReportsWorkspace() {
                 placeholder="Headline numbers, multi-week trends, and comparison with the previous month..."
                 className="w-full rounded-xl border border-[#D4D6E4] p-3 text-sm font-normal"
               />
-            </label>
-            <label className="space-y-1 text-xs font-semibold">
-              Priorities for next month *
+            </div>
+            <div className="space-y-1 text-xs font-semibold">
+              <div className="flex items-center justify-between gap-2">
+                <span>Priorities for next month *</span>
+                <button
+                  type="button"
+                  disabled={aiBusyField === "prioritiesNextMonth"}
+                  onClick={() =>
+                    void draftMonthlyField(
+                      "prioritiesNextMonth",
+                      "Draft 4-6 practical, high-impact priorities for next month in British English grounded in the recurring weekly concerns and open/overdue actions below."
+                    )
+                  }
+                  className="no-print inline-flex items-center gap-1 rounded-lg border border-[#CFCDE0] bg-[#EEEDF7] px-2.5 py-1 text-[11px] font-bold text-[#1B1361] disabled:opacity-50"
+                >
+                  <Sparkles className="h-3 w-3" strokeWidth={1.75} />
+                  {aiBusyField === "prioritiesNextMonth" ? "Drafting..." : "Draft with AI"}
+                </button>
+              </div>
               <textarea
                 rows={4}
                 required
@@ -300,16 +568,32 @@ export function MonthlyReportsWorkspace() {
                 placeholder="4–6 focused priorities informed by recurring issues and overdue actions..."
                 className="w-full rounded-xl border border-[#D4D6E4] p-3 text-sm font-normal"
               />
-            </label>
-            <label className="space-y-1 text-xs font-semibold">
-              Main concerns &amp; recurring issues
+            </div>
+            <div className="space-y-1 text-xs font-semibold">
+              <div className="flex items-center justify-between gap-2">
+                <span>Main concerns &amp; recurring issues</span>
+                <button
+                  type="button"
+                  disabled={aiBusyField === "keyIssues"}
+                  onClick={() =>
+                    void draftMonthlyField(
+                      "keyIssues",
+                      "Synthesise the recurring cross-week concerns into concise British English bullet points based strictly on the weekly issues listed below."
+                    )
+                  }
+                  className="no-print inline-flex items-center gap-1 rounded-lg border border-[#CFCDE0] bg-[#EEEDF7] px-2.5 py-1 text-[11px] font-bold text-[#1B1361] disabled:opacity-50"
+                >
+                  <Sparkles className="h-3 w-3" strokeWidth={1.75} />
+                  {aiBusyField === "keyIssues" ? "Drafting..." : "Draft with AI"}
+                </button>
+              </div>
               <textarea
                 rows={3}
                 value={keyIssues}
                 onChange={(e) => setKeyIssues(e.target.value)}
                 className="w-full rounded-xl border border-[#D4D6E4] p-3 text-sm font-normal"
               />
-            </label>
+            </div>
             <label className="space-y-1 text-xs font-semibold">
               Actions &amp; status update
               <textarea
@@ -353,7 +637,16 @@ export function MonthlyReportsWorkspace() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                disabled={polishing}
+                disabled={draftingFull || polishing}
+                onClick={() => void draftFullMonthlyWithAi()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-2 text-xs font-bold text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                {draftingFull ? "Drafting full report..." : "Draft full report with AI"}
+              </button>
+              <button
+                type="button"
+                disabled={polishing || draftingFull}
                 onClick={() => void polishWithAi()}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-[#EEEDF7] px-4 py-2 text-xs font-bold text-[#1B1361] disabled:opacity-50"
               >

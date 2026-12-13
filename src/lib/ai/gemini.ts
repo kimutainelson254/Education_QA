@@ -6,10 +6,83 @@ import { getAllSettings } from "@/lib/settings/store";
 import { scrubNamesForAi, todayNairobiIso } from "@/lib/qa/rules";
 
 const PREFERRED_MODELS = [
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash",
+  "gemini-3.0-flash",
   "gemini-2.5-flash",
   "gemini-2.5-flash-lite",
+  "gemini-flash-latest",
   "gemini-2.0-flash",
 ];
+
+const MODEL_EXCLUDE_RE =
+  /(tts|image|thinking|audio|live|native|robotics|computer|customtools|embedding|aqa|imagen|veo)/i;
+
+let cachedModelList: { keyHint: string; fetchedAt: number; models: string[] } | null = null;
+
+function parseGeminiVersion(name: string): number {
+  const m = name.match(/gemini-(\d+(?:\.\d+)?)/i);
+  return m ? parseFloat(m[1]) : 0;
+}
+
+function rankGeminiModels(models: Array<{ name?: string; supportedGenerationMethods?: string[] }>): string[] {
+  const usable = models
+    .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
+    .map((m) => String(m.name || "").replace(/^models\//, "").trim())
+    .filter((name) => name && /^gemini/i.test(name) && !MODEL_EXCLUDE_RE.test(name));
+
+  const flashOnly = usable.filter((name) => /flash/i.test(name));
+  const pool = flashOnly.length > 0 ? flashOnly : usable;
+
+  return [...new Set(pool)].sort((a, b) => {
+    const idxA = PREFERRED_MODELS.indexOf(a);
+    const idxB = PREFERRED_MODELS.indexOf(b);
+    if (idxA !== -1 || idxB !== -1) {
+      if (idxA === -1) return 1;
+      if (idxB === -1) return -1;
+      return idxA - idxB;
+    }
+    const verDiff = parseGeminiVersion(b) - parseGeminiVersion(a);
+    if (verDiff !== 0) return verDiff;
+    const aLite = /lite/i.test(a) ? 1 : 0;
+    const bLite = /lite/i.test(b) ? 1 : 0;
+    if (aLite !== bLite) return aLite - bLite;
+    return a.localeCompare(b);
+  });
+}
+
+async function resolveGeminiModels(apiKey: string): Promise<string[]> {
+  const keyHint = apiKey.slice(-6);
+  if (
+    cachedModelList &&
+    cachedModelList.keyHint === keyHint &&
+    Date.now() - cachedModelList.fetchedAt < 600_000 &&
+    cachedModelList.models.length > 0
+  ) {
+    return cachedModelList.models;
+  }
+
+  try {
+    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", {
+      method: "GET",
+      headers: { "x-goog-api-key": apiKey },
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+      };
+      const discovered = rankGeminiModels(data.models || []);
+      const combined = [...new Set([...discovered, ...PREFERRED_MODELS])];
+      cachedModelList = { keyHint, fetchedAt: Date.now(), models: combined };
+      return combined;
+    }
+  } catch {
+    // Fall back to static list if listing models fails temporarily.
+  }
+
+  return PREFERRED_MODELS;
+}
 
 const STRICT_FACT_LOCK_SYSTEM =
   "You are assisting Quality Assurance and Standards Officers (QUASO) at ELM International Schools write clear, direct, plain-English reports in British English. " +
@@ -87,15 +160,19 @@ export async function runGeminiRequest(
     ? scrubNamesForAi(params.prompt, rosterRows.map((r) => r.name))
     : params.prompt;
 
+  const modelsToTry = await resolveGeminiModels(apiKey);
   let lastError = "Could not reach Gemini service.";
-  for (const model of PREFERRED_MODELS) {
+  for (const model of modelsToTry) {
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-        apiKey
-      )}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        model
+      )}:generateContent`;
       const res = await fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: STRICT_FACT_LOCK_SYSTEM }] },
           contents: [{ role: "user", parts: [{ text: finalPrompt }] }],
@@ -135,11 +212,22 @@ export async function runGeminiRequest(
         break;
       }
 
-      if (res.status === 400 || res.status === 401 || res.status === 403) {
-        lastError = `Gemini rejected the request (HTTP ${res.status}). Check LLM_API_KEY permissions.`;
+      let detail = "";
+      try {
+        const errBody = (await res.json()) as { error?: { message?: string } };
+        detail = errBody.error?.message ? ` (${errBody.error.message})` : "";
+      } catch {
+        // Ignore non-JSON error body.
+      }
+
+      if (res.status === 401 || res.status === 403 || (res.status === 400 && /api key/i.test(detail))) {
+        lastError = `Gemini rejected the API key (HTTP ${res.status})${detail}. Check LLM_API_KEY permissions.`;
         break;
       }
-      lastError = `Gemini returned HTTP ${res.status} on ${model}.`;
+      if (res.status === 404) {
+        cachedModelList = null;
+      }
+      lastError = `Gemini returned HTTP ${res.status} on ${model}${detail}.`;
     } catch (err) {
       lastError = err instanceof Error ? err.message : "Network error calling Gemini.";
     }
