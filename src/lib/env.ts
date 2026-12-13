@@ -34,6 +34,9 @@ export interface QuasoEnv {
   ADMIN_BOOTSTRAP_EMAIL?: string;
   API_KEY?: string;
   LLM_API_KEY?: string;
+  FREELLMAPI_URL?: string;
+  FREELLMAPI_API_KEY?: string;
+  FREELLMAPI_MODEL?: string;
   MAILER_URL?: string;
   MAILER_KEY?: string;
   VAPID_PUBLIC_KEY?: string;

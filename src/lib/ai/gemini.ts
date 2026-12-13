@@ -1,9 +1,151 @@
 import { and, gte, eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { aiLogs, teachers } from "@/db/schema";
+import { aiLogs, appSettings, teachers } from "@/db/schema";
 import type { QuasoEnv } from "@/lib/env";
 import { getAllSettings } from "@/lib/settings/store";
 import { scrubNamesForAi, todayNairobiIso } from "@/lib/qa/rules";
+
+const FREELLM_PREFERRED = [
+  "nemotron-3.5-super-vl",
+  "nemotron-3-nano-omni-reasoning",
+  "glyph-cluster",
+  "free-router",
+  "qwen3.8-27b",
+  "gpt-oss-120b",
+  "llama-3.3-70b",
+  "nemotron-3.5-lightning",
+  "nemotron-3-ultra-550b",
+  "auto",
+];
+
+function normalizeFreeLlmBaseUrl(raw?: string | null): string {
+  return String(raw || "")
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/v1beta\/models$/i, "")
+    .replace(/\/v1beta$/i, "")
+    .replace(/\/v1$/i, "");
+}
+
+function hasValidJsonObject(text: string): boolean {
+  const clean = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  const a = clean.indexOf("{");
+  const b = clean.lastIndexOf("}");
+  if (a === -1 || b <= a) return false;
+  try {
+    const parsed = JSON.parse(clean.slice(a, b + 1)) as unknown;
+    return Boolean(parsed && typeof parsed === "object" && !Array.isArray(parsed));
+  } catch {
+    return false;
+  }
+}
+
+async function resolveFreeLlmModels(
+  baseUrl: string,
+  freeKey: string,
+  explicitModel?: string
+): Promise<string[] | null> {
+  if (explicitModel?.trim()) {
+    // Still probe /v1/models quickly so an offline PC fails fast (<3.5s) to Gemini.
+    try {
+      const probe = await fetch(`${baseUrl}/v1/models?available=true`, {
+        headers: { Authorization: `Bearer ${freeKey}` },
+        signal: AbortSignal.timeout(3500),
+      });
+      if (!probe.ok) return null;
+      return [explicitModel.trim()];
+    } catch {
+      return null;
+    }
+  }
+
+  try {
+    const res = await fetch(`${baseUrl}/v1/models?available=true`, {
+      headers: { Authorization: `Bearer ${freeKey}` },
+      signal: AbortSignal.timeout(3500),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as {
+      data?: Array<{
+        id?: string;
+        available?: boolean;
+        execution_status?: string;
+        context_window?: number;
+        context_length?: number;
+      }>;
+    };
+    const ready = (body.data || [])
+      .filter((m) => {
+        if (!m?.id || m.id === "fusion" || m.id === "kilo-auto") return false;
+        if (m.available === false) return false;
+        if (m.execution_status && m.execution_status !== "ready") return false;
+        const ctx = Number(m.context_window || m.context_length || 0);
+        return ctx === 0 || ctx >= 32000;
+      })
+      .map((m) => String(m.id));
+    const ordered = FREELLM_PREFERRED.filter((id) => ready.includes(id)).concat(
+      ready.filter((id) => !FREELLM_PREFERRED.includes(id))
+    );
+    return (ordered.length > 0 ? ordered : FREELLM_PREFERRED).slice(0, 2);
+  } catch {
+    return null;
+  }
+}
+
+async function tryFreeLlmGateway(params: {
+  baseUrl: string;
+  freeKey: string;
+  explicitModel?: string;
+  finalPrompt: string;
+  jsonMode?: boolean;
+}): Promise<{ ok: true; text: string; model: string } | { ok: false }> {
+  const candidates = await resolveFreeLlmModels(
+    params.baseUrl,
+    params.freeKey,
+    params.explicitModel
+  );
+  if (!candidates || candidates.length === 0) return { ok: false };
+
+  for (const model of candidates) {
+    try {
+      const res = await fetch(`${params.baseUrl}/v1/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${params.freeKey}`,
+        },
+        signal: AbortSignal.timeout(14000),
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: STRICT_FACT_LOCK_SYSTEM },
+            { role: "user", content: params.finalPrompt },
+          ],
+          temperature: 0.3,
+          max_tokens: params.jsonMode ? 4096 : 2500,
+        }),
+      });
+      if (!res.ok) {
+        if (res.status !== 429 && res.status < 500) break;
+        continue;
+      }
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const text = String(data.choices?.[0]?.message?.content || "").trim();
+      if (!text) continue;
+      if (params.jsonMode && !hasValidJsonObject(text)) continue;
+      return { ok: true, text, model: `freellmapi:${model}` };
+    } catch {
+      // Timed out or network disconnected -> try next candidate or fall back to Gemini
+    }
+  }
+
+  return { ok: false };
+}
 
 const PREFERRED_MODELS = [
   "gemini-3.8-flash",
@@ -102,11 +244,29 @@ export async function runGeminiRequest(
   }
 ): Promise<{ ok: true; text: string; model: string } | { ok: false; error: string }> {
   const apiKey = env.LLM_API_KEY;
+  const freeKey = env.FREELLMAPI_API_KEY;
   const db = getDb(env.DB);
   const nowIso = new Date().toISOString();
   const todayStart = `${todayNairobiIso()}T00:00:00`;
 
-  if (!apiKey) {
+  const storedTunnelRow = await db
+    .select({ valueJson: appSettings.valueJson })
+    .from(appSettings)
+    .where(eq(appSettings.key, "freellmapi_url"))
+    .limit(1);
+  let storedTunnelUrl = "";
+  if (storedTunnelRow[0]?.valueJson) {
+    try {
+      const parsed = JSON.parse(storedTunnelRow[0].valueJson) as unknown;
+      if (typeof parsed === "string") storedTunnelUrl = parsed;
+    } catch {
+      storedTunnelUrl = "";
+    }
+  }
+  const freeBaseUrl = normalizeFreeLlmBaseUrl(storedTunnelUrl || env.FREELLMAPI_URL);
+  const hasFreeLlm = Boolean(freeBaseUrl && freeKey);
+
+  if (!apiKey && !hasFreeLlm) {
     await db.insert(aiLogs).values({
       id: crypto.randomUUID(),
       timestamp: nowIso,
@@ -159,6 +319,54 @@ export async function runGeminiRequest(
   const finalPrompt = params.scrubRoster
     ? scrubNamesForAi(params.prompt, rosterRows.map((r) => r.name))
     : params.prompt;
+
+  // Primary route: FreeLLMAPI gateway on the owner's machine (when tunnel is online),
+  // automatically falling back to direct Google Gemini if offline/unreachable/invalid.
+  if (hasFreeLlm && freeKey) {
+    const freeRes = await tryFreeLlmGateway({
+      baseUrl: freeBaseUrl,
+      freeKey,
+      explicitModel: env.FREELLMAPI_MODEL,
+      finalPrompt,
+      jsonMode: params.jsonMode,
+    });
+    if (freeRes.ok) {
+      await db.insert(aiLogs).values({
+        id: crypto.randomUUID(),
+        timestamp: nowIso,
+        userEmail: params.userEmail,
+        reportType: params.reportType,
+        fieldName: params.fieldName,
+        result: "ok",
+        promptSizeChars: finalPrompt.length,
+        modelUsed: freeRes.model,
+        rowHash: `app:ai:${nowIso}`,
+        sourceSheet: "App",
+        importedAt: nowIso,
+      });
+      return freeRes;
+    }
+  }
+
+  if (!apiKey) {
+    await db.insert(aiLogs).values({
+      id: crypto.randomUUID(),
+      timestamp: nowIso,
+      userEmail: params.userEmail,
+      reportType: params.reportType,
+      fieldName: params.fieldName,
+      result: "freellm_offline_no_gemini_key",
+      promptSizeChars: finalPrompt.length,
+      modelUsed: null,
+      rowHash: `app:ai:${nowIso}`,
+      sourceSheet: "App",
+      importedAt: nowIso,
+    });
+    return {
+      ok: false,
+      error: "FreeLLMAPI gateway was unreachable and LLM_API_KEY fallback is not set.",
+    };
+  }
 
   const modelsToTry = await resolveGeminiModels(apiKey);
   let lastError = "Could not reach Gemini service.";
