@@ -6,17 +6,18 @@ import { getAllSettings } from "@/lib/settings/store";
 import { scrubNamesForAi, todayNairobiIso } from "@/lib/qa/rules";
 
 const FREELLM_PREFERRED = [
-  "nemotron-3.5-super-vl",
-  "nemotron-3-nano-omni-reasoning",
-  "glyph-cluster",
-  "free-router",
-  "qwen3.8-27b",
-  "gpt-oss-120b",
-  "llama-3.3-70b",
+  "qwen3.6-27b",
   "nemotron-3.5-lightning",
-  "nemotron-3-ultra-550b",
-  "auto",
+  "qwen3.8-27b",
+  "qwen3.5-397b",
+  "llama-3.3-70b",
+  "mistral-small-3.2-24b",
+  "gpt-oss-120b",
+  "nemotron-3-nano-omni-reasoning",
+  "qwen3.5-9b",
 ];
+
+const REASONING_EFFORT_MODELS = /^(qwen3\.|nemotron-3)/i;
 
 function normalizeFreeLlmBaseUrl(raw?: string | null): string {
   return String(raw || "")
@@ -89,7 +90,7 @@ async function resolveFreeLlmModels(
     const ordered = FREELLM_PREFERRED.filter((id) => ready.includes(id)).concat(
       ready.filter((id) => !FREELLM_PREFERRED.includes(id))
     );
-    return (ordered.length > 0 ? ordered : FREELLM_PREFERRED).slice(0, 2);
+    return (ordered.length > 0 ? ordered : FREELLM_PREFERRED).slice(0, 4);
   } catch {
     return null;
   }
@@ -102,34 +103,48 @@ async function tryFreeLlmGateway(params: {
   finalPrompt: string;
   jsonMode?: boolean;
 }): Promise<{ ok: true; text: string; model: string } | { ok: false }> {
+  const cleanKey = params.freeKey.trim();
   const candidates = await resolveFreeLlmModels(
     params.baseUrl,
-    params.freeKey,
+    cleanKey,
     params.explicitModel
   );
   if (!candidates || candidates.length === 0) return { ok: false };
 
+  const deadlineAt = Date.now() + 18_000;
   for (const model of candidates) {
-    try {
-      const res = await fetch(`${params.baseUrl}/v1/chat/completions`, {
+    if (Date.now() > deadlineAt) break;
+    const tryCall = async (withReasoningNone: boolean) => {
+      const payload: Record<string, unknown> = {
+        model,
+        messages: [
+          { role: "system", content: STRICT_FACT_LOCK_SYSTEM },
+          { role: "user", content: params.finalPrompt },
+        ],
+        temperature: 0.3,
+        max_tokens: params.jsonMode ? 4096 : 2500,
+      };
+      if (withReasoningNone && REASONING_EFFORT_MODELS.test(model)) {
+        payload.reasoning_effort = "none";
+      }
+      return fetch(`${params.baseUrl}/v1/chat/completions`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${params.freeKey}`,
+          Authorization: `Bearer ${cleanKey}`,
         },
-        signal: AbortSignal.timeout(14000),
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: "system", content: STRICT_FACT_LOCK_SYSTEM },
-            { role: "user", content: params.finalPrompt },
-          ],
-          temperature: 0.3,
-          max_tokens: params.jsonMode ? 4096 : 2500,
-        }),
+        signal: AbortSignal.timeout(8000),
+        body: JSON.stringify(payload),
       });
+    };
+
+    try {
+      let res = await tryCall(true);
+      if (res.status === 400 && REASONING_EFFORT_MODELS.test(model)) {
+        res = await tryCall(false);
+      }
       if (!res.ok) {
-        if (res.status !== 429 && res.status < 500) break;
+        if (res.status === 401 || res.status === 403) break;
         continue;
       }
       const data = (await res.json()) as {
@@ -137,6 +152,7 @@ async function tryFreeLlmGateway(params: {
       };
       const text = String(data.choices?.[0]?.message?.content || "").trim();
       if (!text) continue;
+      if (/^(?:Thinking Process|Here's a thinking process):/i.test(text)) continue;
       if (params.jsonMode && !hasValidJsonObject(text)) continue;
       return { ok: true, text, model: `freellmapi:${model}` };
     } catch {
