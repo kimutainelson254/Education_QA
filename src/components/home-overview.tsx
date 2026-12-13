@@ -40,7 +40,7 @@ const PERIODS: Array<{ key: OverviewPeriod; label: string }> = [
   { key: "week", label: "This week" },
   { key: "month", label: "This month" },
   { key: "term", label: "Last 90 days" },
-  { key: "all", label: "All term" },
+  { key: "all", label: "All semester" },
 ];
 
 const DAILY_DRAFT_KEY = "quaso_daily_draft_v1";

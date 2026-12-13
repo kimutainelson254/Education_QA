@@ -452,10 +452,10 @@ export function SettingsManager() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {(
             [
-              ["term1Start", "Term 1 start"],
-              ["term1End", "Term 1 end"],
-              ["term2Start", "Term 2 start"],
-              ["term2End", "Term 2 end"],
+              ["term1Start", "Semester 1 start"],
+              ["term1End", "Semester 1 end"],
+              ["term2Start", "Semester 2 start"],
+              ["term2End", "Semester 2 end"],
             ] as const
           ).map(([field, label]) => (
             <label key={field} className="space-y-1 text-xs font-semibold">

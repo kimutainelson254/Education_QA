@@ -548,7 +548,7 @@ export function ObserversWorkspace() {
               onChange={(e) => handlePresetChange(e.target.value as PeriodPreset)}
               className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 font-normal"
             >
-              <option value="all">All term records</option>
+              <option value="all">All semester records</option>
               <option value="week">This week</option>
               <option value="month">This month</option>
               <option value="term">Last 90 days</option>
@@ -1064,7 +1064,7 @@ export function ObserversWorkspace() {
                   </p>
                   <p className="text-[#55536B]">
                     Teachers with 0 recorded lessons in {campus || "all campuses"} for{" "}
-                    {from ? `${formatDateDMY(from)} – ${formatDateDMY(to)}` : "the selected term filter"}.
+                    {from ? `${formatDateDMY(from)} – ${formatDateDMY(to)}` : "the selected semester filter"}.
                   </p>
                 </div>
                 <div className="relative min-w-[230px]">

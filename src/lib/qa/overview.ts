@@ -142,7 +142,7 @@ function periodBounds(period: OverviewPeriod, today: string): {
     };
   }
   return {
-    label: "All term records",
+    label: "All semester records",
     from: null,
     prevFrom: null,
     prevTo: null,

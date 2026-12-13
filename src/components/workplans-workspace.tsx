@@ -872,7 +872,7 @@ export function WorkplansWorkspace() {
 
                   <div className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-4 space-y-3">
                     <p className="font-semibold text-[#1B1361]">
-                      Special term activities &amp; school closures
+                      Special semester activities &amp; school closures
                     </p>
                     <div className="grid gap-2 sm:grid-cols-4">
                       <label className="space-y-1">
@@ -901,8 +901,8 @@ export function WorkplansWorkspace() {
                           className="w-full rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-1.5"
                         >
                           <option value="revision">Revision</option>
-                          <option value="mid_exams">Mid-term exams</option>
-                          <option value="end_exams">End-of-term exams</option>
+                          <option value="mid_exams">Mid-semester exams</option>
+                          <option value="end_exams">End-of-semester exams</option>
                           <option value="closed">School closed</option>
                           <option value="office">Main Office days</option>
                         </select>
