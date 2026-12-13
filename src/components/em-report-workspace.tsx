@@ -53,6 +53,7 @@ interface EmComputedSummary {
 }
 
 export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
+  const EM_DRAFT_KEY = "quaso_em_draft_v1";
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [summary, setSummary] = useState<EmComputedSummary | null>(null);
   const [storedSource, setStoredSource] = useState<"synced" | "live">("live");
@@ -61,6 +62,7 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
   const [payloadText, setPayloadText] = useState("");
   const [aiStatus, setAiStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [aiBrief, setAiBrief] = useState("");
+  const [confirmClear, setConfirmClear] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [draftingAi, setDraftingAi] = useState(false);
@@ -509,6 +511,76 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
               spellCheck={false}
               className="w-full rounded-xl border border-[#E2E4EB] bg-[#F8F9FC] p-3 font-mono text-xs text-[#1B1361]"
             />
+
+            {confirmClear ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F1B7B1] bg-[#FEF3F2] px-4 py-2.5 text-xs">
+                <span className="font-semibold text-[#B42318]">
+                  Clear the executive briefing draft and reload default payload?
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAiBrief("");
+                      setAiStatus(null);
+                      setConfirmClear(false);
+                      try {
+                        localStorage.removeItem(EM_DRAFT_KEY);
+                      } catch {
+                        // ignore
+                      }
+                      setNotice("Executive briefing cleared.");
+                    }}
+                    className="rounded-lg bg-[#B42318] px-3 py-1 font-semibold text-white"
+                  >
+                    Yes, clear
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClear(false)}
+                    className="rounded-lg border border-[#D4D6E4] bg-white px-3 py-1 font-semibold text-[#55536B]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="grid gap-3 sm:grid-cols-3 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    localStorage.setItem(EM_DRAFT_KEY, JSON.stringify({ aiBrief }));
+                    setNotice("Education Manager briefing draft saved on this device.");
+                  } catch {
+                    setErrorMsg("Could not save briefing draft locally.");
+                  }
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-4 py-2.5 text-xs font-semibold text-[#1B1361] hover:bg-[#F5F6FA] cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Save draft
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmClear(true)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#F1B7B1] bg-white px-4 py-2.5 text-xs font-semibold text-[#B42318] hover:bg-[#FEF3F2] cursor-pointer"
+              >
+                Clear
+              </button>
+              {canEdit ? (
+                <button
+                  type="button"
+                  onClick={handleSavePayload}
+                  disabled={saving}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#8BBD42] px-5 py-2.5 text-xs font-extrabold text-[#24400A] hover:brightness-95 disabled:opacity-50 cursor-pointer"
+                >
+                  <Save className="h-4 w-4" strokeWidth={1.75} />
+                  {saving ? "Saving..." : "Submit EM report payload"}
+                </button>
+              ) : null}
+            </div>
           </section>
         </>
       ) : null}

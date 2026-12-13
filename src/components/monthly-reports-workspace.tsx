@@ -9,6 +9,7 @@ import {
   Printer,
   RefreshCw,
   RotateCcw,
+  Save,
   Sparkles,
 } from "lucide-react";
 import { formatDateDMY } from "@/lib/qa/date-format";
@@ -73,6 +74,7 @@ interface MonthlyReportRow {
 }
 
 export function MonthlyReportsWorkspace() {
+  const MONTHLY_DRAFT_KEY = "quaso_monthly_draft_v1";
   const [month, setMonth] = useState("");
   const [prevMonth, setPrevMonth] = useState("");
   const [computed, setComputed] = useState<MonthlyComputed | null>(null);
@@ -94,6 +96,7 @@ export function MonthlyReportsWorkspace() {
   const [polishing, setPolishing] = useState(false);
   const [aiStatus, setAiStatus] = useState<{ ok: boolean; text: string; target?: string } | null>(null);
   const [showAllSubmitted, setShowAllSubmitted] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [prevSnapshot, setPrevSnapshot] = useState<Record<string, string> | null>(null);
   const [notice, setNotice] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
@@ -158,6 +161,85 @@ export function MonthlyReportsWorkspace() {
   useEffect(() => {
     void loadMonth();
   }, [loadMonth]);
+
+  // Restore local Monthly draft on mount
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(MONTHLY_DRAFT_KEY);
+      if (!raw) return;
+      const d = JSON.parse(raw) as Record<string, string>;
+      if (d.overview) setOverview(d.overview);
+      if (d.keyIssues) setKeyIssues(d.keyIssues);
+      if (d.actionsStatus) setActionsStatus(d.actionsStatus);
+      if (d.training) setTraining(d.training);
+      if (d.pacingCurriculum) setPacingCurriculum(d.pacingCurriculum);
+      if (d.commendations) setCommendations(d.commendations);
+      if (d.prioritiesNextMonth) setPrioritiesNextMonth(d.prioritiesNextMonth);
+    } catch {
+      // ignore invalid stored draft
+    }
+  }, []);
+
+  function saveDraftToLocal(explicit = false) {
+    try {
+      localStorage.setItem(
+        MONTHLY_DRAFT_KEY,
+        JSON.stringify({
+          overview,
+          keyIssues,
+          actionsStatus,
+          training,
+          pacingCurriculum,
+          commendations,
+          prioritiesNextMonth,
+        })
+      );
+      if (explicit) setNotice("Monthly draft saved on this device.");
+    } catch {
+      if (explicit) setErrorMsg("Could not save monthly draft locally.");
+    }
+  }
+
+  useEffect(() => {
+    const anyText = [
+      overview,
+      keyIssues,
+      actionsStatus,
+      training,
+      pacingCurriculum,
+      commendations,
+      prioritiesNextMonth,
+    ].some((v) => v.trim().length > 0);
+    if (anyText) saveDraftToLocal(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    overview,
+    keyIssues,
+    actionsStatus,
+    training,
+    pacingCurriculum,
+    commendations,
+    prioritiesNextMonth,
+  ]);
+
+  function clearMonthlyFields() {
+    setOverview("");
+    setKeyIssues("");
+    setActionsStatus("");
+    setTraining("");
+    setPacingCurriculum("");
+    setCommendations("");
+    setPrioritiesNextMonth("");
+    setPrevSnapshot(null);
+    setAiStatus(null);
+    setConfirmClear(false);
+    try {
+      localStorage.removeItem(MONTHLY_DRAFT_KEY);
+    } catch {
+      // ignore
+    }
+    setNotice("Monthly report form cleared.");
+  }
 
   async function pullMonthlyAnalysis() {
     setPulling(true);
@@ -383,6 +465,11 @@ export function MonthlyReportsWorkspace() {
       const json = (await res.json()) as { message?: string; error?: string };
       if (!res.ok) throw new Error(json.error || "Could not save monthly report.");
       setNotice(json.message || "Monthly report saved.");
+      try {
+        localStorage.removeItem(MONTHLY_DRAFT_KEY);
+      } catch {
+        // ignore
+      }
       await loadMonth(month);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not save monthly report.");
@@ -660,59 +747,99 @@ export function MonthlyReportsWorkspace() {
             />
           </label>
 
-          <div className="no-print space-y-3 border-t border-[#E4E6F0] pt-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
+          <div className="no-print space-y-4 border-t border-[#E4E6F0] pt-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={draftingFull || polishing}
+                onClick={() => void draftFullMonthlyWithAi()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-2 text-xs font-bold text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                {draftingFull ? "Drafting full report..." : "Draft full report with AI"}
+              </button>
+              <button
+                type="button"
+                disabled={polishing || draftingFull}
+                onClick={() => void polishWithAi()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-[#EEEDF7] px-4 py-2 text-xs font-bold text-[#1B1361] disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                {polishing ? "Polishing..." : "Polish Full Report with AI"}
+              </button>
+              {prevSnapshot ? (
                 <button
                   type="button"
-                  disabled={draftingFull || polishing}
-                  onClick={() => void draftFullMonthlyWithAi()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-2 text-xs font-bold text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
+                  onClick={() => {
+                    setOverview(prevSnapshot.overview || "");
+                    setKeyIssues(prevSnapshot.keyIssues || "");
+                    setActionsStatus(prevSnapshot.actionsStatus || "");
+                    setTraining(prevSnapshot.training || "");
+                    setPacingCurriculum(prevSnapshot.pacingCurriculum || "");
+                    setCommendations(prevSnapshot.commendations || "");
+                    setPrioritiesNextMonth(prevSnapshot.prioritiesNextMonth || "");
+                    setPrevSnapshot(null);
+                    setAiStatus({ ok: true, text: "Reverted last AI edit." });
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-xs font-semibold"
                 >
-                  <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  {draftingFull ? "Drafting full report..." : "Draft full report with AI"}
+                  <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  Undo AI
                 </button>
-                <button
-                  type="button"
-                  disabled={polishing || draftingFull}
-                  onClick={() => void polishWithAi()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-[#EEEDF7] px-4 py-2 text-xs font-bold text-[#1B1361] disabled:opacity-50"
-                >
-                  <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  {polishing ? "Polishing..." : "Polish Full Report with AI"}
-                </button>
-                {prevSnapshot ? (
+              ) : null}
+            </div>
+
+            <AiActionStatus status={aiStatus} />
+
+            {confirmClear ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F1B7B1] bg-[#FEF3F2] px-4 py-2.5 text-xs">
+                <span className="font-semibold text-[#B42318]">
+                  Clear all narrative text in this monthly report form?
+                </span>
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setOverview(prevSnapshot.overview || "");
-                      setKeyIssues(prevSnapshot.keyIssues || "");
-                      setActionsStatus(prevSnapshot.actionsStatus || "");
-                      setTraining(prevSnapshot.training || "");
-                      setPacingCurriculum(prevSnapshot.pacingCurriculum || "");
-                      setCommendations(prevSnapshot.commendations || "");
-                      setPrioritiesNextMonth(prevSnapshot.prioritiesNextMonth || "");
-                      setPrevSnapshot(null);
-                      setAiStatus({ ok: true, text: "Reverted last AI edit." });
-                    }}
-                    className="inline-flex items-center gap-1 rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-xs font-semibold"
+                    onClick={clearMonthlyFields}
+                    className="rounded-lg bg-[#B42318] px-3 py-1 font-semibold text-white"
                   >
-                    <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    Undo AI
+                    Yes, clear form
                   </button>
-                ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClear(false)}
+                    className="rounded-lg border border-[#D4D6E4] bg-white px-3 py-1 font-semibold text-[#55536B]"
+                  >
+                    Cancel
+                  </button>
+                </div>
               </div>
+            ) : null}
 
+            <div className="grid gap-3 sm:grid-cols-3 pt-1">
+              <button
+                type="button"
+                onClick={() => saveDraftToLocal(true)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-4 py-2.5 text-xs font-semibold text-[#1B1361] hover:bg-[#F6F7FB]"
+              >
+                <Save className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Save draft
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmClear(true)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#F1B7B1] bg-white px-4 py-2.5 text-xs font-semibold text-[#B42318] hover:bg-[#FEF3F2]"
+              >
+                Clear
+              </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#8BBD42] px-5 py-2.5 text-xs font-extrabold text-[#24400A] hover:brightness-95 disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#8BBD42] px-5 py-2.5 text-xs font-extrabold text-[#24400A] hover:brightness-95 disabled:opacity-50"
               >
                 <CalendarRange className="h-4 w-4" strokeWidth={1.75} />
                 {submitting ? "Saving..." : "Submit monthly report"}
               </button>
             </div>
-            <AiActionStatus status={aiStatus} />
           </div>
         </form>
       )}

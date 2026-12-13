@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import {
   actionItems,
+  analystReports,
   compiledReports,
   monthlyReports,
   observations,
@@ -39,6 +40,8 @@ export async function GET(request: NextRequest) {
 
   const sp = request.nextUrl.searchParams;
   const reportType = sp.get("type") === "Monthly" ? "Monthly" : "Weekly";
+  const compilationMode =
+    sp.get("mode") === "standard" || sp.get("mode") === "non_obs" ? sp.get("mode")! : "auto";
   const today = todayNairobiIso();
   const defaultPeriod =
     reportType === "Monthly"
@@ -47,7 +50,7 @@ export async function GET(request: NextRequest) {
   const period = (sp.get("period") || defaultPeriod).trim();
 
   const db = getDb(env.DB);
-  const [{ values: settings }, compiledList, allWeekly, allMonthly, allObs, allActions] =
+  const [{ values: settings }, compiledList, allWeekly, allMonthly, allObs, allActions, allAnalyst] =
     await Promise.all([
       getAllSettings(env.DB),
       db.select().from(compiledReports).orderBy(desc(compiledReports.createdAt)),
@@ -55,6 +58,7 @@ export async function GET(request: NextRequest) {
       db.select().from(monthlyReports),
       db.select().from(observations),
       db.select().from(actionItems),
+      db.select().from(analystReports).orderBy(desc(analystReports.uploadedAt)),
     ]);
 
   const coveredSet = new Set(
@@ -111,16 +115,68 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  const recurringThemes = clusterIssues(issueLines).slice(0, 8);
+  const matchedAnalyst = allAnalyst.find((a) =>
+    reportType === "Monthly"
+      ? a.reportType === "Monthly" && a.month === period
+      : a.reportType === "Weekly" && (a.periodStart === period || a.periodEnd === weekEnd)
+  );
+
+  const nonObsCount =
+    reportType === "Weekly"
+      ? (submittedUnits as typeof allWeekly).filter((w) => w.reportMode === "non_obs").length
+      : 0;
+  const detectedNonObs =
+    compilationMode === "non_obs" ||
+    (compilationMode === "auto" &&
+      obsInPeriod.length === 0 &&
+      submittedUnits.length > 0 &&
+      nonObsCount === submittedUnits.length);
+
+  const openActionsCount = allActions.filter((a) => (a.status || "Open") !== "Closed").length;
+  const periodLabel = reportType === "Weekly" && weekEnd ? `${period} to ${weekEnd}` : period;
+
+  const autoExecSummary =
+    reportType === "Weekly"
+      ? detectedNonObs
+        ? `Weekly Department Executive Summary (${periodLabel}): ${submittedUnits.length} officer report(s) compiled in non-observation mode across covered campuses. ${openActionsCount} department action item(s) remain open.${recurringThemes.length ? ` Key recurring focus: ${recurringThemes.slice(0, 3).map((t) => t.text).join("; ")}.` : ""}`
+        : `Weekly Department Compilation (${periodLabel}): ${submittedUnits.length} officer report(s) consolidated, covering ${obsInPeriod.length} lesson observation(s)${avgScorePct !== null ? ` at a department average of ${avgScorePct}%` : ""}. ${openActionsCount} action item(s) remain open.${recurringThemes.length ? ` Primary recurring themes: ${recurringThemes.slice(0, 3).map((t) => t.text).join("; ")}.` : ""}`
+      : `Monthly Department Compilation (${period}): ${submittedUnits.length} monthly officer report(s) consolidated across ${obsInPeriod.length} lesson observation(s)${avgScorePct !== null ? ` with an overall department average of ${avgScorePct}%` : ""}. ${openActionsCount} action item(s) currently open.`;
+
+  const recoList =
+    reportType === "Weekly"
+      ? (submittedUnits as typeof allWeekly).map((w) => w.recommendations).filter(Boolean)
+      : (submittedUnits as typeof allMonthly).map((m) => m.prioritiesNextMonth).filter(Boolean);
+  const autoStrategicReco = Array.from(
+    new Set(recoList.map((r) => String(r || "").trim()).filter(Boolean))
+  )
+    .slice(0, 6)
+    .map((r) => `- ${r}`)
+    .join("\n");
+
   return NextResponse.json({
     reportType,
     period,
     weekEnd,
+    compilationMode,
+    detectedNonObs,
     preview: {
       lessonsObserved: obsInPeriod.length,
       avgScorePct,
       submissionsCount: submittedUnits.length,
-      openActionsCount: allActions.filter((a) => (a.status || "Open") !== "Closed").length,
-      recurringThemes: clusterIssues(issueLines).slice(0, 8),
+      openActionsCount,
+      recurringThemes,
+      autoExecSummary,
+      autoStrategicReco,
+      analystReport: matchedAnalyst
+        ? {
+            id: matchedAnalyst.id,
+            fileName: matchedAnalyst.fileName,
+            pdfUrl: matchedAnalyst.pdfUrl,
+            uploadedBy: matchedAnalyst.uploadedBy,
+            note: matchedAnalyst.note,
+          }
+        : null,
       submissions: submittedUnits.map((s) => ({
         officer: s.officerName,
         section: s.section,
