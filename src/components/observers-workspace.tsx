@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDateDMY } from "@/lib/qa/date-format";
+import { printWithTitle, sanitizeDownloadName } from "@/lib/qa/print";
 import {
   CheckCircle2,
   Download,
@@ -15,7 +16,14 @@ import {
   ScoreBandsDonutChart,
   ShareOfObservationsDonutChart,
 } from "./ui/charts";
-import { InfoTip, PrintLetterhead, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
+import {
+  InfoTip,
+  PrintLetterhead,
+  PrintOrientation,
+  SkeletonCard,
+  StatusBadge,
+  UxErrorBanner,
+} from "./ui/feedback";
 
 interface ObserverStatRow {
   name: string;
@@ -293,7 +301,7 @@ export function ObserversWorkspace() {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     drawChartPanelPng(ctx, 16, 16, 608, 328, chartNum, title, caption);
     const link = document.createElement("a");
-    link.download = `elm_chart_${chartNum}_${campus || "all"}.png`;
+    link.download = `${sanitizeDownloadName(`ELM_QA_Observer_Chart_${chartNum}_${campus || "All_Campuses"}`)}.png`;
     link.href = canvas.toDataURL("image/png");
     link.click();
   }
@@ -344,7 +352,7 @@ export function ObserversWorkspace() {
     }
 
     const link = document.createElement("a");
-    link.download = `elm_observers_all_charts_${campus || "all"}.png`;
+    link.download = `${sanitizeDownloadName(`ELM_QA_Observers_All_Charts_${campus || "All_Campuses"}`)}.png`;
     link.href = canvas.toDataURL("image/png");
     link.click();
   }
@@ -366,8 +374,13 @@ export function ObserversWorkspace() {
     await load();
   }
 
+  const observersPdfName = `ELM_QA_Observers_Analytics_${campus || "All_Campuses"}${
+    from ? `_${formatDateDMY(from)}` : ""
+  }`;
+
   return (
     <div className="space-y-6">
+      <PrintOrientation orientation="landscape" />
       <div className="no-print flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex items-center">
@@ -392,7 +405,7 @@ export function ObserversWorkspace() {
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => printWithTitle(observersPdfName, "landscape")}
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B1361] px-3.5 py-2 text-xs font-semibold text-white"
           >
             <Printer className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -468,12 +481,6 @@ export function ObserversWorkspace() {
         meta={`Range: ${from ? formatDateDMY(from) : "All dates"} – ${to ? formatDateDMY(to) : "Present"}`}
       />
 
-      <style>{`
-        @media print {
-          @page { size: A4 landscape; margin: 10mm; }
-        }
-      `}</style>
-
       {loading ? (
         <SkeletonCard rows={6} />
       ) : (
@@ -533,7 +540,7 @@ export function ObserversWorkspace() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => window.print()}
+                        onClick={() => printWithTitle(observersPdfName, "landscape")}
                         className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
                       >
                         PDF
@@ -562,7 +569,7 @@ export function ObserversWorkspace() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => window.print()}
+                        onClick={() => printWithTitle(observersPdfName, "landscape")}
                         className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
                       >
                         PDF
@@ -591,7 +598,7 @@ export function ObserversWorkspace() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => window.print()}
+                        onClick={() => printWithTitle(observersPdfName, "landscape")}
                         className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
                       >
                         PDF
@@ -620,7 +627,7 @@ export function ObserversWorkspace() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => window.print()}
+                        onClick={() => printWithTitle(observersPdfName, "landscape")}
                         className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
                       >
                         PDF

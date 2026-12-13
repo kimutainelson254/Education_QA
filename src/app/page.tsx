@@ -119,7 +119,7 @@ export default async function HomePage({
                 ELM QA Dashboard
               </h1>
               <p className="text-xs text-[#CFCBF2]">
-                Quality Assurance &amp; Standards Office
+                Quality Assurance and Standards Department
               </p>
             </div>
           </div>

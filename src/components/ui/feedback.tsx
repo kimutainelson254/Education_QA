@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { applyPageOrientation, type PrintOrientationType } from "@/lib/qa/print";
 import {
   AlertCircle,
   ArrowDownRight,
@@ -482,7 +483,7 @@ export function PrintLetterhead({
               ELM International Schools
             </p>
             <p className="text-[11px] font-semibold tracking-wider text-[#7A5F0A] uppercase">
-              Quality Assurance &amp; Standards Office (QUASO)
+              Quality Assurance and Standards Department
             </p>
           </div>
         </div>
@@ -500,4 +501,17 @@ export function PrintLetterhead({
       </div>
     </div>
   );
+}
+
+/**
+ * Sets page orientation in document.head whenever a printable view mounts.
+ */
+export function PrintOrientation({ orientation }: { orientation: PrintOrientationType }) {
+  useEffect(() => {
+    applyPageOrientation(orientation);
+    return () => {
+      if (orientation !== "portrait") applyPageOrientation("portrait");
+    };
+  }, [orientation]);
+  return null;
 }

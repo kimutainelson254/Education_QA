@@ -2,7 +2,7 @@
   "id": "/",
   "name": "ELM QA Dashboard",
   "short_name": "ELM QA",
-  "description": "Quality Assurance & Standards Office workspace for ELM International Schools.",
+  "description": "Quality Assurance and Standards Department workspace for ELM International Schools.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

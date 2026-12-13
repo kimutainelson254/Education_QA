@@ -22,7 +22,7 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: "ELM QA Dashboard · QUASO",
-  description: "Quality Assurance & Standards Office Dashboard for ELM International Schools",
+  description: "Quality Assurance and Standards Department Dashboard for ELM International Schools",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,

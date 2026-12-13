@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { formatDateDMY, formatDateTimeDMY } from "@/lib/qa/date-format";
+import { printWithTitle } from "@/lib/qa/print";
 import {
   CheckCircle2,
   Copy,
@@ -11,7 +12,14 @@ import {
   Save,
   Sparkles,
 } from "lucide-react";
-import { InfoTip, PrintLetterhead, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
+import {
+  InfoTip,
+  PrintLetterhead,
+  PrintOrientation,
+  SkeletonCard,
+  StatusBadge,
+  UxErrorBanner,
+} from "./ui/feedback";
 
 interface EmCampusRow {
   campus: string;
@@ -196,14 +204,7 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
 
   return (
     <div className="space-y-6">
-      <style>{`
-        @media print {
-          @page { size: A4 landscape; margin: 12mm; }
-          aside, header, .no-print { display: none !important; }
-          body { background: #ffffff !important; color: #111827 !important; }
-          .print-break-inside { break-inside: avoid; }
-        }
-      `}</style>
+      <PrintOrientation orientation="landscape" />
 
       <div className="flex flex-wrap items-center justify-between gap-4 no-print">
         <div>
@@ -227,7 +228,12 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
           </label>
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() =>
+              printWithTitle(
+                `ELM_QA_Education_Manager_Report_${summary?.month || month}`,
+                "landscape"
+              )
+            }
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E4EB] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#F5F6FA] cursor-pointer"
           >
             <Printer className="h-4 w-4" strokeWidth={1.75} />

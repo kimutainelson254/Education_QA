@@ -23,6 +23,7 @@ import {
   type OfflineOutboxItem,
 } from "@/lib/offline/draft-queue";
 import { formatDateDMY, formatDateTimeDMY } from "@/lib/qa/date-format";
+import { printWithTitle } from "@/lib/qa/print";
 import {
   ChipGroup,
   ConfirmDialog,
@@ -30,6 +31,7 @@ import {
   InfoTip,
   PdfLink,
   PrintLetterhead,
+  PrintOrientation,
   SkeletonCard,
   StatusBadge,
   UxErrorBanner,
@@ -451,6 +453,7 @@ export function DailyReportsWorkspace() {
 
   return (
     <div className="space-y-6 pb-8">
+      <PrintOrientation orientation="portrait" />
       <div className="no-print flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex items-center">
@@ -492,7 +495,12 @@ export function DailyReportsWorkspace() {
 
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() =>
+              printWithTitle(
+                `ELM_QA_Daily_Report_${(visitDate ? formatDateDMY(visitDate) : "Today").replace(/\//g, "-")}`,
+                "portrait"
+              )
+            }
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
           >
             <Printer className="h-3.5 w-3.5" strokeWidth={1.75} />

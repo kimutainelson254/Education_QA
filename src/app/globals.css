@@ -31,11 +31,12 @@
 }
 
 /* Clean A4 letterhead print rules for Daily, Weekly, Monthly, Compiler, Observers, EM & Workplan views */
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
 @media print {
-  @page {
-    size: A4 portrait;
-    margin: 12mm;
-  }
   html, body {
     background: #FFFFFF !important;
     color: #111827 !important;

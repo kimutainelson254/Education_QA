@@ -18,11 +18,13 @@ import {
   X,
 } from "lucide-react";
 import { formatDateDMY } from "@/lib/qa/date-format";
+import { printWithTitle } from "@/lib/qa/print";
 import {
   EmptyState,
   InfoTip,
   PdfLink,
   PrintLetterhead,
+  PrintOrientation,
   SkeletonCard,
   UxErrorBanner,
 } from "./ui/feedback";
@@ -337,13 +339,14 @@ export function WorkplansWorkspace() {
 
   const todayInWeek = Boolean(today && days.includes(today));
 
+  const workplanPdfName =
+    weekStart && weekEnd
+      ? `ELM_QA_Workplan_${formatDateDMY(weekStart).replace(/\//g, "-")}_to_${formatDateDMY(weekEnd).replace(/\//g, "-")}`
+      : "ELM_QA_Workplan";
+
   return (
-    <div className="space-y-5 print:space-y-2">
-      <style>{`
-        @media print {
-          @page { size: A4 landscape; margin: 10mm; }
-        }
-      `}</style>
+    <div className="space-y-5 print:space-y-3">
+      <PrintOrientation orientation="landscape" />
 
       {/* Official ELM International Schools Letterhead (PDF / Print export only) */}
       <PrintLetterhead
@@ -412,7 +415,7 @@ export function WorkplansWorkspace() {
 
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => printWithTitle(workplanPdfName, "landscape")}
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
           >
             <Printer className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -500,10 +503,10 @@ export function WorkplansWorkspace() {
         />
       ) : (
         <div className="print-scroll-visible overflow-x-auto rounded-2xl border border-[#E4E6F0] bg-white shadow-sm print:rounded-none print:shadow-none">
-          <table className="print-table-fit w-full min-w-[780px] lg:min-w-0 text-xs print:text-[10px] border-collapse">
+          <table className="print-table-fit w-full min-w-[780px] lg:min-w-0 text-xs print:text-[12px] border-collapse">
             <thead>
               <tr className="border-b border-[#E4E6F0] bg-[#FAFBFD] text-left">
-                <th className="sticky left-0 z-10 w-36 print:w-[13%] bg-[#FAFBFD] p-3 print:p-2 font-serif text-xs print:text-[10px] font-bold text-[#1B1361] border-r border-[#E4E6F0]">
+                <th className="sticky left-0 z-10 w-36 print:w-[14%] bg-[#FAFBFD] p-3 print:p-2.5 font-serif text-xs print:text-[13px] font-bold text-[#1B1361] border-r border-[#E4E6F0]">
                   Officer
                 </th>
                 {days.map((dayIso) => {
@@ -511,13 +514,13 @@ export function WorkplansWorkspace() {
                   return (
                     <th
                       key={dayIso}
-                      className={`p-3.5 print:p-2 align-top border-r last:border-r-0 border-[#E4E6F0] ${
+                      className={`p-3.5 print:p-2.5 align-top border-r last:border-r-0 border-[#E4E6F0] ${
                         isToday ? "bg-[#F2F8EC] print:bg-[#FAFBFD]" : ""
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
                         <span
-                          className={`font-serif text-sm print:text-[11px] font-bold ${
+                          className={`font-serif text-sm print:text-[13px] font-bold ${
                             isToday ? "text-[#2F6B17] print:text-[#1B1361]" : "text-[#1B1361]"
                           }`}
                         >
@@ -530,7 +533,7 @@ export function WorkplansWorkspace() {
                         ) : null}
                       </div>
                       <p
-                        className={`mt-0.5 text-[11px] print:text-[9px] font-medium tabular-nums ${
+                        className={`mt-0.5 text-[11px] print:text-[11px] font-semibold tabular-nums ${
                           isToday ? "text-[#2F6B17] print:text-[#374151]" : "text-[#55536B]"
                         }`}
                       >
@@ -553,12 +556,12 @@ export function WorkplansWorkspace() {
                     }`}
                   >
                     <td
-                      className={`sticky left-0 z-10 p-3 print:p-2 align-top border-r border-[#E4E6F0] ${
+                      className={`sticky left-0 z-10 p-3 print:p-2.5 align-top border-r border-[#E4E6F0] ${
                         officer.isMe ? "bg-[#FCFDFE] print:bg-white" : "bg-white"
                       }`}
                     >
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-[#18153A] text-sm print:text-[10px] leading-tight">
+                        <span className="font-bold text-[#18153A] text-sm print:text-[13px] leading-snug">
                           {officer.name}
                         </span>
                         {officer.isMe ? (
@@ -567,7 +570,7 @@ export function WorkplansWorkspace() {
                           </span>
                         ) : null}
                       </div>
-                      <p className="mt-1 print:mt-0.5 text-[11px] print:text-[9px] text-[#55536B]">
+                      <p className="mt-1 text-[11px] print:text-[11px] text-[#55536B]">
                         {officer.role === "HOD" ? "Head of QA" : officer.section || officer.role}
                       </p>
                     </td>
@@ -581,15 +584,15 @@ export function WorkplansWorkspace() {
                       return (
                         <td
                           key={dayIso}
-                          className={`group p-2.5 print:p-1.5 align-top border-r last:border-r-0 border-[#E4E6F0] min-w-[112px] lg:min-w-0 ${
+                          className={`group p-2.5 print:p-2 align-top border-r last:border-r-0 border-[#E4E6F0] min-w-[112px] lg:min-w-0 ${
                             isToday ? "bg-[#F4F9EE]/75 print:bg-white" : ""
                           }`}
                         >
                           {slot ? (
-                            <div className="space-y-1 print:space-y-0.5">
+                            <div className="space-y-1 print:space-y-1">
                               <div className="flex items-start justify-between gap-1.5">
                                 <span
-                                  className={`font-bold leading-snug print:text-[10px] ${
+                                  className={`font-bold leading-snug print:text-[12.5px] ${
                                     isOffice ? "text-[#374151]" : "text-[#1B1361]"
                                   }`}
                                 >
@@ -612,13 +615,13 @@ export function WorkplansWorkspace() {
                               </div>
 
                               {slot.sectionVisited ? (
-                                <p className="text-[11px] print:text-[9px] font-medium text-[#55536B]">
+                                <p className="text-[11px] print:text-[11.5px] font-semibold text-[#55536B] print:text-[#374151]">
                                   {slot.sectionVisited}
                                 </p>
                               ) : null}
 
                               {slot.focusNotes ? (
-                                <p className="text-[11px] print:text-[9px] leading-relaxed print:leading-tight text-[#4B5563] break-words">
+                                <p className="text-[11px] print:text-[11.5px] leading-relaxed print:leading-snug text-[#4B5563] print:text-[#1F2937] break-words">
                                   {slot.focusNotes}
                                 </p>
                               ) : null}
