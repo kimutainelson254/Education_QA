@@ -48,10 +48,12 @@ export function SpotlightCard({
   children,
   variant = "surface",
   className = "",
+  style,
 }: {
   children: React.ReactNode;
   variant?: "hero" | "surface";
   className?: string;
+  style?: React.CSSProperties;
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
   const prefersReduced = useReducedMotion();
@@ -83,6 +85,7 @@ export function SpotlightCard({
       initial={prefersReduced ? false : { opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+      style={style}
       className={`relative overflow-hidden rounded-2xl border transition-colors duration-150 ${baseStyle} ${className}`}
     >
       {pos.active && !prefersReduced ? (

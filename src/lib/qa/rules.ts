@@ -249,3 +249,110 @@ export function countWords(text: string): number {
     .split(/\s+/)
     .filter(Boolean).length;
 }
+
+/** Exact Luhn-12 validation matching App_A_Departmental/Code.js L5819-5835. */
+export function isValidLuhn12(rawDigits: string): boolean {
+  const digits = String(rawDigits || "").replace(/\D/g, "");
+  if (!/^\d{12}$/.test(digits) || digits[0] === "0") return false;
+  let sum = 0;
+  for (let i = 11; i >= 0; i--) {
+    let n = digits.charCodeAt(i) - 48;
+    if ((11 - i) % 2 === 1) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+  }
+  return sum % 10 === 0;
+}
+
+export function formatVerNo(digits12: string): string {
+  const d = String(digits12 || "").replace(/\D/g, "");
+  if (d.length !== 12) return d;
+  return `${d.slice(0, 4)}-${d.slice(4, 8)}-${d.slice(8, 12)}`;
+}
+
+/** Optimal string alignment / Damerau-Levenshtein distance matching `editDist_` in Code.js. */
+export function damerauEditDistance(a: string, b: string): number {
+  const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) =>
+    Array.from({ length: b.length + 1 }, (__, j) => (i === 0 ? j : j === 0 ? i : 0))
+  );
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(
+        d[i - 1][j] + 1,
+        d[i][j - 1] + 1,
+        d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  return d[a.length][b.length];
+}
+
+export function nearWord(a: string, b: string): boolean {
+  if (a === b) return true;
+  const n = Math.min(a.length, b.length);
+  if (n < 4) return false;
+  return damerauEditDistance(a, b) <= (n >= 6 ? 2 : 1);
+}
+
+const STOP_WORDS = new Set([
+  "with", "that", "this", "from", "have", "were", "been", "they", "their", "some", "more", "very", "during", "across", "most", "into",
+]);
+
+export function tokenizeText(text: string): Set<string> {
+  const words = String(text || "")
+    .toLowerCase()
+    .replace(/[^a-z\u0600-\u06ff\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length > 3 && !STOP_WORDS.has(w));
+  return new Set(words);
+}
+
+export function jaccardSimilarity(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let inter = 0;
+  for (const k of a) if (b.has(k)) inter++;
+  return inter / (a.size + b.size - inter);
+}
+
+export function clusterIssues(
+  items: Array<{ text: string; period: string }>
+): Array<{ text: string; periods: string[]; count: number }> {
+  const clusters: Array<{ text: string; tokens: Set<string>; norm: string; periods: string[]; count: number }> = [];
+  for (const item of items) {
+    const clean = String(item.text || "").replace(/^\[[^\]]*\]\s*/, "").trim();
+    if (!clean || /^none( reported| recorded)?\.?$/i.test(clean)) continue;
+    const tk = tokenizeText(clean);
+    const nm = clean.toLowerCase().replace(/\s+/g, " ");
+    let hit = clusters.find((c) => c.norm === nm || jaccardSimilarity(tk, c.tokens) >= 0.5);
+    if (!hit) {
+      hit = { text: clean, tokens: tk, norm: nm, periods: [], count: 0 };
+      clusters.push(hit);
+    }
+    if (!hit.periods.includes(item.period)) {
+      hit.periods.push(item.period);
+      hit.count++;
+    }
+    if (clean.length > hit.text.length) hit.text = clean;
+  }
+  return clusters
+    .map(({ text, periods, count }) => ({ text, periods, count }))
+    .sort((a, b) => b.count - a.count);
+}
+
+/** Strips emails and named learners/teachers before prompts leave to Gemini (`scrubNames_`). */
+export function scrubNamesForAi(text: string, names: string[] = []): string {
+  let out = String(text || "").replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "[email]");
+  const sorted = [...names]
+    .filter((n) => n && n.trim().length > 2)
+    .sort((a, b) => b.length - a.length);
+  for (const rawName of sorted) {
+    const escaped = rawName.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(escaped, "gi"), "a teacher");
+  }
+  return out;
+}

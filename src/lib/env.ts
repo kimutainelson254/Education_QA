@@ -14,6 +14,9 @@ export interface QuasoEnv {
   SESSION_SECRET?: string;
   ADMIN_BOOTSTRAP_EMAIL?: string;
   API_KEY?: string;
+  LLM_API_KEY?: string;
+  MAILER_URL?: string;
+  MAILER_KEY?: string;
 }
 
 export async function getEnv(): Promise<QuasoEnv> {
