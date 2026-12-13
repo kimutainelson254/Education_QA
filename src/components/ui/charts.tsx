@@ -7,6 +7,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  LabelList,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -73,9 +74,9 @@ export function ScoreTrendAreaChart({
 }
 
 const BAND_COLORS: Record<string, string> = {
-  green: "#15803D",
-  amber: "#C9A227",
-  red: "#B42318",
+  green: "#4D7C0F",
+  amber: "#CA8A04",
+  red: "#B91C1C",
 };
 
 export function ScoreBandsDonutChart({
@@ -89,9 +90,9 @@ export function ScoreBandsDonutChart({
 }) {
   const total = green + amber + red;
   const chartData = [
-    { key: "green", name: "Green (>=85%)", value: green },
-    { key: "amber", name: "Developing (50-84%)", value: amber },
-    { key: "red", name: "Red Flag (<50%)", value: red },
+    { key: "green", name: "Green (>= 85%)", value: green },
+    { key: "amber", name: "Amber (50–84%)", value: amber },
+    { key: "red", name: "Red (< 50%)", value: red },
   ].filter((d) => d.value > 0);
 
   const safeData =
@@ -143,9 +144,9 @@ export function ScoreBandsDonutChart({
 
       <div className="flex-1 w-full space-y-2.5 text-xs">
         {[
-          { label: "Green (>=85%)", count: green, color: "#15803D" },
-          { label: "Developing (50-84%)", count: amber, color: "#C9A227" },
-          { label: "Red Flag (<50%)", count: red, color: "#B42318" },
+          { label: "Green (>= 85%)", count: green, color: "#4D7C0F" },
+          { label: "Amber (50–84%)", count: amber, color: "#CA8A04" },
+          { label: "Red (< 50%)", count: red, color: "#B91C1C" },
         ].map((row) => {
           const pct = total > 0 ? Math.round((row.count / total) * 100) : 0;
           return (
@@ -173,27 +174,32 @@ export function CampusBarChart({
 }: {
   data: Array<{ campus: string; avgPct: number; lessons: number }>;
 }) {
+  const heightPx = Math.max(260, data.length * 32 + 24);
   return (
-    <div className="h-64 w-full">
+    <div style={{ height: `${heightPx}px` }} className="w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 8, right: 12, left: -12, bottom: 28 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#ECEDF5" vertical={false} />
+        <BarChart
+          data={data}
+          layout="vertical"
+          margin={{ top: 6, right: 44, left: 6, bottom: 6 }}
+        >
+          <CartesianGrid strokeDasharray="3 3" stroke="#ECEDF5" horizontal={false} />
           <XAxis
-            dataKey="campus"
-            interval={0}
-            angle={-22}
-            textAnchor="end"
-            height={60}
+            type="number"
+            domain={[0, 100]}
+            unit="%"
             tick={{ fontSize: 10, fill: "#55536B" }}
             axisLine={false}
             tickLine={false}
           />
           <YAxis
-            domain={[0, 100]}
-            tick={{ fontSize: 11, fill: "#55536B" }}
+            type="category"
+            dataKey="campus"
+            width={195}
+            interval={0}
+            tick={{ fontSize: 11, fill: "#18153A", fontWeight: 600 }}
             axisLine={false}
             tickLine={false}
-            unit="%"
           />
           <Tooltip
             contentStyle={{
@@ -204,7 +210,14 @@ export function CampusBarChart({
               fontSize: "12px",
             }}
           />
-          <Bar dataKey="avgPct" name="Avg Score %" fill="#1B1361" radius={[6, 6, 0, 0]} />
+          <Bar dataKey="avgPct" name="Avg Score %" fill="#1B1361" radius={[0, 6, 6, 0]} barSize={18}>
+            <LabelList
+              dataKey="avgPct"
+              position="right"
+              formatter={(v) => `${v}%`}
+              style={{ fontSize: 11, fontWeight: 700, fill: "#1B1361" }}
+            />
+          </Bar>
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -213,24 +226,28 @@ export function CampusBarChart({
 
 const SHARE_PALETTE = [
   "#1B1361",
-  "#8BBD42",
-  "#C9A227",
-  "#2B2180",
-  "#5A8D1D",
-  "#7A5F0A",
+  "#2B6CB0",
+  "#4D7C0F",
+  "#CA8A04",
+  "#B91C1C",
+  "#7E22CE",
+  "#0D9488",
+  "#D97706",
+  "#2563EB",
+  "#15803D",
+  "#BE185D",
   "#4338CA",
-  "#0F766E",
 ];
 
 /**
- * Chart 1 (Preview): Horizontal bar chart of lessons observed per campus unit (full names).
+ * Chart 1: Horizontal bar chart of lessons observed per campus unit (distinct matching campus colours).
  */
 export function LessonsObservedHorizontalChart({
   data,
 }: {
   data: Array<{ campus: string; lessons: number; avgPct: number }>;
 }) {
-  const heightPx = Math.max(240, data.length * 36 + 32);
+  const heightPx = Math.max(260, data.length * 34 + 28);
   if (data.length === 0) {
     return <p className="text-xs text-[#55536B] py-10 text-center">No observations match filter.</p>;
   }
@@ -240,7 +257,7 @@ export function LessonsObservedHorizontalChart({
         <BarChart
           data={data}
           layout="vertical"
-          margin={{ top: 6, right: 28, left: 6, bottom: 6 }}
+          margin={{ top: 6, right: 38, left: 6, bottom: 6 }}
         >
           <CartesianGrid strokeDasharray="3 3" stroke="#ECEDF5" horizontal={false} />
           <XAxis
@@ -268,7 +285,16 @@ export function LessonsObservedHorizontalChart({
               fontSize: "12px",
             }}
           />
-          <Bar dataKey="lessons" name="Lessons observed" fill="#1B1361" radius={[0, 6, 6, 0]} barSize={18} />
+          <Bar dataKey="lessons" name="Lessons observed" radius={[0, 6, 6, 0]} barSize={18}>
+            {data.map((entry, idx) => (
+              <Cell key={entry.campus} fill={SHARE_PALETTE[idx % SHARE_PALETTE.length]} />
+            ))}
+            <LabelList
+              dataKey="lessons"
+              position="right"
+              style={{ fontSize: 11, fontWeight: 700, fill: "#18153A" }}
+            />
+          </Bar>
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -276,7 +302,7 @@ export function LessonsObservedHorizontalChart({
 }
 
 /**
- * Chart 2 (Preview): Donut chart showing share of observations across campus units.
+ * Chart 2: Donut chart showing share of observations across campus units (matching campus palette).
  */
 export function ShareOfObservationsDonutChart({
   data,
@@ -284,7 +310,7 @@ export function ShareOfObservationsDonutChart({
   data: Array<{ campus: string; lessons: number }>;
 }) {
   const total = data.reduce((s, d) => s + d.lessons, 0);
-  const top = data.slice(0, 8);
+  const top = data.slice(0, 12);
   return (
     <div className="flex flex-col sm:flex-row items-center gap-4">
       <div className="relative h-52 w-52 shrink-0">
@@ -297,7 +323,8 @@ export function ShareOfObservationsDonutChart({
               innerRadius={52}
               outerRadius={84}
               paddingAngle={total > 0 ? 2 : 0}
-              stroke="none"
+              stroke="#FFFFFF"
+              strokeWidth={1.5}
             >
               {(top.length ? top : [{ campus: "No data", lessons: 1 }]).map((entry, idx) => (
                 <Cell
@@ -327,7 +354,7 @@ export function ShareOfObservationsDonutChart({
         </div>
       </div>
 
-      <div className="flex-1 w-full min-w-0 space-y-2 text-[11px]">
+      <div className="flex-1 w-full min-w-0 space-y-1.5 text-[11px]">
         {top.map((item, idx) => {
           const pct = total > 0 ? Math.round((item.lessons / total) * 100) : 0;
           return (
@@ -339,7 +366,9 @@ export function ShareOfObservationsDonutChart({
                 />
                 <span className="truncate font-semibold text-[#18153A]">{item.campus}</span>
               </div>
-              <span className="shrink-0 font-bold text-[#1B1361] tabular-nums">{pct}%</span>
+              <span className="shrink-0 font-bold text-[#1B1361] tabular-nums">
+                {item.lessons} ({pct}%)
+              </span>
             </div>
           );
         })}
@@ -403,14 +432,15 @@ export function ScoreBandsColumnChart({
 }
 
 /**
- * Chart 4 (Preview): Horizontal bar chart of Average Score % by campus unit (full names).
+ * Chart 4: Horizontal bar chart of Average Score % by campus unit
+ * Colour bands: Green (>= 85%), Amber (50–84%), Red (< 50%).
  */
 export function AvgScoreHorizontalChart({
   data,
 }: {
   data: Array<{ campus: string; avgPct: number; lessons: number }>;
 }) {
-  const heightPx = Math.max(240, data.length * 36 + 32);
+  const heightPx = Math.max(260, data.length * 34 + 28);
   if (data.length === 0) {
     return <p className="text-xs text-[#55536B] py-10 text-center">No observations match filter.</p>;
   }
@@ -420,7 +450,7 @@ export function AvgScoreHorizontalChart({
         <BarChart
           data={data}
           layout="vertical"
-          margin={{ top: 6, right: 28, left: 6, bottom: 6 }}
+          margin={{ top: 6, right: 44, left: 6, bottom: 6 }}
         >
           <CartesianGrid strokeDasharray="3 3" stroke="#ECEDF5" horizontal={false} />
           <XAxis
@@ -453,9 +483,21 @@ export function AvgScoreHorizontalChart({
             {data.map((entry) => (
               <Cell
                 key={entry.campus}
-                fill={entry.avgPct >= 85 ? "#8BBD42" : entry.avgPct < 75 ? "#B42318" : "#1B1361"}
+                fill={
+                  entry.avgPct >= 85
+                    ? "#4D7C0F"
+                    : entry.avgPct < 50
+                      ? "#B91C1C"
+                      : "#CA8A04"
+                }
               />
             ))}
+            <LabelList
+              dataKey="avgPct"
+              position="right"
+              formatter={(v) => `${v}%`}
+              style={{ fontSize: 11, fontWeight: 700, fill: "#18153A" }}
+            />
           </Bar>
         </BarChart>
       </ResponsiveContainer>

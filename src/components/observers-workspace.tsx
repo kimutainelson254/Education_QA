@@ -11,7 +11,7 @@ import {
 import {
   AvgScoreHorizontalChart,
   LessonsObservedHorizontalChart,
-  ScoreBandsColumnChart,
+  ScoreBandsDonutChart,
   ShareOfObservationsDonutChart,
 } from "./ui/charts";
 import { InfoTip, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
@@ -166,33 +166,46 @@ export function ObserversWorkspace() {
     ctx.font = "bold 14px Georgia, serif";
     ctx.fillText(title, ox + 16, oy + 26);
 
-    const items = campusStats.slice(0, 7);
+    const pal = [
+      "#1B1361",
+      "#2B6CB0",
+      "#4D7C0F",
+      "#CA8A04",
+      "#B91C1C",
+      "#7E22CE",
+      "#0D9488",
+      "#D97706",
+      "#2563EB",
+      "#15803D",
+      "#BE185D",
+      "#4338CA",
+    ];
+    const items = campusStats.slice(0, 12);
     if (chartNum === 1 || chartNum === 4) {
       const left = ox + 210;
       const barWMax = pw - 275;
       const maxVal = chartNum === 1 ? Math.max(1, ...items.map((x) => x.lessons)) : 100;
       items.forEach((it, idx) => {
-        const y = oy + 46 + idx * 32;
+        const y = oy + 44 + idx * 20;
         const val = chartNum === 1 ? it.lessons : it.avgPct;
         const bw = Math.max(6, Math.round((val / maxVal) * barWMax));
         ctx.fillStyle = "#18153A";
-        ctx.font = "600 11px sans-serif";
-        ctx.fillText(it.campus.slice(0, 28), ox + 16, y + 14);
+        ctx.font = "600 10px sans-serif";
+        ctx.fillText(it.campus.slice(0, 30), ox + 16, y + 11);
         ctx.fillStyle =
           chartNum === 1
-            ? "#1B1361"
+            ? pal[idx % pal.length]
             : it.avgPct >= 85
-              ? "#8BBD42"
-              : it.avgPct < 75
-                ? "#B42318"
-                : "#1B1361";
-        ctx.fillRect(left, y, bw, 18);
+              ? "#4D7C0F"
+              : it.avgPct < 50
+                ? "#B91C1C"
+                : "#CA8A04";
+        ctx.fillRect(left, y, bw, 13);
         ctx.fillStyle = "#1B1361";
-        ctx.font = "bold 11px sans-serif";
-        ctx.fillText(chartNum === 1 ? String(val) : `${val}%`, left + bw + 6, y + 14);
+        ctx.font = "bold 10px sans-serif";
+        ctx.fillText(chartNum === 1 ? String(val) : `${val}%`, left + bw + 6, y + 11);
       });
     } else if (chartNum === 2) {
-      const pal = ["#1B1361", "#8BBD42", "#C9A227", "#2B2180", "#5A8D1D", "#7A5F0A", "#4338CA"];
       const tot = items.reduce((s, x) => s + x.lessons, 0) || 1;
       let ang = -Math.PI / 2;
       const cx = ox + 105;
@@ -213,33 +226,54 @@ export function ObserversWorkspace() {
       ctx.fill();
       ctx.fillStyle = "#1B1361";
       ctx.font = "bold 16px sans-serif";
-      ctx.fillText(String(totalLessons), cx - 10, cy + 6);
+      ctx.fillText(String(totalLessons), cx - 12, cy + 6);
       items.forEach((it, i) => {
-        const ly = oy + 54 + i * 28;
+        const ly = oy + 42 + i * 20;
         ctx.fillStyle = pal[i % pal.length];
-        ctx.fillRect(ox + 210, ly, 12, 12);
+        ctx.fillRect(ox + 210, ly, 10, 10);
         ctx.fillStyle = "#18153A";
-        ctx.font = "600 11px sans-serif";
-        ctx.fillText(`${it.campus.slice(0, 26)} (${Math.round((it.lessons / tot) * 100)}%)`, ox + 228, ly + 10);
+        ctx.font = "600 10px sans-serif";
+        ctx.fillText(
+          `${it.campus.slice(0, 26)} — ${it.lessons} (${Math.round((it.lessons / tot) * 100)}%)`,
+          ox + 226,
+          ly + 9
+        );
       });
     } else {
       const bandItems = [
-        { lbl: "Green (≥85%)", val: bands.green, col: "#8BBD42" },
-        { lbl: "Developing", val: bands.amber, col: "#C9A227" },
-        { lbl: "Red (<50%)", val: bands.red, col: "#B42318" },
+        { lbl: "Green (>= 85%)", val: bands.green, col: "#4D7C0F" },
+        { lbl: "Amber (50–84%)", val: bands.amber, col: "#CA8A04" },
+        { lbl: "Red (< 50%)", val: bands.red, col: "#B91C1C" },
       ];
-      const maxB = Math.max(1, ...bandItems.map((b) => b.val));
-      bandItems.forEach((b, i) => {
-        const x = ox + 75 + i * 150;
-        const bh = Math.max(4, Math.round((b.val / maxB) * 145));
-        const y = oy + 215 - bh;
+      const totB = Math.max(1, bands.green + bands.amber + bands.red);
+      let ang = -Math.PI / 2;
+      const cx = ox + 110;
+      const cy = oy + 155;
+      bandItems.forEach((b) => {
+        const sl = (b.val / totB) * Math.PI * 2;
+        if (sl <= 0) return;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, 76, ang, ang + sl);
+        ctx.closePath();
         ctx.fillStyle = b.col;
-        ctx.fillRect(x, y, 76, bh);
+        ctx.fill();
+        ang += sl;
+      });
+      ctx.beginPath();
+      ctx.arc(cx, cy, 42, 0, Math.PI * 2);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fill();
+      ctx.fillStyle = "#1B1361";
+      ctx.font = "bold 16px sans-serif";
+      ctx.fillText(String(bands.green + bands.amber + bands.red), cx - 12, cy + 6);
+      bandItems.forEach((b, i) => {
+        const ly = oy + 100 + i * 32;
+        ctx.fillStyle = b.col;
+        ctx.fillRect(ox + 220, ly, 12, 12);
         ctx.fillStyle = "#18153A";
-        ctx.font = "bold 12px sans-serif";
-        ctx.fillText(String(b.val), x + 28, y - 6);
         ctx.font = "600 11px sans-serif";
-        ctx.fillText(b.lbl, x, oy + 235);
+        ctx.fillText(`${b.lbl}: ${b.val} (${Math.round((b.val / totB) * 100)}%)`, ox + 240, ly + 10);
       });
     }
 
@@ -291,9 +325,11 @@ export function ObserversWorkspace() {
     const cap2 = campusStats[0]
       ? `${campusStats[0].campus} accounts for ${Math.round((campusStats[0].lessons / Math.max(1, totalLessons)) * 100)}% of observations (${campusStats[0].lessons} of ${totalLessons}).`
       : "No matching data.";
-    const cap3 = `Band totals: ${bands.green} Green (≥85%), ${bands.amber} Developing (50–84%), ${bands.red} Red (<50%).`;
+    const cap3 = `Band totals: ${bands.green} Green (>= 85%), ${bands.amber} Amber (50–84%), ${bands.red} Red (< 50%).`;
     const best = [...campusStats].sort((a, b) => b.avgPct - a.avgPct)[0];
-    const cap4 = best ? `Highest mean score: ${best.campus} (${best.avgPct}%).` : "No matching data.";
+    const cap4 = best
+      ? `Highest mean score: ${best.campus} (${best.avgPct}%). Green = >= 85%, Amber = 50–84%, Red = < 50%.`
+      : "No matching data.";
 
     drawChartPanelPng(ctx, 24, 132, 604, 330, 1, "1. Lessons Observed", cap1);
     drawChartPanelPng(ctx, 652, 132, 604, 330, 2, "2. Share of Observations", cap2);
@@ -460,10 +496,10 @@ export function ObserversWorkspace() {
             const cap2 = campusStats[0]
               ? `${campusStats[0].campus} accounts for ${Math.round((campusStats[0].lessons / Math.max(1, totalLessons)) * 100)}% of observations (${campusStats[0].lessons} of ${totalLessons}).`
               : "No matching observations for the current filter.";
-            const cap3 = `Band totals: ${bands.green} Green (≥85%), ${bands.amber} Developing (50–84%), ${bands.red} Red (<50%).`;
+            const cap3 = `Band totals: ${bands.green} Green (>= 85%), ${bands.amber} Amber (50–84%), ${bands.red} Red (< 50%).`;
             const best = [...campusStats].sort((a, b) => b.avgPct - a.avgPct)[0];
             const cap4 = best
-              ? `Highest mean score: ${best.campus} (${best.avgPct}%). Green = ≥85%, Navy = 75–84%, Red = <75%.`
+              ? `Highest mean score: ${best.campus} (${best.avgPct}%). Green = >= 85%, Amber = 50–84%, Red = < 50%.`
               : "No matching observations for the current filter.";
 
             return (
@@ -549,7 +585,7 @@ export function ObserversWorkspace() {
                       </button>
                     </div>
                   </div>
-                  <ScoreBandsColumnChart green={bands.green} amber={bands.amber} red={bands.red} />
+                  <ScoreBandsDonutChart green={bands.green} amber={bands.amber} red={bands.red} />
                   <p className="rounded-lg border-l-4 border-[#C9A227] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
                     {cap3}
                   </p>
