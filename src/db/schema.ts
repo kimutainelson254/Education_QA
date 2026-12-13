@@ -265,6 +265,8 @@ export const dailyReports = sqliteTable(
     bookScrutinyNotes: text("book_scrutiny_notes"),
     lessonPlansRating: text("lesson_plans_rating"),
     lessonPlansNotes: text("lesson_plans_notes"),
+    schemesOfWorkRating: text("schemes_of_work_rating"),
+    schemesOfWorkNotes: text("schemes_of_work_notes"),
     syllabusCoverage: text("syllabus_coverage"),
     syllabusNotes: text("syllabus_notes"),
     followUpRating: text("follow_up_rating"),

@@ -98,7 +98,7 @@ export function DailyReportsWorkspace() {
   const [reportingTime, setReportingTime] = useState("07:00");
   const [lateBusesRaw, setLateBusesRaw] = useState("");
   const [arrivalComments, setArrivalComments] = useState("");
-  const [routineType, setRoutineType] = useState<"Assembly" | "Morning Line-up" | "Morning Prep" | "Not Recorded">("Assembly");
+  const [routineType, setRoutineType] = useState<"Assembly" | "Morning Prep" | "Not Recorded">("Assembly");
   const [routineStart, setRoutineStart] = useState("07:15");
   const [routineEnd, setRoutineEnd] = useState("07:40");
   const [lessonsBegan, setLessonsBegan] = useState("07:45");
@@ -118,6 +118,8 @@ export function DailyReportsWorkspace() {
   const [bookNote, setBookNote] = useState("");
   const [plansRating, setPlansRating] = useState<"Not Checked" | "Good" | "Fair" | "Poor">("Not Checked");
   const [plansNote, setPlansNote] = useState("");
+  const [schemesRating, setSchemesRating] = useState<"Not Checked" | "Good" | "Fair" | "Poor">("Not Checked");
+  const [schemesNote, setSchemesNote] = useState("");
   const [syllabusRating, setSyllabusRating] = useState<"Not Checked" | "Good" | "Fair" | "Poor">("Not Checked");
   const [syllabusNote, setSyllabusNote] = useState("");
   const [followRating, setFollowRating] = useState<"Not Checked" | "Good" | "Fair" | "Poor">("Not Checked");
@@ -388,6 +390,8 @@ export function DailyReportsWorkspace() {
               bookNote,
               plansRating,
               plansNote,
+              schemesRating,
+              schemesNote,
               syllabusRating,
               syllabusNote,
               followRating,
@@ -448,9 +452,13 @@ export function DailyReportsWorkspace() {
 
   const campusObj = campuses.find((c) => c.name === campus);
   const availableSections = campusObj ? campusObj.sections : sections;
-  const ratedDomains = [bookRating, plansRating, syllabusRating, followRating].filter(
-    (r) => r !== "Not Checked"
-  ).length;
+  const ratedDomains = [
+    bookRating,
+    plansRating,
+    schemesRating,
+    syllabusRating,
+    followRating,
+  ].filter((r) => r !== "Not Checked").length;
   const latestReport = reports[0] || null;
   const nonObsChipChoices = ["Main Office", ...campuses.map((c) => c.name)];
 
@@ -780,10 +788,10 @@ export function DailyReportsWorkspace() {
                 <div className="space-y-1.5 text-xs">
                   <div className="flex items-center font-semibold text-[#55536B]">
                     <span>Routine type</span>
-                    <InfoTip text="Record assembly, morning line-up, or prep times and the exact time active lessons started." />
+                    <InfoTip text="Record assembly or morning prep times and the exact time active lessons started." />
                   </div>
                   <ChipGroup
-                    options={["Assembly", "Morning Line-up", "Morning Prep", "Not Recorded"] as const}
+                    options={["Assembly", "Morning Prep", "Not Recorded"] as const}
                     value={routineType}
                     onChange={setRoutineType}
                   />
@@ -989,12 +997,12 @@ export function DailyReportsWorkspace() {
               </div>
             </details>
 
-            {/* 6. Quality Checks (All 4 Domains + Teachers Absent) */}
+            {/* 6. Quality Checks (All 5 Domains + Teachers Absent) */}
             <details open className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm">
               <summary className="cursor-pointer font-serif text-sm font-bold text-[#1B1361] flex items-center justify-between gap-2">
-                <span>6. Quality Checks (All 4 Domains &amp; Attendance)</span>
+                <span>6. Quality Checks (All 5 Domains &amp; Attendance)</span>
                 <StatusBadge
-                  label={`${ratedDomains} / 4 rated`}
+                  label={`${ratedDomains} / 5 rated`}
                   tone={ratedDomains > 0 ? "green" : "amber"}
                 />
               </summary>
@@ -1009,11 +1017,18 @@ export function DailyReportsWorkspace() {
                       setNote: setBookNote,
                     },
                     {
-                      label: "Lesson plans & schemes of work",
+                      label: "Lesson plans",
                       rating: plansRating,
                       setRating: setPlansRating,
                       note: plansNote,
                       setNote: setPlansNote,
+                    },
+                    {
+                      label: "Schemes of work",
+                      rating: schemesRating,
+                      setRating: setSchemesRating,
+                      note: schemesNote,
+                      setNote: setSchemesNote,
                     },
                     {
                       label: "Syllabus coverage",

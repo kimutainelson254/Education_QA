@@ -43,6 +43,13 @@
       "when": 1797139435162,
       "tag": "0005_tired_namorita",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797153756700,
+      "tag": "0006_goofy_fantastic_four",
+      "breakpoints": true
     }
   ]
 }
