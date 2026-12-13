@@ -226,6 +226,23 @@ export function AppShell({
     return () => clearTimeout(timer);
   }, [query, searchOpen]);
 
+  // Open native date, time, or month picker immediately when clicking anywhere inside the input box
+  useEffect(() => {
+    const pickerTypes = new Set(["date", "time", "month", "week", "datetime-local"]);
+    function onPickerClick(e: MouseEvent) {
+      const target = e.target;
+      if (!(target instanceof HTMLInputElement)) return;
+      if (target.disabled || target.readOnly || !pickerTypes.has(target.type)) return;
+      try {
+        (target as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+      } catch {
+        // Ignore if unsupported or already open
+      }
+    }
+    document.addEventListener("click", onPickerClick, true);
+    return () => document.removeEventListener("click", onPickerClick, true);
+  }, []);
+
   async function clearClientSessionState() {
     try {
       localStorage.removeItem("quaso_daily_draft_v1");

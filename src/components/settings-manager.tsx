@@ -481,17 +481,41 @@ export function SettingsManager() {
             </label>
           ))}
         </div>
-        <label className="block space-y-1 text-xs font-semibold">
-          School holidays (comma-separated YYYY-MM-DD)
-          <input
-            type="text"
-            disabled={!canEdit}
-            placeholder="2026-12-25, 2027-01-01"
-            value={holidaysText}
-            onChange={(e) => setHolidaysText(e.target.value)}
-            className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal disabled:bg-[#F5F5F9]"
-          />
-        </label>
+        <div className="space-y-2">
+          <label className="block space-y-1 text-xs font-semibold">
+            School holidays (comma-separated YYYY-MM-DD)
+            <input
+              type="text"
+              disabled={!canEdit}
+              placeholder="2026-12-25, 2027-01-01"
+              value={holidaysText}
+              onChange={(e) => setHolidaysText(e.target.value)}
+              className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal disabled:bg-[#F5F5F9]"
+            />
+          </label>
+          {canEdit ? (
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#55536B]">
+              <span>Pick a holiday date:</span>
+              <input
+                type="date"
+                aria-label="Pick school holiday date"
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (!v) return;
+                  const existing = holidaysText
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+                  if (!existing.includes(v)) {
+                    setHolidaysText([...existing, v].join(", "));
+                  }
+                  e.target.value = "";
+                }}
+                className="rounded-xl border border-[#CFCDE0] bg-white px-3 py-1.5 text-xs font-semibold text-[#1B1361]"
+              />
+            </label>
+          ) : null}
+        </div>
       </section>
 
       {/* Structured JSON settings for Campuses, Report Scope, Covered-By, Role Permissions */}

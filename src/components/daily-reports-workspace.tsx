@@ -98,6 +98,8 @@ export function DailyReportsWorkspace() {
   const [sectionVisited, setSectionVisited] = useState("");
   const [reportingTime, setReportingTime] = useState("07:00");
   const [lateBusesRaw, setLateBusesRaw] = useState("");
+  const [lateBusName, setLateBusName] = useState("");
+  const [lateBusTime, setLateBusTime] = useState("07:35");
   const [arrivalComments, setArrivalComments] = useState("");
   const [routineType, setRoutineType] = useState<"Assembly" | "Morning Prep" | "Not Recorded">("Assembly");
   const [routineStart, setRoutineStart] = useState("07:15");
@@ -763,16 +765,47 @@ export function DailyReportsWorkspace() {
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="space-y-1 text-xs font-semibold">
-                    Late buses (e.g. &ldquo;Bus 4 07:35, Bus 9 07:45&rdquo;)
-                    <input
-                      type="text"
-                      value={lateBusesRaw}
-                      onChange={(e) => setLateBusesRaw(e.target.value)}
-                      placeholder="Optional comma-separated bus & time"
-                      className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-xs font-normal"
-                    />
-                  </label>
+                  <div className="space-y-1.5 text-xs font-semibold">
+                    <label className="block space-y-1">
+                      <span>Late buses (e.g. &ldquo;Bus 4 07:35, Bus 9 07:45&rdquo;)</span>
+                      <input
+                        type="text"
+                        value={lateBusesRaw}
+                        onChange={(e) => setLateBusesRaw(e.target.value)}
+                        placeholder="Optional comma-separated bus & time"
+                        className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-xs font-normal"
+                      />
+                    </label>
+                    <div className="no-print flex flex-wrap items-center gap-1.5 font-normal">
+                      <input
+                        type="text"
+                        aria-label="Late bus number or route"
+                        placeholder="Bus #"
+                        value={lateBusName}
+                        onChange={(e) => setLateBusName(e.target.value)}
+                        className="w-24 rounded-lg border border-[#D4D6E4] px-2.5 py-1 text-xs"
+                      />
+                      <input
+                        type="time"
+                        aria-label="Late bus arrival time"
+                        value={lateBusTime}
+                        onChange={(e) => setLateBusTime(e.target.value)}
+                        className="rounded-lg border border-[#D4D6E4] px-2 py-1 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const label = lateBusName.trim() || "Bus";
+                          const entry = `${label} ${lateBusTime || "07:35"}`;
+                          setLateBusesRaw((prev) => (prev.trim() ? `${prev.trim()}, ${entry}` : entry));
+                          setLateBusName("");
+                        }}
+                        className="rounded-lg border border-[#CFCDE0] bg-[#EEEDF7] px-2.5 py-1 text-[11px] font-bold text-[#1B1361] hover:bg-[#E2E0F2]"
+                      >
+                        + Add time
+                      </button>
+                    </div>
+                  </div>
                   <label className="space-y-1 text-xs font-semibold">
                     Arrival &amp; gate notes (optional)
                     <input
