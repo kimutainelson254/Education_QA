@@ -27,10 +27,17 @@ const ReassignSchema = z.object({
   ownerName: z.string().trim().min(2, "Choose an owner name."),
 });
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const env = await getEnv();
   const auth = await requireAuthorizedUser(env.DB);
   if ("response" in auth) return auth.response;
+
+  const sp = request.nextUrl.searchParams;
+  const filter = (sp.get("filter") || "").trim().toLowerCase();
+  const q = (sp.get("q") || "").trim().toLowerCase();
+  const page = Math.max(1, Number(sp.get("page") || "1") || 1);
+  const limitParam = Number(sp.get("limit") || "0");
+  const limit = limitParam > 0 ? Math.min(200, Math.max(10, limitParam)) : 0;
 
   const canView =
     auth.perms.has("reports") || auth.perms.has("tracker") || auth.user.role === "HOD";
@@ -77,10 +84,35 @@ export async function GET() {
       };
     });
 
+  const filteredEnriched = enriched.filter((it) => {
+    const st = it.status || "Open";
+    if (filter === "open" && st === "Closed") return false;
+    if (filter === "overdue" && !(st !== "Closed" && it.overdue)) return false;
+    if (filter === "closed" && st !== "Closed") return false;
+    if (
+      q &&
+      !(it.issueTitle || "").toLowerCase().includes(q) &&
+      !(it.issue || "").toLowerCase().includes(q) &&
+      !(it.campus || "").toLowerCase().includes(q) &&
+      !(it.ownerName || "").toLowerCase().includes(q)
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  const total = filteredEnriched.length;
+  const pagedItems =
+    limit > 0 ? filteredEnriched.slice((page - 1) * limit, page * limit) : filteredEnriched;
+  const totalPages = limit > 0 ? Math.max(1, Math.ceil(total / limit)) : 1;
+
   return NextResponse.json({
-    items: enriched,
+    items: pagedItems,
     owners: teamRows.map((t) => t.name),
     canReassign: auth.user.role === "HOD",
+    total,
+    page,
+    totalPages,
   });
 }
 

@@ -42,10 +42,18 @@ const TeacherActionSchema = z.discriminatedUnion("action", [
   }),
 ]);
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const env = await getEnv();
   const auth = await requireAuthorizedUser(env.DB, "teachers");
   if ("response" in auth) return auth.response;
+
+  const sp = request.nextUrl.searchParams;
+  const q = (sp.get("q") || "").trim().toLowerCase();
+  const campus = (sp.get("campus") || "").trim();
+  const status = (sp.get("status") || "").trim();
+  const page = Math.max(1, Number(sp.get("page") || "1") || 1);
+  const limitParam = Number(sp.get("limit") || "0");
+  const limit = limitParam > 0 ? Math.min(200, Math.max(10, limitParam)) : 0;
 
   const db = getDb(env.DB);
   const [{ values: settings }, roster, allObs] = await Promise.all([
@@ -81,11 +89,29 @@ export async function GET() {
     })
     .sort((a, b) => Number(b.onWatchList) - Number(a.onWatchList) || a.name.localeCompare(b.name));
 
+  const filteredRows = rows.filter((t) => {
+    if (status === "Active" && t.status !== "Active") return false;
+    if (status === "Left" && t.status === "Active") return false;
+    if (status === "Watch" && !t.onWatchList) return false;
+    if (campus && t.campus !== campus) return false;
+    if (q && !t.name.toLowerCase().includes(q) && !(t.campus || "").toLowerCase().includes(q)) {
+      return false;
+    }
+    return true;
+  });
+
+  const total = filteredRows.length;
+  const pagedRows = limit > 0 ? filteredRows.slice((page - 1) * limit, page * limit) : filteredRows;
+  const totalPages = limit > 0 ? Math.max(1, Math.ceil(total / limit)) : 1;
+
   return NextResponse.json({
     canEdit: auth.perms.has("teachers.edit") || auth.user.role === "HOD",
     campuses: settings.campuses,
     sections: settings.sections,
-    teachers: rows,
+    teachers: pagedRows,
+    total,
+    page,
+    totalPages,
   });
 }
 

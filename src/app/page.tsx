@@ -1,10 +1,27 @@
+import { Suspense } from "react";
 import { AlertCircle, Shield } from "lucide-react";
 import { getEnv } from "@/lib/env";
-import { getSessionUser } from "@/lib/auth/session";
+import { getSessionUser, type SessionUser } from "@/lib/auth/session";
 import { getUserPermissions } from "@/lib/auth/permissions";
 import { getHomeOverviewData } from "@/lib/qa/overview";
 import { AppShell } from "@/components/app-shell";
 import { HomeOverview } from "@/components/home-overview";
+import { SkeletonCard } from "@/components/ui/feedback";
+
+async function OverviewStream({
+  db,
+  user,
+  perms,
+  period,
+}: {
+  db: D1Database;
+  user: SessionUser;
+  perms: Set<string>;
+  period?: string;
+}) {
+  const overview = await getHomeOverviewData(db, user, perms, period);
+  return <HomeOverview userName={user.name} data={overview} />;
+}
 
 export const dynamic = "force-dynamic";
 
@@ -67,10 +84,21 @@ export default async function HomePage({
   const authMessage = renderAuthMessage(params.authError, params.email, params.date);
 
   if (user && env?.DB) {
-    const overview = await getHomeOverviewData(env.DB, user, perms, params.period);
     return (
       <AppShell user={user} perms={Array.from(perms)}>
-        <HomeOverview userName={user.name} data={overview} />
+        <Suspense
+          fallback={
+            <div className="space-y-4">
+              <SkeletonCard rows={3} />
+              <div className="grid gap-4 lg:grid-cols-2">
+                <SkeletonCard rows={4} />
+                <SkeletonCard rows={4} />
+              </div>
+            </div>
+          }
+        >
+          <OverviewStream db={env.DB} user={user} perms={perms} period={params.period} />
+        </Suspense>
       </AppShell>
     );
   }

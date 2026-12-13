@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import * as schema from "@/db/schema";
 import type { QuasoEnv } from "@/lib/env";
+import { recomputePeriodRollups } from "@/lib/qa/rollups";
 import { batchFetchSheetRanges, fetchSpreadsheetTabs, getReadOnlySheetsToken } from "./client";
 import {
   isLikelyDataRowNotHeader,
@@ -799,6 +800,10 @@ export async function runSheetImport(
     startedAt,
     finishedAt,
   });
+
+  if (!opts.dryRun) {
+    await recomputePeriodRollups(env.DB);
+  }
 
   return {
     runId,

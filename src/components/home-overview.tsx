@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
@@ -16,14 +17,23 @@ import {
   InfoTip,
   KpiSparkCard,
   PdfLink,
+  SkeletonCard,
   StatusBadge,
 } from "./ui/feedback";
 import { FadeSection, SpotlightCard } from "./ui/motion-primitives";
-import {
-  CampusBarChart,
-  ScoreBandsDonutChart,
-  ScoreTrendAreaChart,
-} from "./ui/charts";
+
+const ScoreTrendAreaChart = dynamic(
+  () => import("./ui/charts").then((m) => m.ScoreTrendAreaChart),
+  { ssr: false, loading: () => <SkeletonCard rows={4} /> }
+);
+const ScoreBandsDonutChart = dynamic(
+  () => import("./ui/charts").then((m) => m.ScoreBandsDonutChart),
+  { ssr: false, loading: () => <SkeletonCard rows={3} /> }
+);
+const CampusBarChart = dynamic(
+  () => import("./ui/charts").then((m) => m.CampusBarChart),
+  { ssr: false, loading: () => <SkeletonCard rows={4} /> }
+);
 
 const PERIODS: Array<{ key: OverviewPeriod; label: string }> = [
   { key: "week", label: "This week" },

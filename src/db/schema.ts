@@ -176,6 +176,7 @@ export const observations = sqliteTable(
   (t) => [
     index("idx_obs_date").on(t.observedDate),
     index("idx_obs_campus").on(t.campus, t.section),
+    index("idx_obs_campus_date").on(t.campus, t.observedDate),
     index("idx_obs_teacher").on(t.teacherName),
     index("idx_obs_observer").on(t.observerName),
   ]
@@ -285,6 +286,7 @@ export const dailyReports = sqliteTable(
   (t) => [
     index("idx_daily_date").on(t.visitDate),
     index("idx_daily_officer").on(t.officerEmail, t.visitDate),
+    index("idx_daily_campus_date").on(t.campus, t.visitDate),
   ]
 );
 
@@ -397,6 +399,7 @@ export const actionItems = sqliteTable(
   (t) => [
     index("idx_action_status_due").on(t.status, t.dueDate),
     index("idx_action_owner").on(t.ownerName),
+    index("idx_action_campus_status").on(t.campus, t.status),
   ]
 );
 
@@ -450,7 +453,10 @@ export const teachers = sqliteTable(
     sourceRow: integer("source_row"),
     importedAt: text("imported_at"),
   },
-  (t) => [index("idx_teachers_norm").on(t.normalizedName)]
+  (t) => [
+    index("idx_teachers_norm").on(t.normalizedName),
+    index("idx_teachers_campus_status").on(t.campus, t.status),
+  ]
 );
 
 export const observers = sqliteTable(
@@ -663,3 +669,19 @@ export const pushSubscriptions = sqliteTable("push_subscriptions", {
   userAgent: text("user_agent"),
   createdAt: text("created_at").notNull(),
 });
+
+// ============================================================================
+// 5. Pre-computed Period Rollups (Phase 8 Scalability)
+// ============================================================================
+
+export const periodRollups = sqliteTable(
+  "period_rollups",
+  {
+    key: text("key").primaryKey(), // e.g. week:2026-12-12 | month:2026-12
+    periodType: text("period_type").notNull(), // week | month
+    periodKey: text("period_key").notNull(),
+    summaryJson: text("summary_json").notNull(),
+    computedAt: text("computed_at").notNull(),
+  },
+  (t) => [index("idx_rollup_type_key").on(t.periodType, t.periodKey)]
+);
