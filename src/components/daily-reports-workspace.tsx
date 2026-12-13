@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   Printer,
   RefreshCw,
@@ -140,6 +142,7 @@ export function DailyReportsWorkspace() {
   const [errorMsg, setErrorMsg] = useState("");
   const [draftSavedAt, setDraftSavedAt] = useState("");
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [showAllSubmitted, setShowAllSubmitted] = useState(false);
   const [polishing, setPolishing] = useState(false);
   const [prevAiSnapshot, setPrevAiSnapshot] = useState<{
     generalNotes: string;
@@ -1241,62 +1244,117 @@ export function DailyReportsWorkspace() {
         onConfirm={clearDraftConfirmed}
       />
 
-      {/* Historical & Newly Filed Daily Reports */}
+      {/* Historical & Newly Filed Daily Reports (3 visible by default, collapsible) */}
       <section className="no-print rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-4">
-        <h2 className="font-serif text-base font-bold text-[#1B1361]">
-          Submitted daily reports ({reports.length})
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-serif text-base font-bold text-[#1B1361]">
+              Submitted daily reports ({reports.length})
+            </h2>
+            {reports.length > 3 ? (
+              <p className="text-xs text-[#55536B]">
+                {showAllSubmitted
+                  ? `Showing latest ${Math.min(reports.length, 30)} submitted reports.`
+                  : `Showing latest 3 of ${reports.length} submitted reports.`}
+              </p>
+            ) : null}
+          </div>
+          {reports.length > 3 ? (
+            <button
+              type="button"
+              onClick={() => setShowAllSubmitted((v) => !v)}
+              aria-expanded={showAllSubmitted}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+            >
+              {showAllSubmitted ? (
+                <>
+                  <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} />
+                  Collapse older (keep 3)
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />
+                  Show all ({Math.min(reports.length, 30)})
+                </>
+              )}
+            </button>
+          ) : null}
+        </div>
         {loading ? (
-          <SkeletonCard rows={4} />
+          <SkeletonCard rows={3} />
         ) : reports.length === 0 ? (
           <EmptyState
             title="No daily reports yet"
             description="Complete the sections above to record your first campus visit."
           />
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-[#E4E6F0]">
-            <table className="w-full text-xs border-collapse">
-              <thead className="bg-[#EEEDF7] text-[#1B1361]">
-                <tr>
-                  <th className="p-3 text-left">Visit date</th>
-                  <th className="p-3 text-left">Officer</th>
-                  <th className="p-3 text-left">Campus &amp; section</th>
-                  <th className="p-3 text-center">Mode</th>
-                  <th className="p-3 text-right">Lessons</th>
-                  <th className="p-3 text-right">PDF</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E4E6F0]">
-                {reports.slice(0, 30).map((r) => (
-                  <tr key={r.id} className="hover:bg-[#F6F7FB]">
-                    <td className="p-3 tabular-nums whitespace-nowrap text-[#55536B]">
-                      {formatDateDMY(r.visitDate)}
-                    </td>
-                    <td className="p-3 font-semibold text-[#18153A]">{r.officerName}</td>
-                    <td className="p-3">
-                      <p className="font-medium">{r.campus}</p>
-                      <p className="text-[11px] text-[#55536B]">{r.sectionVisited || "—"}</p>
-                    </td>
-                    <td className="p-3 text-center">
-                      <StatusBadge
-                        label={r.isNonObservation ? "Non-obs visit" : "Observation"}
-                        tone={r.isNonObservation ? "amber" : "navy"}
-                      />
-                    </td>
-                    <td className="p-3 text-right tabular-nums">
-                      {r.isNonObservation ? "—" : (r.lessonsObserved ?? 0)}
-                    </td>
-                    <td className="p-3 text-right whitespace-nowrap">
-                      {r.pdfUrl ? (
-                        <PdfLink href={r.pdfUrl} label="PDF" />
-                      ) : (
-                        <span className="text-[#55536B]">D1 saved</span>
-                      )}
-                    </td>
+          <div className="space-y-3">
+            <div className="overflow-x-auto rounded-xl border border-[#E4E6F0]">
+              <table className="w-full text-xs border-collapse">
+                <thead className="bg-[#EEEDF7] text-[#1B1361]">
+                  <tr>
+                    <th className="p-3 text-left">Visit date</th>
+                    <th className="p-3 text-left">Officer</th>
+                    <th className="p-3 text-left">Campus &amp; section</th>
+                    <th className="p-3 text-center">Mode</th>
+                    <th className="p-3 text-right">Lessons</th>
+                    <th className="p-3 text-right">PDF</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[#E4E6F0]">
+                  {(showAllSubmitted ? reports.slice(0, 30) : reports.slice(0, 3)).map((r) => (
+                    <tr key={r.id} className="hover:bg-[#F6F7FB]">
+                      <td className="p-3 tabular-nums whitespace-nowrap text-[#55536B]">
+                        {formatDateDMY(r.visitDate)}
+                      </td>
+                      <td className="p-3 font-semibold text-[#18153A]">{r.officerName}</td>
+                      <td className="p-3">
+                        <p className="font-medium">{r.campus}</p>
+                        <p className="text-[11px] text-[#55536B]">{r.sectionVisited || "—"}</p>
+                      </td>
+                      <td className="p-3 text-center">
+                        <StatusBadge
+                          label={r.isNonObservation ? "Non-obs visit" : "Observation"}
+                          tone={r.isNonObservation ? "amber" : "navy"}
+                        />
+                      </td>
+                      <td className="p-3 text-right tabular-nums">
+                        {r.isNonObservation ? "—" : (r.lessonsObserved ?? 0)}
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap">
+                        {r.pdfUrl ? (
+                          <PdfLink href={r.pdfUrl} label="PDF" />
+                        ) : (
+                          <span className="text-[#55536B]">D1 saved</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {reports.length > 3 ? (
+              <div className="flex justify-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowAllSubmitted((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#D4D6E4] bg-[#FAFBFD] px-4 py-1.5 text-xs font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                >
+                  {showAllSubmitted ? (
+                    <>
+                      <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} />
+                      Collapse older reports
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />
+                      Show {Math.min(reports.length, 30) - 3} more submitted reports
+                    </>
+                  )}
+                </button>
+              </div>
+            ) : null}
           </div>
         )}
       </section>
