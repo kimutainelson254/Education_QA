@@ -271,15 +271,19 @@ export function AppShell({
     <div className="flex h-full flex-col bg-[#1B1361] text-white">
       {/* Brand header */}
       <div className="flex items-center justify-between gap-2 px-5 py-5 border-b border-white/10">
-        <Link href="/" className="flex items-center gap-3">
+        <Link href="/" className="flex items-center gap-3 min-w-0">
           <img
             src="/icons/elm-crest.png"
-            alt="ELM International Schools"
-            className="h-9 w-9 rounded-xl bg-white p-1 object-contain"
+            alt="ELM International School"
+            className="h-9 w-9 shrink-0 rounded-xl bg-white p-1 object-contain"
           />
-          <div>
-            <p className="font-serif text-base font-bold leading-tight text-white">ELM QUASO</p>
-            <p className="text-[11px] text-[#CFCBF2]">Quality Assurance</p>
+          <div className="min-w-0">
+            <p className="font-serif text-sm font-bold leading-snug text-white">
+              ELM International School
+            </p>
+            <p className="text-[11px] leading-tight text-[#CFCBF2]">
+              Quality Assurance Department
+            </p>
           </div>
         </Link>
         <button
