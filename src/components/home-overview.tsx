@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowRight,
   Award,
@@ -11,7 +11,13 @@ import {
   Flag,
 } from "lucide-react";
 import type { HomeOverviewData, OverviewPeriod } from "@/lib/qa/overview";
-import { KpiSparkCard, StatusBadge, EmptyState } from "./ui/feedback";
+import {
+  EmptyState,
+  InfoTip,
+  KpiSparkCard,
+  PdfLink,
+  StatusBadge,
+} from "./ui/feedback";
 import { FadeSection, SpotlightCard } from "./ui/motion-primitives";
 import {
   CampusBarChart,
@@ -26,6 +32,8 @@ const PERIODS: Array<{ key: OverviewPeriod; label: string }> = [
   { key: "all", label: "All term" },
 ];
 
+const DAILY_DRAFT_KEY = "quaso_daily_draft_v1";
+
 export function HomeOverview({
   userName,
   data,
@@ -34,6 +42,23 @@ export function HomeOverview({
   data: HomeOverviewData;
 }) {
   const [trendMetric, setTrendMetric] = useState<"avgPct" | "lessons">("avgPct");
+  const [draftCampus, setDraftCampus] = useState<string | null>(null);
+  const [obsGroupFilter, setObsGroupFilter] = useState<string>("All");
+  const [showAllRecent, setShowAllRecent] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(DAILY_DRAFT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { campus?: string; generalNotes?: string; nonObsNotes?: string };
+        if (parsed.campus || parsed.generalNotes || parsed.nonObsNotes) {
+          setDraftCampus(parsed.campus || "Saved on this device");
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   const lessonsDelta = !data.fromDate
     ? `${data.kpi.teachersObserved} of ${data.kpi.teachersActive} active teachers observed`
@@ -50,6 +75,16 @@ export function HomeOverview({
       : data.scope === "all"
         ? "All campuses combined"
         : "Your observations";
+
+  const availableGroups = [
+    "All",
+    ...Array.from(new Set(data.recentObservations.map((o) => o.observerGroup))).filter(Boolean),
+  ];
+  const filteredRecent =
+    obsGroupFilter === "All"
+      ? data.recentObservations
+      : data.recentObservations.filter((o) => o.observerGroup === obsGroupFilter);
+  const visibleRecent = showAllRecent ? filteredRecent : filteredRecent.slice(0, 6);
 
   return (
     <div className="space-y-6">
@@ -86,7 +121,7 @@ export function HomeOverview({
         </div>
       </FadeSection>
 
-      {/* Row 1: 4 Hero KPI Spark Cards */}
+      {/* Row 1: 4 Hero KPI Spark Cards with ELM tri-colour left accent bars */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiSparkCard
           variant="hero"
@@ -99,6 +134,7 @@ export function HomeOverview({
           href="/observations"
         />
         <KpiSparkCard
+          accentColor="#8BBD42"
           label="Average observation score"
           value={data.kpi.avgScore ?? 0}
           decimals={1}
@@ -114,6 +150,7 @@ export function HomeOverview({
           href="/observations"
         />
         <KpiSparkCard
+          accentColor="#C9A227"
           label="Red flags (<50%)"
           value={data.kpi.redFlags}
           deltaLabel={
@@ -131,6 +168,7 @@ export function HomeOverview({
           href="/observations?band=red"
         />
         <KpiSparkCard
+          accentColor="#B42318"
           label="Open action items"
           value={data.kpi.openActions}
           deltaLabel={
@@ -150,17 +188,95 @@ export function HomeOverview({
         />
       </div>
 
-      {/* Row 2: Score Trend Chart + Score Bands Donut */}
+      {/* Row 2: Your Reports & Drafts (Triage from Preview) + Score Trend & Donut */}
+      <SpotlightCard className="p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center">
+            <h2 className="font-serif text-base font-bold text-[#1B1361]">
+              Your reports &amp; drafts
+            </h2>
+            <InfoTip text="Track daily visits this week, resume an unsaved daily draft on this device, and check weekly and monthly deadlines." />
+          </div>
+          <span className="text-xs text-[#55536B]">
+            Week {data.myWork.weekStart} to {data.myWork.weekEnd} · {data.myWork.lessonsThisWeek} /{" "}
+            {data.myWork.lessonTarget} lessons this week
+          </span>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-3 text-xs">
+          <div
+            className={`rounded-xl border p-3.5 flex flex-col justify-between gap-2.5 ${
+              draftCampus
+                ? "border-[#EBDDA8] bg-[#FBF5E1]"
+                : "border-[#E4E6F0] bg-[#FAFBFD]"
+            }`}
+          >
+            <div>
+              <p className={`font-bold ${draftCampus ? "text-[#7A5F0A]" : "text-[#1B1361]"}`}>
+                Daily visit report
+              </p>
+              <p className="mt-0.5 font-semibold text-[#18153A]">
+                {draftCampus
+                  ? `Draft saved (${draftCampus})`
+                  : `${data.myWork.dailyDays} / ${data.myWork.schoolDays} days filed`}
+              </p>
+            </div>
+            <Link
+              href="/reports/daily"
+              className="self-start inline-flex items-center gap-1 rounded-full bg-[#1B1361] px-3 py-1 font-bold text-white hover:opacity-95"
+            >
+              {draftCampus ? "Resume draft" : "File daily"}{" "}
+              <ArrowRight className="h-3 w-3" strokeWidth={2} />
+            </Link>
+          </div>
+
+          <div className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-3.5 flex flex-col justify-between gap-2.5">
+            <div>
+              <p className="font-bold text-[#55536B]">Weekly report ({data.myWork.weekStart})</p>
+              <div className="mt-1">
+                <StatusBadge
+                  label={data.myWork.weeklyFiled ? "Submitted" : "Due Thu 13:00 EAT"}
+                  tone={data.myWork.weeklyFiled ? "green" : "amber"}
+                />
+              </div>
+            </div>
+            <Link
+              href="/reports/weekly"
+              className="self-start inline-flex items-center gap-1 rounded-full border border-[#D4D6E4] bg-white px-3 py-1 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+            >
+              Open <ArrowRight className="h-3 w-3" strokeWidth={2} />
+            </Link>
+          </div>
+
+          <div className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-3.5 flex flex-col justify-between gap-2.5">
+            <div>
+              <p className="font-bold text-[#55536B]">Monthly cycle ({data.myWork.month})</p>
+              <div className="mt-1">
+                <StatusBadge
+                  label={data.myWork.monthlyFiled ? "Submitted" : "Active month"}
+                  tone={data.myWork.monthlyFiled ? "green" : "navy"}
+                />
+              </div>
+            </div>
+            <Link
+              href="/observations"
+              className="self-start inline-flex items-center gap-1 rounded-full border border-[#D4D6E4] bg-white px-3 py-1 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+            >
+              Observations <ArrowRight className="h-3 w-3" strokeWidth={2} />
+            </Link>
+          </div>
+        </div>
+      </SpotlightCard>
+
+      {/* Row 3: Score Trend Chart + Score Bands Donut */}
       <div className="grid gap-6 lg:grid-cols-3">
         <SpotlightCard className="lg:col-span-2 p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div>
+            <div className="flex items-center">
               <h2 className="font-serif text-base font-bold text-[#1B1361]">
                 Weekly observation trend
               </h2>
-              <p className="text-xs text-[#55536B]">
-                Recent 8 active school weeks (Saturday–Wednesday cycle)
-              </p>
+              <InfoTip text="Tracks up to 8 active Saturday–Wednesday school weeks so you can spot rising or dipping scores over time." />
             </div>
             <div className="inline-flex rounded-xl border border-[#E4E6F0] bg-[#F6F7FB] p-1 text-xs font-semibold">
               <button
@@ -200,13 +316,11 @@ export function HomeOverview({
         </SpotlightCard>
 
         <SpotlightCard className="p-6 flex flex-col justify-between">
-          <div className="mb-3">
+          <div className="mb-3 flex items-center">
             <h2 className="font-serif text-base font-bold text-[#1B1361]">
               Observation score bands
             </h2>
-            <p className="text-xs text-[#55536B]">
-              Quality thresholds: Green &ge;85%, Red &lt;50%
-            </p>
+            <InfoTip text="Green: 85% and above · Developing: 50%–84% · Red Flag: below 50% (requires follow-up)." />
           </div>
           <ScoreBandsDonutChart
             green={data.kpi.band.green}
@@ -222,64 +336,13 @@ export function HomeOverview({
         </SpotlightCard>
       </div>
 
-      {/* Row 3: My Reporting Progress + Team Target Leaderboard + Watch List */}
+      {/* Row 4: Team Target Leaderboard + Watch List + New Hargeisa Units */}
       <div className="grid gap-6 lg:grid-cols-3">
-        {/* My Work & Deadlines */}
         <SpotlightCard className="p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <div>
-              <h2 className="font-serif text-base font-bold text-[#1B1361]">Your reporting cycle</h2>
-              <p className="text-xs text-[#55536B]">
-                Week {data.myWork.weekStart} to {data.myWork.weekEnd}
-              </p>
-            </div>
-            <Link
-              href="/reports/daily"
-              className="text-xs font-semibold text-[#1B1361] hover:underline inline-flex items-center gap-1"
-            >
-              Submit <ArrowRight className="h-3 w-3" strokeWidth={2} />
-            </Link>
-          </div>
-
-          <div className="space-y-3 text-xs">
-            <div className="rounded-xl bg-[#F6F7FB] p-3 flex items-center justify-between">
-              <span className="font-medium text-[#18153A]">Daily visits filed this week</span>
-              <span className="font-bold text-[#1B1361] tabular-nums">
-                {data.myWork.dailyDays} / {data.myWork.schoolDays} days
-              </span>
-            </div>
-            <div className="rounded-xl bg-[#F6F7FB] p-3 flex items-center justify-between">
-              <span className="font-medium text-[#18153A]">Your lessons vs target</span>
-              <span className="font-bold text-[#1B1361] tabular-nums">
-                {data.myWork.lessonsThisWeek} / {data.myWork.lessonTarget}
-              </span>
-            </div>
-            <div className="rounded-xl bg-[#F6F7FB] p-3 flex items-center justify-between">
-              <span className="font-medium text-[#18153A]">Weekly report ({data.myWork.weekStart})</span>
-              <StatusBadge
-                label={data.myWork.weeklyFiled ? "Submitted" : "Due Thu 13:00"}
-                tone={data.myWork.weeklyFiled ? "green" : "amber"}
-              />
-            </div>
-            <div className="rounded-xl bg-[#F6F7FB] p-3 flex items-center justify-between">
-              <span className="font-medium text-[#18153A]">Monthly report ({data.myWork.month})</span>
-              <StatusBadge
-                label={data.myWork.monthlyFiled ? "Submitted" : "Pending"}
-                tone={data.myWork.monthlyFiled ? "green" : "navy"}
-              />
-            </div>
-          </div>
-        </SpotlightCard>
-
-        {/* Observers vs Target Leaderboard (Nexora style) */}
-        <SpotlightCard className="p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="font-serif text-base font-bold text-[#1B1361]">
-                Observers vs target
-              </h2>
-              <p className="text-xs text-[#55536B]">Top active observers this period</p>
-            </div>
+            <h2 className="font-serif text-base font-bold text-[#1B1361]">
+              Observers vs target
+            </h2>
             <Link
               href="/observations"
               className="text-xs font-semibold text-[#1B1361] hover:underline"
@@ -312,14 +375,13 @@ export function HomeOverview({
           )}
         </SpotlightCard>
 
-        {/* Teacher Watch List (<65% for 3 consecutive weeks) */}
         <SpotlightCard className="p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <div>
+            <div className="flex items-center">
               <h2 className="font-serif text-base font-bold text-[#1B1361]">
                 Teacher watch list
               </h2>
-              <p className="text-xs text-[#55536B]">Below 65% for 3 consecutive weeks</p>
+              <InfoTip text="Teachers averaging below 65% across three consecutive school weeks appear here for targeted coaching." />
             </div>
             <StatusBadge
               label={`${data.watchList.length} flagged`}
@@ -351,35 +413,14 @@ export function HomeOverview({
             </div>
           )}
         </SpotlightCard>
-      </div>
-
-      {/* Row 4: Campus Unit Chart + Action Items + Recent Observations */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <SpotlightCard className="lg:col-span-2 p-6 space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="font-serif text-base font-bold text-[#1B1361]">
-                Campus performance comparison
-              </h2>
-              <p className="text-xs text-[#55536B]">
-                Average observation score % across reporting campus units
-              </p>
-            </div>
-          </div>
-          {data.campusPerformance.length > 0 ? (
-            <CampusBarChart data={data.campusPerformance} />
-          ) : (
-            <p className="text-xs text-[#55536B] py-10 text-center">No campus observations in this period.</p>
-          )}
-        </SpotlightCard>
 
         <SpotlightCard className="p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <div>
+            <div className="flex items-center">
               <h2 className="font-serif text-base font-bold text-[#1B1361]">
                 Urgent action items
               </h2>
-              <p className="text-xs text-[#55536B]">Open &amp; escalated (&gt;14 days)</p>
+              <InfoTip text="Items open more than 14 days escalate automatically to the Head of QA." />
             </div>
             <Link
               href="/actions"
@@ -417,66 +458,156 @@ export function HomeOverview({
         </SpotlightCard>
       </div>
 
-      {/* Row 5: Recent Observations quick feed */}
+      {/* Row 5: Campus Comparison + New Hargeisa Section Units */}
+      <div className="grid gap-6 lg:grid-cols-3">
+        <SpotlightCard className="lg:col-span-2 p-6 space-y-3">
+          <div className="flex items-center">
+            <h2 className="font-serif text-base font-bold text-[#1B1361]">
+              Campus performance comparison
+            </h2>
+            <InfoTip text="Groups New Hargeisa into its 3 section units and separates Badacas Boys and Girls Secondary." />
+          </div>
+          {data.campusPerformance.length > 0 ? (
+            <CampusBarChart data={data.campusPerformance} />
+          ) : (
+            <p className="text-xs text-[#55536B] py-10 text-center">No campus observations in this period.</p>
+          )}
+        </SpotlightCard>
+
+        <SpotlightCard className="p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-serif text-base font-bold text-[#1B1361]">
+              New Hargeisa units
+            </h2>
+            <Link href="/settings" className="text-xs font-semibold text-[#1B1361] hover:underline">
+              Configure
+            </Link>
+          </div>
+          <div className="space-y-2.5 text-xs">
+            {data.newHargeisaUnits.map((u) => {
+              const unitPerf = data.campusPerformance.find((c) => c.campus === u.name);
+              return (
+                <div
+                  key={u.name}
+                  className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-3 space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#1B1361]">{u.name}</span>
+                    {unitPerf ? (
+                      <StatusBadge label={`${unitPerf.avgPct}% (${unitPerf.lessons})`} tone="navy" />
+                    ) : null}
+                  </div>
+                  <p className="text-[#55536B]">
+                    Section head: <strong>{u.headName || "Not set in Settings"}</strong>
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </SpotlightCard>
+      </div>
+
+      {/* Row 6: Recent Observations with Section Filter Chips + PDF Links */}
       <SpotlightCard className="p-6 space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-serif text-base font-bold text-[#1B1361]">
-              Recent lesson observations
+              Latest observations
             </h2>
-            <p className="text-xs text-[#55536B]">
-              Synced from the Lesson Observation app (App B)
-            </p>
+            <p className="text-xs text-[#55536B]">Synced from Lesson Observation app (App B)</p>
           </div>
-          <Link
-            href="/observations"
-            className="text-xs font-semibold text-[#1B1361] hover:underline inline-flex items-center gap-1"
-          >
-            All observations <ArrowRight className="h-3 w-3" strokeWidth={2} />
-          </Link>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            {availableGroups.map((grp) => (
+              <button
+                key={grp}
+                type="button"
+                onClick={() => {
+                  setObsGroupFilter(grp);
+                  setShowAllRecent(false);
+                }}
+                className={`rounded-full px-3 py-1 font-semibold transition-colors ${
+                  obsGroupFilter === grp
+                    ? "bg-[#1B1361] text-white"
+                    : "border border-[#D4D6E4] bg-white text-[#55536B] hover:bg-[#EEEDF7]"
+                }`}
+              >
+                {grp}
+              </button>
+            ))}
+          </div>
         </div>
-        {data.recentObservations.length === 0 ? (
+
+        {visibleRecent.length === 0 ? (
           <EmptyState
-            title="No observations in this period"
-            description="Record a classroom lesson observation or widen the period filter above."
+            title="No observations in this filter"
+            description="Record a classroom lesson observation or widen the filter chips above."
             actionLabel="Observe lesson"
             actionHref="/observations?tab=rubric"
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-[#E4E6F0] text-[#55536B]">
-                  <th className="py-2.5 pr-3 text-left font-semibold">Date</th>
-                  <th className="py-2.5 pr-3 text-left font-semibold">Teacher</th>
-                  <th className="py-2.5 pr-3 text-left font-semibold">Campus</th>
-                  <th className="py-2.5 pr-3 text-left font-semibold">Subject</th>
-                  <th className="py-2.5 pr-3 text-left font-semibold">Observer</th>
-                  <th className="py-2.5 text-right font-semibold">Score</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F0F1F7]">
-                {data.recentObservations.map((o) => (
-                  <tr key={o.id} className="hover:bg-[#F6F7FB]/70">
-                    <td className="py-2.5 pr-3 tabular-nums text-[#55536B] whitespace-nowrap">
-                      {o.observedDate}
-                    </td>
-                    <td className="py-2.5 pr-3 font-semibold text-[#18153A]">{o.teacherName}</td>
-                    <td className="py-2.5 pr-3 text-[#55536B]">{o.campus}</td>
-                    <td className="py-2.5 pr-3 text-[#55536B]">{o.subject || "—"}</td>
-                    <td className="py-2.5 pr-3 text-[#55536B]">{o.observerName}</td>
-                    <td className="py-2.5 text-right">
-                      <StatusBadge
-                        label={`${o.percentage}%`}
-                        tone={
-                          o.percentage >= 85 ? "green" : o.percentage < 50 ? "red" : "amber"
-                        }
-                      />
-                    </td>
+          <div className="space-y-3">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E4E6F0] text-[#55536B]">
+                    <th className="py-2.5 pr-3 text-left font-semibold">Date</th>
+                    <th className="py-2.5 pr-3 text-left font-semibold">Teacher</th>
+                    <th className="py-2.5 pr-3 text-left font-semibold">Campus</th>
+                    <th className="py-2.5 pr-3 text-left font-semibold">Observer</th>
+                    <th className="py-2.5 pr-3 text-right font-semibold">Score</th>
+                    <th className="py-2.5 text-right font-semibold">Rubric PDF</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[#F0F1F7]">
+                  {visibleRecent.map((o) => (
+                    <tr key={o.id} className="hover:bg-[#F6F7FB]/70">
+                      <td className="py-2.5 pr-3 tabular-nums text-[#55536B] whitespace-nowrap">
+                        {o.observedDate}
+                      </td>
+                      <td className="py-2.5 pr-3 font-semibold text-[#18153A]">{o.teacherName}</td>
+                      <td className="py-2.5 pr-3 text-[#55536B]">{o.campus}</td>
+                      <td className="py-2.5 pr-3 text-[#55536B]">{o.observerName}</td>
+                      <td className="py-2.5 pr-3 text-right">
+                        <StatusBadge
+                          label={`${o.percentage}%`}
+                          tone={
+                            o.percentage >= 85 ? "green" : o.percentage < 50 ? "red" : "amber"
+                          }
+                        />
+                      </td>
+                      <td className="py-2.5 text-right whitespace-nowrap">
+                        {o.rubricPdfUrl ? (
+                          <PdfLink href={o.rubricPdfUrl} label="PDF" />
+                        ) : (
+                          <span className="text-[#55536B]">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {filteredRecent.length > 6 ? (
+              <div className="flex items-center justify-between pt-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setShowAllRecent((v) => !v)}
+                  className="rounded-full border border-[#D4D6E4] bg-white px-3.5 py-1.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                >
+                  {showAllRecent
+                    ? "Show fewer"
+                    : `Show more (${filteredRecent.length - 6} more)`}
+                </button>
+                <Link
+                  href="/observations"
+                  className="font-semibold text-[#1B1361] hover:underline inline-flex items-center gap-1"
+                >
+                  Explore all observations <ArrowRight className="h-3 w-3" strokeWidth={2} />
+                </Link>
+              </div>
+            ) : null}
           </div>
         )}
       </SpotlightCard>

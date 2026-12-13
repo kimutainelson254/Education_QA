@@ -86,9 +86,12 @@ export interface HomeOverviewData {
     teacherName: string;
     campus: string;
     observerName: string;
+    observerGroup: string;
     subject: string;
     percentage: number;
+    rubricPdfUrl: string | null;
   }>;
+  newHargeisaUnits: Array<{ name: string; headName: string }>;
   myWork: {
     weekStart: string;
     weekEnd: string;
@@ -172,6 +175,7 @@ export async function getHomeOverviewData(
         name: users.name,
         email: users.email,
         role: users.role,
+        section: users.section,
         dailyTarget: users.dailyTarget,
         status: users.status,
       }).from(users),
@@ -386,6 +390,21 @@ export async function getHomeOverviewData(
       o.observedDate <= today
   ).length;
 
+  const userSectionMap = new Map<string, string>();
+  for (const u of allUsers) {
+    if (u.section) userSectionMap.set(u.name.trim().toLowerCase(), u.section);
+  }
+  const classifyGroup = (observerName: string | null, observerTitle: string | null) => {
+    const key = (observerName || "").trim().toLowerCase();
+    const sec = userSectionMap.get(key);
+    if (sec && sec !== "Department" && sec !== "Management") return `${sec} section`;
+    const title = (observerTitle || "").toLowerCase();
+    if (title.includes("principal")) return "Principals";
+    if (title.includes("head")) return "Headteachers";
+    if (sec === "Department") return "HOD";
+    return "Other observers";
+  };
+
   return {
     period,
     periodLabel: bounds.label,
@@ -423,14 +442,20 @@ export async function getHomeOverviewData(
     observerProgress,
     watchList,
     urgentActions: openActions.slice(0, 6),
-    recentObservations: curObs.slice(0, 6).map((o) => ({
+    recentObservations: curObs.slice(0, 24).map((o) => ({
       id: o.id,
       observedDate: o.observedDate || "",
       teacherName: o.teacherName || "Unknown",
       campus: reportingUnit(o.campus, o.section, settings.campuses, settings.new_hargeisa_units),
       observerName: o.observerName || "",
+      observerGroup: classifyGroup(o.observerName, o.observerTitle),
       subject: o.subject || o.lessonTitle || "",
       percentage: Number(o.percentage ?? 0),
+      rubricPdfUrl: o.rubricPdfUrl || null,
+    })),
+    newHargeisaUnits: settings.new_hargeisa_units.map((u) => ({
+      name: u.name,
+      headName: u.headName,
     })),
     myWork: {
       weekStart: wsToday,

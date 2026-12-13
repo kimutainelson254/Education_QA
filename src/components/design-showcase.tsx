@@ -1,11 +1,16 @@
 "use client";
 
+import { useState } from "react";
 import { Award, CheckCircle2, ClipboardList, Eye, Flag } from "lucide-react";
 import {
+  ChipGroup,
   EmptyState,
+  InfoTip,
   KpiSparkCard,
+  PdfLink,
   SkeletonCard,
   StatusBadge,
+  TriColourBar,
   UxErrorBanner,
 } from "./ui/feedback";
 import { FadeSection } from "./ui/motion-primitives";
@@ -31,15 +36,21 @@ const DEMO_CAMPUSES = [
 ];
 
 export function DesignShowcase() {
+  const [chipVal, setChipVal] = useState<"Good" | "Fair" | "Poor">("Good");
+
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="font-serif text-2xl font-bold text-[#1B1361]">
-          ELM QA Design System &amp; Component Kit
-        </h1>
+        <div className="flex items-center">
+          <h1 className="font-serif text-2xl font-bold text-[#1B1361]">
+            ELM QA Design System &amp; Component Kit
+          </h1>
+          <InfoTip text="Click-for-help tooltips replace long inline instructional text so cards stay scannable." />
+        </div>
         <p className="text-sm text-[#55536B] mt-1">
-          Navy (#1B1361), gold (#C9A227), Literata + Public Sans typography, Lucide icons, Motion count-ups &amp; spotlight cards, and Recharts visualisations.
+          Navy (#1B1361), gold (#C9A227), leaf green (#8BBD42), Literata + Public Sans typography, Lucide icons, Motion count-ups &amp; spotlight cards, and Recharts visualisations.
         </p>
+        <TriColourBar className="mt-3 rounded-full overflow-hidden" />
       </div>
 
       {/* KPI Cards Row */}
@@ -103,6 +114,14 @@ export function DesignShowcase() {
           <h2 className="font-serif text-base font-bold text-[#1B1361]">
             Status Chips &amp; Campus Bar Chart
           </h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <ChipGroup
+              options={["Good", "Fair", "Poor"] as const}
+              value={chipVal}
+              onChange={setChipVal}
+            />
+            <PdfLink href="#demo-pdf" label="Sample PDF Link" />
+          </div>
           <div className="flex flex-wrap gap-2">
             <StatusBadge label="Green (>=85%)" tone="green" />
             <StatusBadge label="Watch (<65%)" tone="amber" />

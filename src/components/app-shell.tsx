@@ -183,6 +183,12 @@ export function AppShell({
           <X className="h-4 w-4" strokeWidth={1.75} />
         </button>
       </div>
+      {/* ELM Tri-colour accent bar (Navy, Gold, Leaf Green) */}
+      <div aria-hidden="true" className="flex h-1 w-full shrink-0">
+        <div className="flex-1 bg-[#1B1361]" />
+        <div className="flex-1 bg-[#C9A227]" />
+        <div className="flex-1 bg-[#8BBD42]" />
+      </div>
 
       {/* Navigation groups */}
       <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">

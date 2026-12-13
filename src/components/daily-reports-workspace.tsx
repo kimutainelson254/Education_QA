@@ -5,12 +5,21 @@ import { useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
   ClipboardCheck,
-  ExternalLink,
-  FileText,
   Printer,
   RefreshCw,
+  Save,
+  X,
 } from "lucide-react";
-import { EmptyState, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
+import {
+  ChipGroup,
+  ConfirmDialog,
+  EmptyState,
+  InfoTip,
+  PdfLink,
+  SkeletonCard,
+  StatusBadge,
+  UxErrorBanner,
+} from "./ui/feedback";
 
 interface CampusOption {
   name: string;
@@ -43,6 +52,15 @@ interface DailyReportRow {
 }
 
 const DRAFT_KEY = "quaso_daily_draft_v1";
+const ACTIVITY_OPTIONS = [
+  "None",
+  "Assembly",
+  "Class Meetings",
+  "Competition/Sports",
+  "Exams",
+  "Parents' Meeting",
+  "Other",
+] as const;
 
 export function DailyReportsWorkspace() {
   const sp = useSearchParams();
@@ -62,7 +80,7 @@ export function DailyReportsWorkspace() {
   const [reportingTime, setReportingTime] = useState("07:00");
   const [lateBusesRaw, setLateBusesRaw] = useState("");
   const [arrivalComments, setArrivalComments] = useState("");
-  const [routineType, setRoutineType] = useState("Assembly");
+  const [routineType, setRoutineType] = useState<"Assembly" | "Morning Line-up" | "Morning Prep" | "Not Recorded">("Assembly");
   const [routineStart, setRoutineStart] = useState("07:15");
   const [routineEnd, setRoutineEnd] = useState("07:40");
   const [lessonsBegan, setLessonsBegan] = useState("07:45");
@@ -73,10 +91,11 @@ export function DailyReportsWorkspace() {
   const [lunchBreak, setLunchBreak] = useState<"Yes" | "No" | "N/A">("Yes");
   const [homeTime, setHomeTime] = useState<"Yes" | "No" | "N/A">("Yes");
   const [breaksComments, setBreaksComments] = useState("");
-  const [schoolActivity, setSchoolActivity] = useState("None");
+  const [schoolActivity, setSchoolActivity] = useState<(typeof ACTIVITY_OPTIONS)[number]>("None");
   const [activityDetails, setActivityDetails] = useState("");
   const [lessonReason, setLessonReason] = useState("");
   const [generalNotes, setGeneralNotes] = useState("");
+
   const [bookRating, setBookRating] = useState<"Not Checked" | "Good" | "Fair" | "Poor">("Not Checked");
   const [bookNote, setBookNote] = useState("");
   const [plansRating, setPlansRating] = useState<"Not Checked" | "Good" | "Fair" | "Poor">("Not Checked");
@@ -85,7 +104,11 @@ export function DailyReportsWorkspace() {
   const [syllabusNote, setSyllabusNote] = useState("");
   const [followRating, setFollowRating] = useState<"Not Checked" | "Good" | "Fair" | "Poor">("Not Checked");
   const [followNote, setFollowNote] = useState("");
-  const [teachersAbsent, setTeachersAbsent] = useState("");
+
+  // Teachers absent interactive chips
+  const [absentChips, setAbsentChips] = useState<string[]>([]);
+  const [absentInput, setAbsentInput] = useState("");
+
   const [redFlags, setRedFlags] = useState("");
   const [greenFlags, setGreenFlags] = useState("");
 
@@ -99,41 +122,56 @@ export function DailyReportsWorkspace() {
   const [notice, setNotice] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [draftSavedAt, setDraftSavedAt] = useState("");
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
   useEffect(() => {
     setMode(sp.get("mode") === "nonobs" ? "non_observation" : "observation");
   }, [sp]);
 
-  // Restore local offline draft if present
+  // Restore local draft
   useEffect(() => {
     try {
       const raw = localStorage.getItem(DRAFT_KEY);
       if (raw) {
-        const d = JSON.parse(raw) as Record<string, string>;
-        if (d.campus) setCampus(d.campus);
-        if (d.sectionVisited) setSectionVisited(d.sectionVisited);
-        if (d.generalNotes) setGeneralNotes(d.generalNotes);
-        if (d.redFlags) setRedFlags(d.redFlags);
-        if (d.greenFlags) setGreenFlags(d.greenFlags);
-        if (d.nonObsNotes) setNonObsNotes(d.nonObsNotes);
+        const d = JSON.parse(raw) as Record<string, unknown>;
+        if (typeof d.campus === "string") setCampus(d.campus);
+        if (typeof d.sectionVisited === "string") setSectionVisited(d.sectionVisited);
+        if (typeof d.generalNotes === "string") setGeneralNotes(d.generalNotes);
+        if (typeof d.redFlags === "string") setRedFlags(d.redFlags);
+        if (typeof d.greenFlags === "string") setGreenFlags(d.greenFlags);
+        if (typeof d.nonObsNotes === "string") setNonObsNotes(d.nonObsNotes);
+        if (Array.isArray(d.absentChips)) setAbsentChips(d.absentChips.map(String));
       }
     } catch {
-      // ignore invalid localStorage
+      // ignore invalid storage
     }
   }, []);
 
-  // Auto-save draft on change
-  useEffect(() => {
+  const persistDraftNow = useCallback((showBanner = false) => {
     try {
       localStorage.setItem(
         DRAFT_KEY,
-        JSON.stringify({ campus, sectionVisited, generalNotes, redFlags, greenFlags, nonObsNotes })
+        JSON.stringify({
+          campus,
+          sectionVisited,
+          generalNotes,
+          redFlags,
+          greenFlags,
+          nonObsNotes,
+          absentChips,
+        })
       );
-      setDraftSavedAt(new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }));
+      const t = new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+      setDraftSavedAt(t);
+      if (showBanner) setNotice(`Draft saved on this device (${t}).`);
     } catch {
-      // ignore storage quota errors
+      // ignore quota errors
     }
-  }, [campus, sectionVisited, generalNotes, redFlags, greenFlags, nonObsNotes]);
+  }, [campus, sectionVisited, generalNotes, redFlags, greenFlags, nonObsNotes, absentChips]);
+
+  useEffect(() => {
+    persistDraftNow(false);
+  }, [persistDraftNow]);
 
   const loadReports = useCallback(async () => {
     setLoading(true);
@@ -183,6 +221,28 @@ export function DailyReportsWorkspace() {
       void pullObservations(visitDate);
     }
   }, [visitDate, mode, pullObservations]);
+
+  function addAbsentChip() {
+    const clean = absentInput.trim();
+    if (!clean) return;
+    if (!absentChips.includes(clean)) setAbsentChips((p) => [...p, clean]);
+    setAbsentInput("");
+  }
+
+  function clearDraftConfirmed() {
+    localStorage.removeItem(DRAFT_KEY);
+    setCampus("");
+    setSectionVisited("");
+    setGeneralNotes("");
+    setRedFlags("");
+    setGreenFlags("");
+    setNonObsNotes("");
+    setNonObsCampuses([]);
+    setAbsentChips([]);
+    setConfirmClearOpen(false);
+    setDraftSavedAt("");
+    setNotice("Draft cleared from this device.");
+  }
 
   function parseLateBuses(): Array<{ bus: string; time: string }> {
     if (!lateBusesRaw.trim()) return [];
@@ -244,7 +304,7 @@ export function DailyReportsWorkspace() {
               syllabusNote,
               followRating,
               followNote,
-              teachersAbsent,
+              teachersAbsent: absentChips.join("; "),
               redFlags,
               greenFlags,
             };
@@ -272,15 +332,24 @@ export function DailyReportsWorkspace() {
 
   const campusObj = campuses.find((c) => c.name === campus);
   const availableSections = campusObj ? campusObj.sections : sections;
+  const ratedDomains = [bookRating, plansRating, syllabusRating, followRating].filter(
+    (r) => r !== "Not Checked"
+  ).length;
+  const latestReport = reports[0] || null;
+  const nonObsChipChoices = ["Main Office", ...campuses.map((c) => c.name)];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-8">
       <div className="no-print flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl font-bold text-[#1B1361]">Daily reports</h1>
+          <div className="flex items-center">
+            <h1 className="font-serif text-2xl font-bold text-[#1B1361]">Daily reports</h1>
+            <InfoTip text="Switch between Observation Visit (full 8-section form) and Non-Observation Visit (campus meetings, exams, or office checks)." />
+          </div>
           <p className="text-sm text-[#55536B]">
-            File observation-day or non-observation campus visit reports.{" "}
-            {draftSavedAt ? `Draft backed up on this device (${draftSavedAt}).` : ""}
+            {draftSavedAt
+              ? `Auto-saved locally on this device (${draftSavedAt}).`
+              : "All entries save cleanly to D1 and print on A4 letterhead."}
           </p>
         </div>
 
@@ -332,34 +401,34 @@ export function DailyReportsWorkspace() {
         <UxErrorBanner
           title="Daily report needs attention before saving."
           reason={errorMsg}
-          nextStep="Fix the field described above and press Submit again. Your typed notes remain saved locally."
+          nextStep="Review the highlighted section below and press Submit again. Your typed notes stay saved locally."
         />
       ) : null}
 
-      <form
-        onSubmit={submitForm}
-        className="rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-6"
-      >
+      <form onSubmit={submitForm} className="space-y-4">
         {/* Print Letterhead Header (visible on print) */}
         <div className="hidden print-only border-b-2 border-[#1B1361] pb-3 mb-4">
           <p className="font-serif text-lg font-bold text-[#1B1361]">
             ELM INTERNATIONAL SCHOOLS — QUASO DAILY REPORT
           </p>
           <p className="text-xs text-[#55536B]">
-            Date: {visitDate} · Mode: {mode === "non_observation" ? "Non-Observation Visit" : "Observation Visit"}
+            Date: {visitDate} · Mode:{" "}
+            {mode === "non_observation" ? "Non-Observation Visit" : "Observation Visit"}
           </p>
         </div>
 
-        {/* Mode: Non-Observation Visit */}
         {mode === "non_observation" ? (
-          <div className="space-y-5">
-            <div className="rounded-xl border border-[#CFCDE0] bg-[#EEEDF7] p-4 text-xs text-[#1B1361]">
-              Use this mode for administrative visits, exams monitoring, meetings, or operational checks when no classroom rubrics were scored. Numeric observation scores stay null and are never counted as 0.
+          <div className="rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-5">
+            <div className="flex items-center">
+              <h2 className="font-serif text-base font-bold text-[#1B1361]">
+                Non-Observation Visit (Campus / Office Report)
+              </h2>
+              <InfoTip text="Select one or more campuses or Main Office. Weekly compilation turns non-observation days into an executive summary without recording 0% observation scores." />
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="space-y-1 text-xs font-semibold">
-                Visit date *
+                1. Visit date *
                 <input
                   type="date"
                   required
@@ -369,7 +438,7 @@ export function DailyReportsWorkspace() {
                 />
               </label>
               <label className="space-y-1 text-xs font-semibold">
-                Reporting time *
+                Arrival / reporting time *
                 <input
                   type="time"
                   required
@@ -381,26 +450,26 @@ export function DailyReportsWorkspace() {
             </div>
 
             <div className="space-y-2">
-              <p className="text-xs font-semibold">Campuses visited *</p>
-              <div className="flex flex-wrap gap-2">
-                {campuses.map((c) => {
-                  const checked = nonObsCampuses.includes(c.name);
+              <p className="text-xs font-semibold">Campus(es) or Main Office visited *</p>
+              <div className="flex flex-wrap gap-1.5">
+                {nonObsChipChoices.map((c) => {
+                  const checked = nonObsCampuses.includes(c);
                   return (
                     <button
-                      key={c.name}
+                      key={c}
                       type="button"
                       onClick={() =>
                         setNonObsCampuses((prev) =>
-                          checked ? prev.filter((x) => x !== c.name) : [...prev, c.name]
+                          checked ? prev.filter((x) => x !== c) : [...prev, c]
                         )
                       }
-                      className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
                         checked
                           ? "border-[#1B1361] bg-[#1B1361] text-white"
                           : "border-[#D4D6E4] bg-white text-[#18153A] hover:bg-[#EEEDF7]"
                       }`}
                     >
-                      {c.name}
+                      {c}
                     </button>
                   );
                 })}
@@ -408,408 +477,563 @@ export function DailyReportsWorkspace() {
             </div>
 
             <label className="block space-y-1 text-xs font-semibold">
-              Campus visit notes &amp; key findings *
+              2. Daily work / campus visit notes *
               <textarea
                 rows={6}
                 required
                 value={nonObsNotes}
                 onChange={(e) => setNonObsNotes(e.target.value)}
-                placeholder="Describe campus routines, operational findings, actions taken, and follow-up points..."
+                placeholder="Describe campus routines, exam invigilation, meetings, operational findings, and next steps..."
                 className="w-full rounded-xl border border-[#D4D6E4] p-3 text-sm font-normal"
               />
             </label>
           </div>
         ) : (
-          /* Mode: Full Observation Visit Report */
-          <div className="space-y-6">
-            {/* Step 1: Campus & Timing */}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <label className="space-y-1 text-xs font-semibold">
-                Visit date *
-                <input
-                  type="date"
-                  required
-                  value={visitDate}
-                  onChange={(e) => setVisitDate(e.target.value)}
-                  className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-sm font-normal"
+          /* Collapsible Numbered Sections 1..8 matching elm_revamp_preview.html */
+          <div className="space-y-3.5">
+            {/* 1. Campus, Section & Arrival */}
+            <details open className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm">
+              <summary className="cursor-pointer font-serif text-sm font-bold text-[#1B1361] flex items-center justify-between gap-2">
+                <span>1. Campus, Section &amp; Arrival</span>
+                <StatusBadge
+                  label={campus && sectionVisited ? "Complete" : "Needs campus"}
+                  tone={campus && sectionVisited ? "green" : "amber"}
                 />
-              </label>
-
-              <label className="space-y-1 text-xs font-semibold">
-                Campus visited *
-                <select
-                  required
-                  value={campus}
-                  onChange={(e) => {
-                    setCampus(e.target.value);
-                    setSectionVisited("");
-                  }}
-                  className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-sm font-normal"
-                >
-                  <option value="">Choose campus</option>
-                  {campuses.map((c) => (
-                    <option key={c.name} value={c.name}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="space-y-1 text-xs font-semibold">
-                Section visited *
-                <select
-                  required
-                  value={sectionVisited}
-                  onChange={(e) => setSectionVisited(e.target.value)}
-                  className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-sm font-normal"
-                >
-                  <option value="">Choose section</option>
-                  {availableSections.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="space-y-1 text-xs font-semibold">
-                Reporting time *
-                <input
-                  type="time"
-                  required
-                  value={reportingTime}
-                  onChange={(e) => setReportingTime(e.target.value)}
-                  className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-sm font-normal"
-                />
-              </label>
-            </div>
-
-            {/* Pulled Observations Box */}
-            <div className="rounded-2xl border border-[#E4E6F0] bg-[#F6F7FB] p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-serif text-sm font-bold text-[#1B1361]">
-                    Lessons observed on {visitDate || "selected date"} ({pulledObs.length} / target{" "}
-                    {dailyTarget})
-                  </h2>
-                  <p className="text-xs text-[#55536B]">
-                    Pulled automatically from Lesson Observations (App B) for your account.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={pulling}
-                  onClick={() => void pullObservations(visitDate)}
-                  className="no-print inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3 py-1.5 text-xs font-semibold text-[#1B1361]"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  {pulling ? "Refreshing..." : "Pull observations"}
-                </button>
-              </div>
-
-              {pulledObs.length > 0 ? (
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {pulledObs.map((o) => (
-                    <div
-                      key={o.id}
-                      className="rounded-xl border border-[#E4E6F0] bg-white px-3 py-2 text-xs flex items-center justify-between gap-2"
+              </summary>
+              <div className="mt-4 space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <label className="space-y-1 text-xs font-semibold">
+                    Visit date *
+                    <input
+                      type="date"
+                      required
+                      value={visitDate}
+                      onChange={(e) => setVisitDate(e.target.value)}
+                      className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-sm font-normal"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs font-semibold">
+                    Campus visited *
+                    <select
+                      required
+                      value={campus}
+                      onChange={(e) => {
+                        setCampus(e.target.value);
+                        setSectionVisited("");
+                      }}
+                      className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-sm font-normal"
                     >
-                      <div className="min-w-0">
-                        <p className="font-semibold text-[#18153A] truncate">{o.teacherName}</p>
-                        <p className="text-[11px] text-[#55536B] truncate">
-                          {o.subject || o.className || "Observation"}
-                        </p>
+                      <option value="">Choose campus</option>
+                      {campuses.map((c) => (
+                        <option key={c.name} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-xs font-semibold">
+                    Section visited *
+                    <select
+                      required
+                      value={sectionVisited}
+                      onChange={(e) => setSectionVisited(e.target.value)}
+                      className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-sm font-normal"
+                    >
+                      <option value="">Choose section</option>
+                      {availableSections.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-xs font-semibold">
+                    Reporting time *
+                    <input
+                      type="time"
+                      required
+                      value={reportingTime}
+                      onChange={(e) => setReportingTime(e.target.value)}
+                      className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-sm font-normal"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="space-y-1 text-xs font-semibold">
+                    Late buses (e.g. &ldquo;Bus 4 07:35, Bus 9 07:45&rdquo;)
+                    <input
+                      type="text"
+                      value={lateBusesRaw}
+                      onChange={(e) => setLateBusesRaw(e.target.value)}
+                      placeholder="Optional comma-separated bus & time"
+                      className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-xs font-normal"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs font-semibold">
+                    Arrival &amp; gate notes (optional)
+                    <input
+                      type="text"
+                      value={arrivalComments}
+                      onChange={(e) => setArrivalComments(e.target.value)}
+                      className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-xs font-normal"
+                    />
+                  </label>
+                </div>
+              </div>
+            </details>
+
+            {/* 2. Morning Routine */}
+            <details className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm">
+              <summary className="cursor-pointer font-serif text-sm font-bold text-[#1B1361] flex items-center justify-between gap-2">
+                <span className="flex items-center">
+                  2. Morning Routine
+                  <InfoTip text="Record assembly, morning line-up, or prep times and the exact time active lessons started." />
+                </span>
+                <StatusBadge label={routineType} tone="navy" />
+              </summary>
+              <div className="mt-4 space-y-4">
+                <div className="space-y-1.5 text-xs">
+                  <span className="font-semibold text-[#55536B]">Routine type</span>
+                  <ChipGroup
+                    options={["Assembly", "Morning Line-up", "Morning Prep", "Not Recorded"] as const}
+                    value={routineType}
+                    onChange={setRoutineType}
+                  />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <label className="space-y-1 text-xs font-semibold">
+                    Routine start
+                    <input
+                      type="time"
+                      value={routineStart}
+                      onChange={(e) => setRoutineStart(e.target.value)}
+                      className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-sm font-normal"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs font-semibold">
+                    Routine end
+                    <input
+                      type="time"
+                      value={routineEnd}
+                      onChange={(e) => setRoutineEnd(e.target.value)}
+                      className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-sm font-normal"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs font-semibold">
+                    First lesson began at
+                    <input
+                      type="time"
+                      value={lessonsBegan}
+                      onChange={(e) => setLessonsBegan(e.target.value)}
+                      className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-sm font-normal"
+                    />
+                  </label>
+                </div>
+                <input
+                  type="text"
+                  value={routineComments}
+                  onChange={(e) => setRoutineComments(e.target.value)}
+                  placeholder="Routine notes (optional)"
+                  className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-xs"
+                />
+              </div>
+            </details>
+
+            {/* 3. Environment & Breaks */}
+            <details open className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm">
+              <summary className="cursor-pointer font-serif text-sm font-bold text-[#1B1361] flex items-center justify-between gap-2">
+                <span>3. Environment &amp; Breaks</span>
+                <StatusBadge
+                  label={`Cleanliness: ${cleanliness}`}
+                  tone={cleanliness === "Poor" ? "red" : cleanliness === "Fair" ? "amber" : "green"}
+                />
+              </summary>
+              <div className="mt-4 space-y-4 text-xs">
+                <div className="space-y-1.5">
+                  <span className="font-semibold text-[#55536B]">School cleanliness *</span>
+                  <ChipGroup
+                    options={["Good", "Fair", "Poor"] as const}
+                    value={cleanliness}
+                    onChange={setCleanliness}
+                  />
+                </div>
+                <input
+                  type="text"
+                  value={envComments}
+                  onChange={(e) => setEnvComments(e.target.value)}
+                  placeholder="Environment notes (optional)"
+                  className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-xs"
+                />
+                <div className="grid gap-4 sm:grid-cols-3 pt-1">
+                  <div className="space-y-1.5">
+                    <span className="font-semibold text-[#55536B]">Snack break supervised?</span>
+                    <ChipGroup
+                      size="sm"
+                      options={["Yes", "No", "N/A"] as const}
+                      value={snackBreak}
+                      onChange={setSnackBreak}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <span className="font-semibold text-[#55536B]">Lunch break supervised?</span>
+                    <ChipGroup
+                      size="sm"
+                      options={["Yes", "No", "N/A"] as const}
+                      value={lunchBreak}
+                      onChange={setLunchBreak}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <span className="font-semibold text-[#55536B]">Home time supervised?</span>
+                    <ChipGroup
+                      size="sm"
+                      options={["Yes", "No", "N/A"] as const}
+                      value={homeTime}
+                      onChange={setHomeTime}
+                    />
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={breaksComments}
+                  onChange={(e) => setBreaksComments(e.target.value)}
+                  placeholder="Break supervision notes (optional)"
+                  className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-xs"
+                />
+              </div>
+            </details>
+
+            {/* 4. School Activities Today */}
+            <details className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm">
+              <summary className="cursor-pointer font-serif text-sm font-bold text-[#1B1361] flex items-center justify-between gap-2">
+                <span>4. School Activities Today</span>
+                <StatusBadge
+                  label={schoolActivity}
+                  tone={schoolActivity === "None" ? "green" : "navy"}
+                />
+              </summary>
+              <div className="mt-4 space-y-3 text-xs">
+                <ChipGroup
+                  options={ACTIVITY_OPTIONS}
+                  value={schoolActivity}
+                  onChange={setSchoolActivity}
+                />
+                {schoolActivity !== "None" ? (
+                  <textarea
+                    rows={2}
+                    value={activityDetails}
+                    onChange={(e) => setActivityDetails(e.target.value)}
+                    placeholder="Short description of the activity..."
+                    className="w-full rounded-xl border border-[#D4D6E4] p-2.5 text-xs"
+                  />
+                ) : null}
+              </div>
+            </details>
+
+            {/* 5. Lessons Observed Today (Auto-Pulled) */}
+            <details open className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm">
+              <summary className="cursor-pointer font-serif text-sm font-bold text-[#1B1361] flex items-center justify-between gap-2">
+                <span>5. Lessons You Observed Today (Auto-Pulled)</span>
+                <StatusBadge
+                  label={`${pulledObs.length} / ${dailyTarget} ${
+                    pulledObs.length >= dailyTarget ? "Target met" : "Below target"
+                  }`}
+                  tone={pulledObs.length >= dailyTarget ? "green" : "amber"}
+                />
+              </summary>
+              <div className="mt-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-[#55536B]">
+                    Pulled automatically from Lesson Observations (App B) for {visitDate || "today"}.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={pulling}
+                    onClick={() => void pullObservations(visitDate)}
+                    className="no-print inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3 py-1.5 text-xs font-semibold text-[#1B1361]"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    {pulling ? "Refreshing..." : "Pull observations"}
+                  </button>
+                </div>
+
+                {pulledObs.length > 0 ? (
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {pulledObs.map((o) => (
+                      <div
+                        key={o.id}
+                        className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] px-3 py-2 text-xs flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[#18153A] truncate">{o.teacherName}</p>
+                          <p className="text-[11px] text-[#55536B] truncate">
+                            {o.subject || o.className || "Observation"}
+                          </p>
+                        </div>
+                        <StatusBadge
+                          label={`${o.percentage ?? 0}%`}
+                          tone={
+                            (o.percentage ?? 0) >= 85
+                              ? "green"
+                              : (o.percentage ?? 0) < 50
+                                ? "red"
+                                : "amber"
+                          }
+                        />
                       </div>
-                      <StatusBadge
-                        label={`${o.percentage ?? 0}%`}
-                        tone={
-                          (o.percentage ?? 0) >= 85
-                            ? "green"
-                            : (o.percentage ?? 0) < 50
-                              ? "red"
-                              : "amber"
-                        }
+                    ))}
+                  </div>
+                ) : null}
+
+                {pulledObs.length < dailyTarget ? (
+                  <label className="block space-y-1 text-xs font-semibold text-[#8A5300]">
+                    Why fewer lessons than your daily target ({dailyTarget})? *
+                    <input
+                      type="text"
+                      required
+                      value={lessonReason}
+                      onChange={(e) => setLessonReason(e.target.value)}
+                      placeholder="e.g. Exams on the timetable, staff meeting, or travel"
+                      className="w-full rounded-xl border border-[#F3D9A6] bg-white px-3 py-2 text-xs font-normal text-[#18153A]"
+                    />
+                  </label>
+                ) : null}
+              </div>
+            </details>
+
+            {/* 6. Quality Checks (All 4 Domains + Teachers Absent) */}
+            <details open className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm">
+              <summary className="cursor-pointer font-serif text-sm font-bold text-[#1B1361] flex items-center justify-between gap-2">
+                <span>6. Quality Checks (All 4 Domains &amp; Attendance)</span>
+                <StatusBadge
+                  label={`${ratedDomains} / 4 rated`}
+                  tone={ratedDomains > 0 ? "green" : "amber"}
+                />
+              </summary>
+              <div className="mt-4 space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {[
+                    {
+                      label: "Book scrutiny",
+                      rating: bookRating,
+                      setRating: setBookRating,
+                      note: bookNote,
+                      setNote: setBookNote,
+                    },
+                    {
+                      label: "Lesson plans & schemes of work",
+                      rating: plansRating,
+                      setRating: setPlansRating,
+                      note: plansNote,
+                      setNote: setPlansNote,
+                    },
+                    {
+                      label: "Syllabus coverage",
+                      rating: syllabusRating,
+                      setRating: setSyllabusRating,
+                      note: syllabusNote,
+                      setNote: setSyllabusNote,
+                    },
+                    {
+                      label: "Follow-up on previous recommendations",
+                      rating: followRating,
+                      setRating: setFollowRating,
+                      note: followNote,
+                      setNote: setFollowNote,
+                    },
+                  ].map((dom) => (
+                    <div
+                      key={dom.label}
+                      className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-3.5 space-y-2.5 text-xs"
+                    >
+                      <p className="font-bold text-[#1B1361]">{dom.label}</p>
+                      <ChipGroup
+                        size="sm"
+                        options={["Good", "Fair", "Poor", "Not Checked"] as const}
+                        value={dom.rating}
+                        onChange={dom.setRating}
+                      />
+                      <input
+                        type="text"
+                        value={dom.note}
+                        onChange={(e) => dom.setNote(e.target.value)}
+                        placeholder={`Notes on ${dom.label.toLowerCase()}...`}
+                        className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-1.5 text-xs"
                       />
                     </div>
                   ))}
                 </div>
-              ) : null}
 
-              {pulledObs.length < dailyTarget ? (
-                <label className="block space-y-1 text-xs font-semibold text-[#8A5300]">
-                  Reason (&lt; {dailyTarget} lessons observed) *
-                  <input
-                    type="text"
-                    required
-                    value={lessonReason}
-                    onChange={(e) => setLessonReason(e.target.value)}
-                    placeholder="Required when fewer lessons than your daily target were observed"
-                    className="w-full rounded-xl border border-[#F3D9A6] bg-white px-3 py-2 text-sm font-normal text-[#18153A]"
+                {/* Teachers Absent interactive tag chips */}
+                <div className="border-t border-[#E4E6F0] pt-3 space-y-2 text-xs">
+                  <div className="flex items-center font-bold text-[#1B1361]">
+                    <span>Teachers absent</span>
+                    <InfoTip text="Type a teacher name (and optional reason in brackets) and press Enter to add a chip. Leave empty if full attendance." />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {absentChips.length === 0 ? (
+                      <span className="rounded-full bg-[#EEEDF7] px-2.5 py-1 font-semibold text-[#1B1361]">
+                        None logged
+                      </span>
+                    ) : (
+                      absentChips.map((chip) => (
+                        <span
+                          key={chip}
+                          className="inline-flex items-center gap-1 rounded-full border border-[#F3D9A6] bg-[#FDF3E1] px-2.5 py-1 font-semibold text-[#8A5300]"
+                        >
+                          {chip}
+                          <button
+                            type="button"
+                            aria-label={`Remove ${chip}`}
+                            onClick={() => setAbsentChips((p) => p.filter((x) => x !== chip))}
+                          >
+                            <X className="h-3 w-3" strokeWidth={2} />
+                          </button>
+                        </span>
+                      ))
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={absentInput}
+                      onChange={(e) => setAbsentInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addAbsentChip();
+                        }
+                      }}
+                      placeholder="Type teacher name + optional reason, then press Enter..."
+                      className="flex-1 rounded-xl border border-[#D4D6E4] px-3 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={addAbsentChip}
+                      className="rounded-xl border border-[#D4D6E4] bg-white px-3 py-1.5 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+                    >
+                      Add
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            {/* 7. Red Flags & Green Flags */}
+            <details open className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm">
+              <summary className="cursor-pointer font-serif text-sm font-bold text-[#1B1361] flex items-center justify-between gap-2">
+                <span>7. Red Flags &amp; Green Flags</span>
+                <StatusBadge
+                  label={redFlags || greenFlags ? "Entered" : "Optional"}
+                  tone={redFlags || greenFlags ? "green" : "neutral"}
+                />
+              </summary>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <label className="space-y-1 text-xs font-semibold text-[#B42318]">
+                  Red flags: urgent concerns
+                  <textarea
+                    rows={3}
+                    value={redFlags}
+                    onChange={(e) => setRedFlags(e.target.value)}
+                    placeholder="Urgent concerns requiring escalation or immediate follow-up"
+                    className="w-full rounded-xl border border-[#F1B7B1] p-2.5 text-sm font-normal text-[#18153A]"
                   />
                 </label>
-              ) : null}
-            </div>
-
-            {/* Routines & Cleanliness & Supervision */}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <label className="space-y-1 text-xs font-semibold">
-                Morning routine type
-                <select
-                  value={routineType}
-                  onChange={(e) => setRoutineType(e.target.value)}
-                  className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-sm font-normal"
-                >
-                  <option value="Assembly">Assembly</option>
-                  <option value="Morning Line-up">Morning Line-up</option>
-                  <option value="Morning Prep">Morning Prep</option>
-                  <option value="Not Recorded">Not Recorded</option>
-                </select>
-              </label>
-
-              <label className="space-y-1 text-xs font-semibold">
-                Routine start
-                <input
-                  type="time"
-                  value={routineStart}
-                  onChange={(e) => setRoutineStart(e.target.value)}
-                  className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-sm font-normal"
-                />
-              </label>
-
-              <label className="space-y-1 text-xs font-semibold">
-                Routine end
-                <input
-                  type="time"
-                  value={routineEnd}
-                  onChange={(e) => setRoutineEnd(e.target.value)}
-                  className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-sm font-normal"
-                />
-              </label>
-
-              <label className="space-y-1 text-xs font-semibold">
-                Lessons began
-                <input
-                  type="time"
-                  value={lessonsBegan}
-                  onChange={(e) => setLessonsBegan(e.target.value)}
-                  className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-sm font-normal"
-                />
-              </label>
-
-              <label className="space-y-1 text-xs font-semibold">
-                School cleanliness *
-                <select
-                  value={cleanliness}
-                  onChange={(e) => setCleanliness(e.target.value as "Good" | "Fair" | "Poor")}
-                  className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-sm font-normal"
-                >
-                  <option value="Good">Good</option>
-                  <option value="Fair">Fair</option>
-                  <option value="Poor">Poor</option>
-                </select>
-              </label>
-
-              <label className="space-y-1 text-xs font-semibold">
-                Snack break supervised *
-                <select
-                  value={snackBreak}
-                  onChange={(e) => setSnackBreak(e.target.value as "Yes" | "No" | "N/A")}
-                  className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-sm font-normal"
-                >
-                  <option value="Yes">Yes</option>
-                  <option value="No">No</option>
-                  <option value="N/A">N/A</option>
-                </select>
-              </label>
-
-              <label className="space-y-1 text-xs font-semibold">
-                Lunch break supervised *
-                <select
-                  value={lunchBreak}
-                  onChange={(e) => setLunchBreak(e.target.value as "Yes" | "No" | "N/A")}
-                  className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-sm font-normal"
-                >
-                  <option value="Yes">Yes</option>
-                  <option value="No">No</option>
-                  <option value="N/A">N/A</option>
-                </select>
-              </label>
-
-              <label className="space-y-1 text-xs font-semibold">
-                Home time supervised *
-                <select
-                  value={homeTime}
-                  onChange={(e) => setHomeTime(e.target.value as "Yes" | "No" | "N/A")}
-                  className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-sm font-normal"
-                >
-                  <option value="Yes">Yes</option>
-                  <option value="No">No</option>
-                  <option value="N/A">N/A</option>
-                </select>
-              </label>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <label className="space-y-1 text-xs font-semibold">
-                Late buses (e.g. &ldquo;Bus 4 07:35, Bus 9 07:45&rdquo;)
-                <input
-                  type="text"
-                  value={lateBusesRaw}
-                  onChange={(e) => setLateBusesRaw(e.target.value)}
-                  placeholder="Optional comma-separated bus & time"
-                  className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-sm font-normal"
-                />
-              </label>
-
-              <label className="space-y-1 text-xs font-semibold">
-                School activity *
-                <select
-                  value={schoolActivity}
-                  onChange={(e) => setSchoolActivity(e.target.value)}
-                  className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-sm font-normal"
-                >
-                  <option value="None">None</option>
-                  <option value="Assessment / Exams">Assessment / Exams</option>
-                  <option value="Staff Briefing">Staff Briefing</option>
-                  <option value="Co-curricular / Event">Co-curricular / Event</option>
-                  <option value="Other">Other</option>
-                </select>
-              </label>
-
-              <label className="space-y-1 text-xs font-semibold">
-                Teachers absent
-                <input
-                  type="text"
-                  value={teachersAbsent}
-                  onChange={(e) => setTeachersAbsent(e.target.value)}
-                  placeholder="Name (reason); optional"
-                  className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 text-sm font-normal"
-                />
-              </label>
-            </div>
-
-            {/* Academic Checks */}
-            <div className="grid gap-4 sm:grid-cols-2">
-              {[
-                { label: "Book scrutiny", rating: bookRating, setRating: setBookRating, note: bookNote, setNote: setBookNote },
-                { label: "Lesson plans & schemes", rating: plansRating, setRating: setPlansRating, note: plansNote, setNote: setPlansNote },
-                { label: "Syllabus coverage", rating: syllabusRating, setRating: setSyllabusRating, note: syllabusNote, setNote: setSyllabusNote },
-                { label: "Follow-up on recommendations", rating: followRating, setRating: setFollowRating, note: followNote, setNote: setFollowNote },
-              ].map((dom) => (
-                <div key={dom.label} className="rounded-xl border border-[#E4E6F0] p-4 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#1B1361]">{dom.label}</span>
-                    <select
-                      value={dom.rating}
-                      onChange={(e) =>
-                        dom.setRating(e.target.value as "Not Checked" | "Good" | "Fair" | "Poor")
-                      }
-                      className="rounded-lg border border-[#D4D6E4] bg-white px-2.5 py-1 text-xs font-semibold"
-                    >
-                      <option value="Not Checked">Not Checked</option>
-                      <option value="Good">Good</option>
-                      <option value="Fair">Fair</option>
-                      <option value="Poor">Poor</option>
-                    </select>
-                  </div>
-                  <input
-                    type="text"
-                    value={dom.note}
-                    onChange={(e) => dom.setNote(e.target.value)}
-                    placeholder={`Notes for ${dom.label.toLowerCase()}...`}
-                    className="w-full rounded-xl border border-[#D4D6E4] px-3 py-1.5 text-xs"
+                <label className="space-y-1 text-xs font-semibold text-[#24400A]">
+                  Green flags: strengths &amp; commendations
+                  <textarea
+                    rows={3}
+                    value={greenFlags}
+                    onChange={(e) => setGreenFlags(e.target.value)}
+                    placeholder="Notable strengths and exemplary practices"
+                    className="w-full rounded-xl border border-[#CFE5AE] p-2.5 text-sm font-normal text-[#18153A]"
                   />
-                </div>
-              ))}
-            </div>
+                </label>
+              </div>
+            </details>
 
-            {/* Narratives & Flags */}
-            <div className="grid gap-4 sm:grid-cols-3">
-              <label className="space-y-1 text-xs font-semibold">
-                Arrival &amp; routine notes
-                <textarea
-                  rows={2}
-                  value={arrivalComments || routineComments}
-                  onChange={(e) => {
-                    setArrivalComments(e.target.value);
-                    setRoutineComments(e.target.value);
-                  }}
-                  className="w-full rounded-xl border border-[#D4D6E4] p-2.5 text-xs font-normal"
+            {/* 8. Notes for the Day */}
+            <details open className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm">
+              <summary className="cursor-pointer font-serif text-sm font-bold text-[#1B1361] flex items-center justify-between gap-2">
+                <span className="flex items-center">
+                  8. Notes for the Day
+                  <InfoTip text="AI Draft & Strict Fact-Lock Polish (LLM_API_KEY) connects in Phase 4B without modifying names, dates, counts, scores, or ratings." />
+                </span>
+                <StatusBadge
+                  label={generalNotes.trim() ? "Drafted" : "Pending"}
+                  tone={generalNotes.trim() ? "green" : "neutral"}
                 />
-              </label>
-              <label className="space-y-1 text-xs font-semibold">
-                Environment &amp; breaks notes
+              </summary>
+              <div className="mt-4">
                 <textarea
-                  rows={2}
-                  value={envComments || breaksComments}
-                  onChange={(e) => {
-                    setEnvComments(e.target.value);
-                    setBreaksComments(e.target.value);
-                  }}
-                  className="w-full rounded-xl border border-[#D4D6E4] p-2.5 text-xs font-normal"
+                  rows={4}
+                  value={generalNotes}
+                  onChange={(e) => setGeneralNotes(e.target.value)}
+                  placeholder="Overall operational summary, key takeaways, and tomorrow's follow-up priorities..."
+                  className="w-full rounded-xl border border-[#D4D6E4] p-3 text-sm font-normal"
                 />
-              </label>
-              <label className="space-y-1 text-xs font-semibold">
-                Activity details
-                <textarea
-                  rows={2}
-                  value={activityDetails}
-                  onChange={(e) => setActivityDetails(e.target.value)}
-                  className="w-full rounded-xl border border-[#D4D6E4] p-2.5 text-xs font-normal"
-                />
-              </label>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="space-y-1 text-xs font-semibold text-[#B42318]">
-                Red flags
-                <textarea
-                  rows={2}
-                  value={redFlags}
-                  onChange={(e) => setRedFlags(e.target.value)}
-                  placeholder="Urgent concerns requiring escalation or immediate follow-up"
-                  className="w-full rounded-xl border border-[#F1B7B1] p-2.5 text-sm font-normal text-[#18153A]"
-                />
-              </label>
-              <label className="space-y-1 text-xs font-semibold text-[#24400A]">
-                Green flags &amp; commendations
-                <textarea
-                  rows={2}
-                  value={greenFlags}
-                  onChange={(e) => setGreenFlags(e.target.value)}
-                  placeholder="Notable strengths and exemplary teacher practices"
-                  className="w-full rounded-xl border border-[#CFE5AE] p-2.5 text-sm font-normal text-[#18153A]"
-                />
-              </label>
-            </div>
-
-            <label className="block space-y-1 text-xs font-semibold">
-              General notes for the day
-              <textarea
-                rows={4}
-                value={generalNotes}
-                onChange={(e) => setGeneralNotes(e.target.value)}
-                placeholder="Overall operational summary, key takeaways, and tomorrow's follow-up priorities..."
-                className="w-full rounded-xl border border-[#D4D6E4] p-3 text-sm font-normal"
-              />
-            </label>
+              </div>
+            </details>
           </div>
         )}
 
-        <div className="no-print flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E4E6F0]">
-          <p className="text-xs text-[#55536B]">
-            Submitting updates any existing entry you filed for the same date, campus, and section.
-          </p>
+        {/* Latest Daily PDF Banner (above sticky footer matching preview) */}
+        {latestReport ? (
+          <div className="no-print rounded-2xl border border-[#E4E6F0] border-l-4 border-l-[#8BBD42] bg-white p-4 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
+            <div>
+              <strong className="text-[#1B1361]">Latest Daily Report:</strong>{" "}
+              <span className="text-[#55536B]">
+                {latestReport.campus} · {latestReport.visitDate} · {latestReport.officerName}
+              </span>
+            </div>
+            {latestReport.pdfUrl ? (
+              <PdfLink href={latestReport.pdfUrl} label="Open latest PDF" />
+            ) : (
+              <StatusBadge label="Saved in D1" tone="green" />
+            )}
+          </div>
+        ) : null}
+
+        {/* Sticky Bottom Action Footer matching preview */}
+        <div className="no-print sticky bottom-3 z-20 rounded-2xl border border-[#E4E6F0] bg-white/95 backdrop-blur p-3.5 shadow-lg flex flex-wrap items-center justify-between gap-2">
           <button
-            type="submit"
-            disabled={submitting}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#1B1361] px-5 py-2.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
+            type="button"
+            onClick={() => setConfirmClearOpen(true)}
+            className="rounded-xl border border-[#F1B7B1] bg-[#FDECEA] px-4 py-2 text-xs font-bold text-[#B42318] hover:bg-[#FADBD8]"
           >
-            <ClipboardCheck className="h-4 w-4" strokeWidth={1.75} />
-            {submitting ? "Saving report..." : "Submit daily report"}
+            Clear draft
           </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => persistDraftNow(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-4 py-2 text-xs font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+            >
+              <Save className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Save draft now
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#8BBD42] px-5 py-2 text-xs font-extrabold text-[#24400A] hover:brightness-95 disabled:opacity-50"
+            >
+              <ClipboardCheck className="h-4 w-4" strokeWidth={2} />
+              {submitting ? "Saving report..." : "Submit daily report"}
+            </button>
+          </div>
         </div>
       </form>
+
+      <ConfirmDialog
+        open={confirmClearOpen}
+        title="Clear Daily Report Draft?"
+        description="Unsaved text in this form draft on your device will be cleared. Previously submitted reports in D1 and Google Sheets are never affected."
+        confirmLabel="Clear draft"
+        tone="danger"
+        onCancel={() => setConfirmClearOpen(false)}
+        onConfirm={clearDraftConfirmed}
+      />
 
       {/* Historical & Newly Filed Daily Reports */}
       <section className="no-print rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-4">
@@ -821,7 +1045,7 @@ export function DailyReportsWorkspace() {
         ) : reports.length === 0 ? (
           <EmptyState
             title="No daily reports yet"
-            description="Complete the form above to record your first campus visit."
+            description="Complete the sections above to record your first campus visit."
           />
         ) : (
           <div className="overflow-x-auto rounded-xl border border-[#E4E6F0]">
@@ -856,18 +1080,9 @@ export function DailyReportsWorkspace() {
                     <td className="p-3 text-right tabular-nums">
                       {r.isNonObservation ? "—" : (r.lessonsObserved ?? 0)}
                     </td>
-                    <td className="p-3 text-right">
+                    <td className="p-3 text-right whitespace-nowrap">
                       {r.pdfUrl ? (
-                        <a
-                          href={r.pdfUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#EEEDF7] px-2.5 py-1 font-semibold text-[#1B1361] hover:bg-[#DFDDF0]"
-                        >
-                          <FileText className="h-3 w-3" strokeWidth={1.75} />
-                          PDF
-                          <ExternalLink className="h-3 w-3" strokeWidth={1.75} />
-                        </a>
+                        <PdfLink href={r.pdfUrl} label="PDF" />
                       ) : (
                         <span className="text-[#55536B]">D1 saved</span>
                       )}

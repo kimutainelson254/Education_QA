@@ -1,8 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { AlertCircle, ArrowDownRight, ArrowUpRight, Inbox, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  AlertCircle,
+  ArrowDownRight,
+  ArrowUpRight,
+  ExternalLink,
+  FileText,
+  Inbox,
+  Info,
+  type LucideIcon,
+} from "lucide-react";
 import { AnimatedNumber, SpotlightCard } from "./motion-primitives";
+
+export function TriColourBar({ className = "" }: { className?: string }) {
+  return (
+    <div aria-hidden="true" className={`flex h-1 w-full shrink-0 ${className}`}>
+      <div className="flex-1 bg-[#1B1361]" />
+      <div className="flex-1 bg-[#C9A227]" />
+      <div className="flex-1 bg-[#8BBD42]" />
+    </div>
+  );
+}
 
 export function KpiSparkCard({
   label,
@@ -14,6 +34,7 @@ export function KpiSparkCard({
   icon: Icon,
   sparkValues = [],
   variant = "surface",
+  accentColor,
   href,
 }: {
   label: string;
@@ -25,6 +46,7 @@ export function KpiSparkCard({
   icon: LucideIcon;
   sparkValues?: number[];
   variant?: "hero" | "surface";
+  accentColor?: string;
   href?: string;
 }) {
   const isHero = variant === "hero";
@@ -49,6 +71,13 @@ export function KpiSparkCard({
 
   const inner = (
     <SpotlightCard variant={variant} className="p-5 h-full">
+      {accentColor && !isHero ? (
+        <span
+          aria-hidden="true"
+          className="absolute left-0 top-0 bottom-0 w-1"
+          style={{ backgroundColor: accentColor }}
+        />
+      ) : null}
       <div className="flex items-start justify-between gap-3">
         <div
           className={`flex h-9 w-9 items-center justify-center rounded-xl ${
@@ -215,6 +244,174 @@ export function SkeletonCard({ rows = 3 }: { rows?: number }) {
       {Array.from({ length: rows }).map((_, idx) => (
         <div key={idx} className="h-3.5 w-full rounded bg-[#F3F4F9]" />
       ))}
+    </div>
+  );
+}
+
+/** Compact click-to-toggle (i) popover matching elm_revamp_preview.html `.elm-info-btn`. */
+export function InfoTip({ text, label = "More information" }: { text: string; label?: string }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onDoc(e: MouseEvent) {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <span ref={wrapRef} className="relative inline-flex items-center ml-1.5 align-middle">
+      <button
+        type="button"
+        aria-label={label}
+        aria-expanded={open}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
+        className={`inline-flex h-4.5 w-4.5 items-center justify-center rounded-full border text-[10px] font-bold transition-colors ${
+          open
+            ? "border-[#1B1361] bg-[#1B1361] text-white"
+            : "border-[#CFCDE0] bg-[#EEEDF7] text-[#1B1361] hover:bg-[#1B1361] hover:text-white"
+        }`}
+      >
+        <Info className="h-3 w-3" strokeWidth={2.2} />
+      </button>
+      {open ? (
+        <span
+          role="tooltip"
+          className="absolute left-0 top-6 z-40 w-64 rounded-xl border border-[#CFCDE0] bg-[#1B1361] p-3 text-[11px] font-normal leading-relaxed text-white shadow-xl"
+        >
+          {text}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+export function ChipGroup<T extends string>({
+  options,
+  value,
+  onChange,
+  size = "md",
+}: {
+  options: readonly T[];
+  value: T;
+  onChange: (next: T) => void;
+  size?: "sm" | "md";
+}) {
+  const pad = size === "sm" ? "px-2.5 py-1 text-[11px]" : "px-3.5 py-1.5 text-xs";
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {options.map((opt) => {
+        const active = opt === value;
+        return (
+          <button
+            key={opt}
+            type="button"
+            onClick={() => onChange(opt)}
+            className={`rounded-full border font-semibold transition-colors ${pad} ${
+              active
+                ? "border-[#1B1361] bg-[#1B1361] text-white shadow-xs"
+                : "border-[#D4D6E4] bg-white text-[#18153A] hover:bg-[#EEEDF7]"
+            }`}
+          >
+            {opt}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function PdfLink({
+  href,
+  label = "Open PDF",
+}: {
+  href: string;
+  label?: string;
+}) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex items-center gap-1 font-bold text-[#1B1361] underline decoration-[#8BBD42] decoration-2 underline-offset-2 hover:text-[#2B2180]"
+    >
+      <FileText className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+      <span>{label}</span>
+      <ExternalLink className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+    </a>
+  );
+}
+
+export function ConfirmDialog({
+  open,
+  title,
+  description,
+  confirmLabel = "Confirm",
+  tone = "danger",
+  busy = false,
+  onCancel,
+  onConfirm,
+}: {
+  open: boolean;
+  title: string;
+  description: string;
+  confirmLabel?: string;
+  tone?: "danger" | "primary";
+  busy?: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  if (!open) return null;
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      className="no-print fixed inset-0 z-50 flex items-center justify-center bg-[#110C40]/55 p-4"
+      onClick={onCancel}
+    >
+      <div
+        className="w-full max-w-md rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-2xl space-y-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="space-y-1.5">
+          <h3 className="font-serif text-lg font-bold text-[#1B1361]">{title}</h3>
+          <p className="text-xs text-[#55536B] leading-relaxed">{description}</p>
+        </div>
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-xl border border-[#D4D6E4] bg-white px-4 py-2 text-xs font-semibold text-[#18153A] hover:bg-[#F6F7FB]"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onConfirm}
+            className={`rounded-xl px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 ${
+              tone === "danger" ? "bg-[#B42318]" : "bg-[#1B1361]"
+            }`}
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

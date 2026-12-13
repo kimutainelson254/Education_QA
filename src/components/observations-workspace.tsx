@@ -6,13 +6,12 @@ import {
   BookOpen,
   ExternalLink,
   Eye,
-  FileText,
   Info,
   Search,
   X,
 } from "lucide-react";
 import { APP_B_OBSERVATION_URL } from "@/lib/qa/rules";
-import { EmptyState, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
+import { EmptyState, PdfLink, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
 
 interface ObservationRow {
   id: string;
@@ -316,16 +315,7 @@ export function ObservationsWorkspace() {
                                 Breakdown
                               </button>
                               {r.rubricPdfUrl ? (
-                                <a
-                                  href={r.rubricPdfUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  title="Open Rubric PDF on Drive"
-                                  className="inline-flex items-center gap-1 rounded-lg bg-[#1B1361] px-2.5 py-1 font-semibold text-white hover:opacity-95"
-                                >
-                                  <FileText className="h-3 w-3" strokeWidth={1.75} />
-                                  PDF
-                                </a>
+                                <PdfLink href={r.rubricPdfUrl} label="PDF" />
                               ) : null}
                             </div>
                           </td>

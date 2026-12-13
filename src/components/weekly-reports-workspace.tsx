@@ -4,13 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import {
   CalendarCheck,
   CheckCircle2,
-  ExternalLink,
-  FileText,
   Plus,
   Printer,
   Trash2,
 } from "lucide-react";
-import { EmptyState, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
+import { EmptyState, InfoTip, PdfLink, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
 
 interface NewActionDraft {
   category: string;
@@ -176,7 +174,10 @@ export function WeeklyReportsWorkspace() {
     <div className="space-y-6">
       <div className="no-print flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl font-bold text-[#1B1361]">Weekly reports</h1>
+          <div className="flex items-center">
+            <h1 className="font-serif text-2xl font-bold text-[#1B1361]">Weekly reports</h1>
+            <InfoTip text="Auto-switches to Non-Observation Executive Summary when a week only has non-observation visits, keeping 0% observation figures out of the summary." />
+          </div>
           <p className="text-sm text-[#55536B]">
             Saturday–Wednesday school week compilation from your daily visits and classroom observations.
           </p>
@@ -581,18 +582,9 @@ export function WeeklyReportsWorkspace() {
                         tone={r.status === "Late" ? "amber" : "green"}
                       />
                     </td>
-                    <td className="p-3 text-right">
+                    <td className="p-3 text-right whitespace-nowrap">
                       {r.pdfUrl ? (
-                        <a
-                          href={r.pdfUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#EEEDF7] px-2.5 py-1 font-semibold text-[#1B1361]"
-                        >
-                          <FileText className="h-3 w-3" strokeWidth={1.75} />
-                          PDF
-                          <ExternalLink className="h-3 w-3" strokeWidth={1.75} />
-                        </a>
+                        <PdfLink href={r.pdfUrl} label="PDF" />
                       ) : (
                         <span className="text-[#55536B]">D1 saved</span>
                       )}
