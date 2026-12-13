@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
+  AiActionStatus,
   InfoTip,
   PrintLetterhead,
   PrintOrientation,
@@ -58,6 +59,7 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
   const [storedUpdatedAt, setStoredUpdatedAt] = useState<string | null>(null);
   const [storedUpdatedBy, setStoredUpdatedBy] = useState<string | null>(null);
   const [payloadText, setPayloadText] = useState("");
+  const [aiStatus, setAiStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [aiBrief, setAiBrief] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -168,7 +170,7 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
   async function handleAiDraft() {
     if (!summary) return;
     setDraftingAi(true);
-    setErrorMsg("");
+    setAiStatus(null);
     try {
       const promptContext = [
         `Month: ${summary.month}`,
@@ -191,12 +193,18 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
           promptContext,
         }),
       });
-      const json = (await res.json()) as { text?: string; error?: string };
+      const json = (await res.json()) as { text?: string; model?: string; error?: string };
       if (!res.ok) throw new Error(json.error || "AI draft request failed.");
       setAiBrief(json.text || "");
-      setNotice("Generated executive briefing draft. Review and edit before sharing.");
+      setAiStatus({
+        ok: true,
+        text: `Generated executive briefing (${json.model || "Gemini"}). Review and edit before sharing.`,
+      });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not generate AI briefing.");
+      setAiStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : "Could not generate AI briefing.",
+      });
     } finally {
       setDraftingAi(false);
     }
@@ -438,6 +446,7 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
               placeholder="Write or draft the executive briefing summary to appear on the printed Education Manager report..."
               className="w-full rounded-xl border border-[#E2E4EB] bg-[#FAFBFD] px-3.5 py-2.5 text-sm text-[#1B1361]"
             />
+            <AiActionStatus status={aiStatus} />
           </section>
 
           <section className="rounded-2xl border border-[#E2E4EB] bg-white p-5 space-y-4 no-print">

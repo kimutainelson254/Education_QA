@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import {
   CalendarRange,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Printer,
   RefreshCw,
   RotateCcw,
@@ -12,6 +14,7 @@ import {
 import { formatDateDMY } from "@/lib/qa/date-format";
 import { printWithTitle } from "@/lib/qa/print";
 import {
+  AiActionStatus,
   EmptyState,
   InfoTip,
   PdfLink,
@@ -89,6 +92,8 @@ export function MonthlyReportsWorkspace() {
   const [draftingFull, setDraftingFull] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [polishing, setPolishing] = useState(false);
+  const [aiStatus, setAiStatus] = useState<{ ok: boolean; text: string; target?: string } | null>(null);
+  const [showAllSubmitted, setShowAllSubmitted] = useState(false);
   const [prevSnapshot, setPrevSnapshot] = useState<Record<string, string> | null>(null);
   const [notice, setNotice] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
@@ -226,8 +231,7 @@ export function MonthlyReportsWorkspace() {
     instruction: string
   ) {
     setAiBusyField(field);
-    setErrorMsg("");
-    setNotice("");
+    setAiStatus(null);
     const snapshot = snapshotMonthly();
     try {
       const res = await fetch("/api/ai", {
@@ -246,9 +250,13 @@ export function MonthlyReportsWorkspace() {
       if (field === "overview") setOverview(json.text);
       if (field === "keyIssues") setKeyIssues(json.text);
       if (field === "prioritiesNextMonth") setPrioritiesNextMonth(json.text);
-      setNotice(`Drafted section with AI (${json.model || "Gemini"}).`);
+      setAiStatus({ ok: true, text: `Drafted section with AI (${json.model || "Gemini"}).`, target: field });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not draft section with AI.");
+      setAiStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : "Could not draft section with AI.",
+        target: field,
+      });
     } finally {
       setAiBusyField(null);
     }
@@ -256,8 +264,7 @@ export function MonthlyReportsWorkspace() {
 
   async function draftFullMonthlyWithAi() {
     setDraftingFull(true);
-    setErrorMsg("");
-    setNotice("");
+    setAiStatus(null);
     const snapshot = snapshotMonthly();
     try {
       const res = await fetch("/api/ai", {
@@ -285,9 +292,17 @@ export function MonthlyReportsWorkspace() {
       if (json.fields.pacingCurriculum) setPacingCurriculum(json.fields.pacingCurriculum);
       if (json.fields.commendations) setCommendations(json.fields.commendations);
       if (json.fields.prioritiesNextMonth) setPrioritiesNextMonth(json.fields.prioritiesNextMonth);
-      setNotice(`Drafted Monthly Report with AI (${json.model || "Gemini"}). Review all sections carefully before submitting.`);
+      setAiStatus({
+        ok: true,
+        text: `Drafted Monthly Report with AI (${json.model || "Gemini"}). Review all sections carefully before submitting.`,
+        target: "full",
+      });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "AI full draft failed.");
+      setAiStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : "AI full draft failed.",
+        target: "full",
+      });
     } finally {
       setDraftingFull(false);
     }
@@ -295,8 +310,7 @@ export function MonthlyReportsWorkspace() {
 
   async function polishWithAi() {
     setPolishing(true);
-    setErrorMsg("");
-    setNotice("");
+    setAiStatus(null);
     const snapshot = {
       overview,
       keyIssues,
@@ -330,9 +344,17 @@ export function MonthlyReportsWorkspace() {
       if (json.fields.pacingCurriculum) setPacingCurriculum(json.fields.pacingCurriculum);
       if (json.fields.commendations) setCommendations(json.fields.commendations);
       if (json.fields.prioritiesNextMonth) setPrioritiesNextMonth(json.fields.prioritiesNextMonth);
-      setNotice(`Polished Monthly Report with AI (${json.model || "Gemini"}).`);
+      setAiStatus({
+        ok: true,
+        text: `Polished Monthly Report with AI (${json.model || "Gemini"}).`,
+        target: "full",
+      });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "AI polish failed.");
+      setAiStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : "AI polish failed.",
+        target: "full",
+      });
     } finally {
       setPolishing(false);
     }
@@ -541,6 +563,7 @@ export function MonthlyReportsWorkspace() {
                 placeholder="Headline numbers, multi-week trends, and comparison with the previous month..."
                 className="w-full rounded-xl border border-[#D4D6E4] p-3 text-sm font-normal"
               />
+              {aiStatus?.target === "overview" ? <AiActionStatus status={aiStatus} /> : null}
             </div>
             <div className="space-y-1 text-xs font-semibold">
               <div className="flex items-center justify-between gap-2">
@@ -568,6 +591,9 @@ export function MonthlyReportsWorkspace() {
                 placeholder="4–6 focused priorities informed by recurring issues and overdue actions..."
                 className="w-full rounded-xl border border-[#D4D6E4] p-3 text-sm font-normal"
               />
+              {aiStatus?.target === "prioritiesNextMonth" ? (
+                <AiActionStatus status={aiStatus} />
+              ) : null}
             </div>
             <div className="space-y-1 text-xs font-semibold">
               <div className="flex items-center justify-between gap-2">
@@ -593,6 +619,7 @@ export function MonthlyReportsWorkspace() {
                 onChange={(e) => setKeyIssues(e.target.value)}
                 className="w-full rounded-xl border border-[#D4D6E4] p-3 text-sm font-normal"
               />
+              {aiStatus?.target === "keyIssues" ? <AiActionStatus status={aiStatus} /> : null}
             </div>
             <label className="space-y-1 text-xs font-semibold">
               Actions &amp; status update
@@ -633,100 +660,159 @@ export function MonthlyReportsWorkspace() {
             />
           </label>
 
-          <div className="no-print flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E6F0] pt-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={draftingFull || polishing}
-                onClick={() => void draftFullMonthlyWithAi()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-2 text-xs font-bold text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
-              >
-                <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
-                {draftingFull ? "Drafting full report..." : "Draft full report with AI"}
-              </button>
-              <button
-                type="button"
-                disabled={polishing || draftingFull}
-                onClick={() => void polishWithAi()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-[#EEEDF7] px-4 py-2 text-xs font-bold text-[#1B1361] disabled:opacity-50"
-              >
-                <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
-                {polishing ? "Polishing..." : "Polish Full Report with AI"}
-              </button>
-              {prevSnapshot ? (
+          <div className="no-print space-y-3 border-t border-[#E4E6F0] pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setOverview(prevSnapshot.overview || "");
-                    setKeyIssues(prevSnapshot.keyIssues || "");
-                    setActionsStatus(prevSnapshot.actionsStatus || "");
-                    setTraining(prevSnapshot.training || "");
-                    setPacingCurriculum(prevSnapshot.pacingCurriculum || "");
-                    setCommendations(prevSnapshot.commendations || "");
-                    setPrioritiesNextMonth(prevSnapshot.prioritiesNextMonth || "");
-                    setPrevSnapshot(null);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-xs font-semibold"
+                  disabled={draftingFull || polishing}
+                  onClick={() => void draftFullMonthlyWithAi()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-2 text-xs font-bold text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  Undo AI
+                  <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  {draftingFull ? "Drafting full report..." : "Draft full report with AI"}
                 </button>
-              ) : null}
-            </div>
+                <button
+                  type="button"
+                  disabled={polishing || draftingFull}
+                  onClick={() => void polishWithAi()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-[#EEEDF7] px-4 py-2 text-xs font-bold text-[#1B1361] disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  {polishing ? "Polishing..." : "Polish Full Report with AI"}
+                </button>
+                {prevSnapshot ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOverview(prevSnapshot.overview || "");
+                      setKeyIssues(prevSnapshot.keyIssues || "");
+                      setActionsStatus(prevSnapshot.actionsStatus || "");
+                      setTraining(prevSnapshot.training || "");
+                      setPacingCurriculum(prevSnapshot.pacingCurriculum || "");
+                      setCommendations(prevSnapshot.commendations || "");
+                      setPrioritiesNextMonth(prevSnapshot.prioritiesNextMonth || "");
+                      setPrevSnapshot(null);
+                      setAiStatus({ ok: true, text: "Reverted last AI edit." });
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-xs font-semibold"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    Undo AI
+                  </button>
+                ) : null}
+              </div>
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#8BBD42] px-5 py-2.5 text-xs font-extrabold text-[#24400A] hover:brightness-95 disabled:opacity-50"
-            >
-              <CalendarRange className="h-4 w-4" strokeWidth={1.75} />
-              {submitting ? "Saving..." : "Submit monthly report"}
-            </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#8BBD42] px-5 py-2.5 text-xs font-extrabold text-[#24400A] hover:brightness-95 disabled:opacity-50"
+              >
+                <CalendarRange className="h-4 w-4" strokeWidth={1.75} />
+                {submitting ? "Saving..." : "Submit monthly report"}
+              </button>
+            </div>
+            <AiActionStatus status={aiStatus} />
           </div>
         </form>
       )}
 
       <section className="no-print rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-4">
-        <h2 className="font-serif text-base font-bold text-[#1B1361]">
-          Submitted monthly reports ({reports.length})
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-serif text-base font-bold text-[#1B1361]">
+              Submitted monthly reports ({reports.length})
+            </h2>
+            {reports.length > 3 ? (
+              <p className="text-xs text-[#55536B]">
+                {showAllSubmitted
+                  ? `Showing latest ${Math.min(reports.length, 30)} submitted reports.`
+                  : `Showing latest 3 of ${reports.length} submitted reports.`}
+              </p>
+            ) : null}
+          </div>
+          {reports.length > 3 ? (
+            <button
+              type="button"
+              onClick={() => setShowAllSubmitted((v) => !v)}
+              aria-expanded={showAllSubmitted}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+            >
+              {showAllSubmitted ? (
+                <>
+                  <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} />
+                  Collapse older (keep 3)
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />
+                  Show all ({Math.min(reports.length, 30)})
+                </>
+              )}
+            </button>
+          ) : null}
+        </div>
         {reports.length === 0 ? (
           <EmptyState
             title="No monthly reports recorded yet"
             description="Complete the monthly overview above and save."
           />
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-[#E4E6F0]">
-            <table className="w-full text-xs border-collapse">
-              <thead className="bg-[#EEEDF7] text-[#1B1361]">
-                <tr>
-                  <th className="p-3 text-left">Month</th>
-                  <th className="p-3 text-left">Officer</th>
-                  <th className="p-3 text-right">Lessons</th>
-                  <th className="p-3 text-right">Avg %</th>
-                  <th className="p-3 text-center">Status</th>
-                  <th className="p-3 text-right">PDF</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E4E6F0]">
-                {reports.map((r) => (
-                  <tr key={r.id}>
-                    <td className="p-3 font-semibold tabular-nums">{r.month}</td>
-                    <td className="p-3">{r.officerName}</td>
-                    <td className="p-3 text-right tabular-nums">{r.lessonsObserved ?? "—"}</td>
-                    <td className="p-3 text-right tabular-nums">
-                      {r.avgScore !== null ? `${r.avgScore}%` : "—"}
-                    </td>
-                    <td className="p-3 text-center">
-                      <StatusBadge label={r.status || "Submitted"} tone="green" />
-                    </td>
-                    <td className="p-3 text-right whitespace-nowrap">
-                      {r.pdfUrl ? <PdfLink href={r.pdfUrl} label="PDF" /> : "D1 saved"}
-                    </td>
+          <div className="space-y-3">
+            <div className="overflow-x-auto rounded-xl border border-[#E4E6F0]">
+              <table className="w-full text-xs border-collapse">
+                <thead className="bg-[#EEEDF7] text-[#1B1361]">
+                  <tr>
+                    <th className="p-3 text-left">Month</th>
+                    <th className="p-3 text-left">Officer</th>
+                    <th className="p-3 text-right">Lessons</th>
+                    <th className="p-3 text-right">Avg %</th>
+                    <th className="p-3 text-center">Status</th>
+                    <th className="p-3 text-right">PDF</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[#E4E6F0]">
+                  {(showAllSubmitted ? reports.slice(0, 30) : reports.slice(0, 3)).map((r) => (
+                    <tr key={r.id}>
+                      <td className="p-3 font-semibold tabular-nums">{r.month}</td>
+                      <td className="p-3">{r.officerName}</td>
+                      <td className="p-3 text-right tabular-nums">{r.lessonsObserved ?? "—"}</td>
+                      <td className="p-3 text-right tabular-nums">
+                        {r.avgScore !== null ? `${r.avgScore}%` : "—"}
+                      </td>
+                      <td className="p-3 text-center">
+                        <StatusBadge label={r.status || "Submitted"} tone="green" />
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap">
+                        {r.pdfUrl ? <PdfLink href={r.pdfUrl} label="PDF" /> : "D1 saved"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {reports.length > 3 ? (
+              <div className="flex justify-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowAllSubmitted((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#D4D6E4] bg-[#FAFBFD] px-4 py-1.5 text-xs font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                >
+                  {showAllSubmitted ? (
+                    <>
+                      <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} />
+                      Collapse older reports
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />
+                      Show {Math.min(reports.length, 30) - 3} more submitted reports
+                    </>
+                  )}
+                </button>
+              </div>
+            ) : null}
           </div>
         )}
       </section>

@@ -167,22 +167,43 @@ export async function runGeminiRequest(
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         model
       )}:generateContent`;
-      const res = await fetch(url, {
+      const thinkingConfig = /gemini-[3-9]/i.test(model)
+        ? { thinkingLevel: "low" }
+        : /gemini-2\.5/i.test(model)
+          ? { thinkingBudget: 0 }
+          : undefined;
+
+      const makeBody = (withThinking: boolean) =>
+        JSON.stringify({
+          systemInstruction: { parts: [{ text: STRICT_FACT_LOCK_SYSTEM }] },
+          contents: [{ role: "user", parts: [{ text: finalPrompt }] }],
+          generationConfig: {
+            maxOutputTokens: params.jsonMode ? 8192 : 3500,
+            temperature: 0.3,
+            ...(params.jsonMode ? { responseMimeType: "application/json" } : {}),
+            ...(withThinking && thinkingConfig ? { thinkingConfig } : {}),
+          },
+        });
+
+      let res = await fetch(url, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "x-goog-api-key": apiKey,
         },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: STRICT_FACT_LOCK_SYSTEM }] },
-          contents: [{ role: "user", parts: [{ text: finalPrompt }] }],
-          generationConfig: {
-            maxOutputTokens: 3500,
-            temperature: 0.3,
-            ...(params.jsonMode ? { responseMimeType: "application/json" } : {}),
-          },
-        }),
+        body: makeBody(true),
       });
+
+      if (res.status === 400 && thinkingConfig) {
+        res = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
+          body: makeBody(false),
+        });
+      }
 
       if (res.ok) {
         const json = (await res.json()) as {

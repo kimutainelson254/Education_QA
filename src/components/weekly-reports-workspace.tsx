@@ -6,6 +6,8 @@ import { printWithTitle } from "@/lib/qa/print";
 import {
   CalendarCheck,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Plus,
   Printer,
@@ -17,6 +19,7 @@ import {
   Trash2,
 } from "lucide-react";
 import {
+  AiActionStatus,
   EmptyState,
   InfoTip,
   PdfLink,
@@ -215,6 +218,8 @@ export function WeeklyReportsWorkspace() {
   const [aiBusyField, setAiBusyField] = useState<string | null>(null);
   const [draftingFull, setDraftingFull] = useState(false);
   const [polishing, setPolishing] = useState(false);
+  const [aiStatus, setAiStatus] = useState<{ ok: boolean; text: string; target?: string } | null>(null);
+  const [showAllSubmitted, setShowAllSubmitted] = useState(false);
   const [prevSnapshot, setPrevSnapshot] = useState<Record<string, string> | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -569,8 +574,7 @@ export function WeeklyReportsWorkspace() {
     instruction: string
   ) {
     setAiBusyField(field);
-    setErrorMsg("");
-    setNotice("");
+    setAiStatus(null);
     const current = snapshotNarratives();
     try {
       const res = await fetch("/api/ai", {
@@ -591,9 +595,17 @@ export function WeeklyReportsWorkspace() {
       if (field === "systemicWeaknesses") setSystemicWeaknesses(json.text);
       if (field === "recommendations") setRecommendations(json.text);
       if (field === "commendations") setCommendations(json.text);
-      setNotice(`Drafted section with AI (${json.model || "Gemini"}).`);
+      setAiStatus({
+        ok: true,
+        text: `Drafted section with AI (${json.model || "Gemini"}).`,
+        target: field,
+      });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not draft section with AI.");
+      setAiStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : "Could not draft section with AI.",
+        target: field,
+      });
     } finally {
       setAiBusyField(null);
     }
@@ -601,8 +613,7 @@ export function WeeklyReportsWorkspace() {
 
   async function draftFullWeeklyWithAi() {
     setDraftingFull(true);
-    setErrorMsg("");
-    setNotice("");
+    setAiStatus(null);
     const current = snapshotNarratives();
     try {
       const res = await fetch("/api/ai", {
@@ -630,11 +641,17 @@ export function WeeklyReportsWorkspace() {
       if (json.fields.pacingCurriculum) setPacingCurriculum(json.fields.pacingCurriculum);
       if (json.fields.recommendations) setRecommendations(json.fields.recommendations);
       if (json.fields.commendations) setCommendations(json.fields.commendations);
-      setNotice(
-        `Drafted full Weekly Report with AI (${json.model || "Gemini"}). Review all sections before submitting.`
-      );
+      setAiStatus({
+        ok: true,
+        text: `Drafted full Weekly Report with AI (${json.model || "Gemini"}). Review all sections before submitting.`,
+        target: "full",
+      });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "AI full draft failed.");
+      setAiStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : "AI full draft failed.",
+        target: "full",
+      });
     } finally {
       setDraftingFull(false);
     }
@@ -642,8 +659,7 @@ export function WeeklyReportsWorkspace() {
 
   async function polishFullWeeklyWithAi() {
     setPolishing(true);
-    setErrorMsg("");
-    setNotice("");
+    setAiStatus(null);
     const current = snapshotNarratives();
     try {
       const res = await fetch("/api/ai", {
@@ -669,9 +685,17 @@ export function WeeklyReportsWorkspace() {
       if (json.fields.pacingCurriculum) setPacingCurriculum(json.fields.pacingCurriculum);
       if (json.fields.recommendations) setRecommendations(json.fields.recommendations);
       if (json.fields.commendations) setCommendations(json.fields.commendations);
-      setNotice(`Polished Weekly Report with AI (${json.model || "Gemini"}).`);
+      setAiStatus({
+        ok: true,
+        text: `Polished Weekly Report with AI (${json.model || "Gemini"}).`,
+        target: "full",
+      });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "AI polish failed.");
+      setAiStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : "AI polish failed.",
+        target: "full",
+      });
     } finally {
       setPolishing(false);
     }
@@ -1049,6 +1073,7 @@ export function WeeklyReportsWorkspace() {
                 type learner names.
               </span>
             </div>
+            {aiStatus?.target === "operationalOverview" ? <AiActionStatus status={aiStatus} /> : null}
           </section>
 
           {/* 3. Red flags and green flags */}
@@ -1463,6 +1488,9 @@ export function WeeklyReportsWorkspace() {
                   <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
                   {aiBusyField === "systemicWeaknesses" ? "Drafting..." : "Draft with AI"}
                 </button>
+                {aiStatus?.target === "systemicWeaknesses" ? (
+                  <AiActionStatus status={aiStatus} />
+                ) : null}
               </div>
 
               <label className="block space-y-1.5 text-xs font-semibold">
@@ -1500,6 +1528,9 @@ export function WeeklyReportsWorkspace() {
                   <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
                   {aiBusyField === "recommendations" ? "Drafting..." : "Draft with AI"}
                 </button>
+                {aiStatus?.target === "recommendations" ? (
+                  <AiActionStatus status={aiStatus} />
+                ) : null}
               </div>
             </div>
           </section>
@@ -1547,6 +1578,7 @@ export function WeeklyReportsWorkspace() {
                 Commendation drafts may mention high-scoring staff; other AI drafts scrub personal
                 names before sending.
               </p>
+              {aiStatus?.target === "commendations" ? <AiActionStatus status={aiStatus} /> : null}
             </div>
           </section>
 
@@ -1585,6 +1617,7 @@ export function WeeklyReportsWorkspace() {
                     onClick={() => {
                       restoreSnapshot(prevSnapshot);
                       setPrevSnapshot(null);
+                      setAiStatus({ ok: true, text: "Reverted last AI edit.", target: "full" });
                     }}
                     className="inline-flex items-center gap-1 rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-xs font-semibold text-[#1B1361]"
                   >
@@ -1593,6 +1626,8 @@ export function WeeklyReportsWorkspace() {
                   </button>
                 ) : null}
               </div>
+
+              <AiActionStatus status={aiStatus} />
 
               <p className="text-[11px] text-[#55536B]">
                 Polishes your current editable narrative fields in place with strict fact-lock (no
@@ -1656,61 +1691,116 @@ export function WeeklyReportsWorkspace() {
         </form>
       )}
 
-      {/* Historical Weekly Reports Table */}
+      {/* Historical Weekly Reports Table (3 visible by default, collapsible) */}
       <section className="no-print rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-4">
-        <h2 className="font-serif text-base font-bold text-[#1B1361]">
-          Submitted weekly reports ({reports.length})
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-serif text-base font-bold text-[#1B1361]">
+              Submitted weekly reports ({reports.length})
+            </h2>
+            {reports.length > 3 ? (
+              <p className="text-xs text-[#55536B]">
+                {showAllSubmitted
+                  ? `Showing latest ${Math.min(reports.length, 30)} submitted reports.`
+                  : `Showing latest 3 of ${reports.length} submitted reports.`}
+              </p>
+            ) : null}
+          </div>
+          {reports.length > 3 ? (
+            <button
+              type="button"
+              onClick={() => setShowAllSubmitted((v) => !v)}
+              aria-expanded={showAllSubmitted}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+            >
+              {showAllSubmitted ? (
+                <>
+                  <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} />
+                  Collapse older (keep 3)
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />
+                  Show all ({Math.min(reports.length, 30)})
+                </>
+              )}
+            </button>
+          ) : null}
+        </div>
         {reports.length === 0 ? (
           <EmptyState
             title="No weekly reports yet"
             description="Complete sections 1–9 above to file this week's compilation."
           />
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-[#E4E6F0]">
-            <table className="w-full text-xs border-collapse">
-              <thead className="bg-[#EEEDF7] text-[#1B1361]">
-                <tr>
-                  <th className="p-3 text-left">Week</th>
-                  <th className="p-3 text-left">Officer</th>
-                  <th className="p-3 text-right">Days</th>
-                  <th className="p-3 text-right">Lessons</th>
-                  <th className="p-3 text-right">Avg %</th>
-                  <th className="p-3 text-center">Status</th>
-                  <th className="p-3 text-right">PDF</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E4E6F0]">
-                {reports.map((r) => (
-                  <tr key={r.id} className="hover:bg-[#F6F7FB]">
-                    <td className="p-3 tabular-nums whitespace-nowrap text-[#55536B]">
-                      {formatDateDMY(r.weekStart)} to {formatDateDMY(r.weekEnd)}
-                    </td>
-                    <td className="p-3 font-semibold text-[#18153A]">{r.officerName}</td>
-                    <td className="p-3 text-right tabular-nums">{r.daysReported ?? "—"}</td>
-                    <td className="p-3 text-right tabular-nums">
-                      {r.reportMode === "non_obs" ? "—" : (r.lessonsObserved ?? "—")}
-                    </td>
-                    <td className="p-3 text-right tabular-nums">
-                      {r.avgScorePct !== null ? `${r.avgScorePct}%` : "—"}
-                    </td>
-                    <td className="p-3 text-center">
-                      <StatusBadge
-                        label={r.status || "Submitted"}
-                        tone={r.status === "Late" ? "amber" : "green"}
-                      />
-                    </td>
-                    <td className="p-3 text-right whitespace-nowrap">
-                      {r.pdfUrl ? (
-                        <PdfLink href={r.pdfUrl} label="PDF" />
-                      ) : (
-                        <span className="text-[#55536B]">D1 saved</span>
-                      )}
-                    </td>
+          <div className="space-y-3">
+            <div className="overflow-x-auto rounded-xl border border-[#E4E6F0]">
+              <table className="w-full text-xs border-collapse">
+                <thead className="bg-[#EEEDF7] text-[#1B1361]">
+                  <tr>
+                    <th className="p-3 text-left">Week</th>
+                    <th className="p-3 text-left">Officer</th>
+                    <th className="p-3 text-right">Days</th>
+                    <th className="p-3 text-right">Lessons</th>
+                    <th className="p-3 text-right">Avg %</th>
+                    <th className="p-3 text-center">Status</th>
+                    <th className="p-3 text-right">PDF</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[#E4E6F0]">
+                  {(showAllSubmitted ? reports.slice(0, 30) : reports.slice(0, 3)).map((r) => (
+                    <tr key={r.id} className="hover:bg-[#F6F7FB]">
+                      <td className="p-3 tabular-nums whitespace-nowrap text-[#55536B]">
+                        {formatDateDMY(r.weekStart)} to {formatDateDMY(r.weekEnd)}
+                      </td>
+                      <td className="p-3 font-semibold text-[#18153A]">{r.officerName}</td>
+                      <td className="p-3 text-right tabular-nums">{r.daysReported ?? "—"}</td>
+                      <td className="p-3 text-right tabular-nums">
+                        {r.reportMode === "non_obs" ? "—" : (r.lessonsObserved ?? "—")}
+                      </td>
+                      <td className="p-3 text-right tabular-nums">
+                        {r.avgScorePct !== null ? `${r.avgScorePct}%` : "—"}
+                      </td>
+                      <td className="p-3 text-center">
+                        <StatusBadge
+                          label={r.status || "Submitted"}
+                          tone={r.status === "Late" ? "amber" : "green"}
+                        />
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap">
+                        {r.pdfUrl ? (
+                          <PdfLink href={r.pdfUrl} label="PDF" />
+                        ) : (
+                          <span className="text-[#55536B]">D1 saved</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {reports.length > 3 ? (
+              <div className="flex justify-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowAllSubmitted((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#D4D6E4] bg-[#FAFBFD] px-4 py-1.5 text-xs font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                >
+                  {showAllSubmitted ? (
+                    <>
+                      <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} />
+                      Collapse older reports
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />
+                      Show {Math.min(reports.length, 30) - 3} more submitted reports
+                    </>
+                  )}
+                </button>
+              </div>
+            ) : null}
           </div>
         )}
       </section>

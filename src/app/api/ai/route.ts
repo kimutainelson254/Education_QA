@@ -13,26 +13,78 @@ const AiRequestSchema = z.object({
   scrubRoster: z.boolean().optional().default(true),
 });
 
-function parseAiJsonFields(rawText: string): Record<string, string> {
+function normalizeFieldVal(v: unknown): string {
+  if (typeof v === "string") return v.trim();
+  if (Array.isArray(v)) {
+    return v
+      .map((item) => (typeof item === "string" ? item.trim() : JSON.stringify(item)))
+      .filter(Boolean)
+      .join("\n");
+  }
+  return v == null ? "" : String(v).trim();
+}
+
+function tryJsonParseObject(candidate: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(candidate) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // try cleaning trailing commas before closing brace/bracket
+    try {
+      const noTrailing = candidate.replace(/,\s*([}\]])/g, "$1");
+      const parsed = JSON.parse(noTrailing) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function parseAiJsonFields(rawText: string, expectedKeys: string[] = []): Record<string, string> {
   const stripped = rawText
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "")
     .trim();
-  let obj: unknown;
-  try {
-    obj = JSON.parse(stripped);
-  } catch {
+
+  let obj = tryJsonParseObject(stripped);
+  if (!obj) {
     const start = stripped.indexOf("{");
     const end = stripped.lastIndexOf("}");
-    if (start === -1 || end <= start) throw new Error("No JSON object found");
-    obj = JSON.parse(stripped.slice(start, end + 1));
+    if (start !== -1 && end > start) {
+      obj = tryJsonParseObject(stripped.slice(start, end + 1));
+    }
   }
-  if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
-    throw new Error("Expected JSON object");
+
+  // Fallback for truncated or unclosed JSON objects: recover complete "key": "value" string pairs.
+  if (!obj && expectedKeys.length > 0) {
+    const recovered: Record<string, string> = {};
+    for (const key of expectedKeys) {
+      const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const rx = new RegExp(`"${escapedKey}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`, "s");
+      const m = stripped.match(rx);
+      if (m && typeof m[1] === "string") {
+        try {
+          recovered[key] = JSON.parse(`"${m[1]}"`) as string;
+        } catch {
+          recovered[key] = m[1].replace(/\\n/g, "\n").replace(/\\"/g, '"').trim();
+        }
+      }
+    }
+    if (Object.keys(recovered).length > 0) return recovered;
   }
+
+  if (!obj) {
+    throw new Error("No JSON object found");
+  }
+
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
-    out[k] = typeof v === "string" ? v : v == null ? "" : String(v);
+  for (const [k, v] of Object.entries(obj)) {
+    out[k] = normalizeFieldVal(v);
   }
   return out;
 }
@@ -71,24 +123,40 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const res = await runGeminiRequest(env, {
-      userEmail: auth.user.email,
-      reportType: d.reportType,
-      fieldName: "polishFullReport",
-      jsonMode: true,
-      scrubRoster: false,
-      prompt: `Polish every field in the JSON below according to Strict Fact Lock rules. Return ONLY valid JSON with these exact keys: ${JSON.stringify(
-        keys
-      )}\n\nINPUT JSON:\n${JSON.stringify(cleanFields)}`,
-    });
+    const runPolish = (tight: boolean) =>
+      runGeminiRequest(env, {
+        userEmail: auth.user.email,
+        reportType: d.reportType,
+        fieldName: "polishFullReport",
+        jsonMode: true,
+        scrubRoster: false,
+        prompt: `${
+          tight
+            ? "Keep each polished field concise (max 3 short sentences) and ensure valid escaped JSON with no raw newlines inside strings.\n\n"
+            : ""
+        }Polish every field in the JSON below according to Strict Fact Lock rules. Return ONLY one valid JSON object with these exact string keys: ${JSON.stringify(
+          keys
+        )}\n\nINPUT JSON:\n${JSON.stringify(cleanFields)}`,
+      });
+
+    const res = await runPolish(false);
     if (!res.ok) return NextResponse.json({ error: res.error }, { status: 400 });
 
     try {
-      const parsedOut = parseAiJsonFields(res.text);
+      const parsedOut = parseAiJsonFields(res.text, keys);
       return NextResponse.json({ ok: true, model: res.model, fields: parsedOut });
     } catch {
+      const retry = await runPolish(true);
+      if (retry.ok) {
+        try {
+          const parsedRetry = parseAiJsonFields(retry.text, keys);
+          return NextResponse.json({ ok: true, model: retry.model, fields: parsedRetry });
+        } catch {
+          // fall through
+        }
+      }
       return NextResponse.json(
-        { error: "AI returned malformed JSON. Your original text was kept." },
+        { error: "AI reply was cut short before finishing JSON. Try again or draft individual sections." },
         { status: 502 }
       );
     }
@@ -103,26 +171,40 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const res = await runGeminiRequest(env, {
-      userEmail: auth.user.email,
-      reportType: d.reportType,
-      fieldName: d.fieldName || "draftFullReport",
-      jsonMode: true,
-      scrubRoster: d.scrubRoster,
-      prompt: `Draft each requested Quality Assurance report field in clear British English from the verified metrics and notes below. Do not invent facts, numbers, or learner names. If a field has existing draft notes in INPUT FIELDS, improve and complete them concisely.\n\nReturn ONLY a valid JSON object with these exact keys: ${JSON.stringify(
-        expectedKeys
-      )}\n\nINPUT FIELDS:\n${JSON.stringify(d.fields || {})}\n\nVERIFIED DATA CONTEXT:\n${
-        d.promptContext || "No extra context supplied."
-      }`,
-    });
+    const runFullDraft = (tight: boolean) =>
+      runGeminiRequest(env, {
+        userEmail: auth.user.email,
+        reportType: d.reportType,
+        fieldName: d.fieldName || "draftFullReport",
+        jsonMode: true,
+        scrubRoster: d.scrubRoster,
+        prompt: `Draft each requested Quality Assurance report field in clear British English from the verified metrics and notes below. Do not invent facts, numbers, or learner names. Keep each field concise (${
+          tight ? "1–2 short sentences max" : "2–4 concise sentences or brief bullet lines"
+        }) and return ONLY one valid JSON object mapping each key to a plain text string.\n\nExact keys: ${JSON.stringify(
+          expectedKeys
+        )}\n\nINPUT FIELDS:\n${JSON.stringify(d.fields || {})}\n\nVERIFIED DATA CONTEXT:\n${
+          (d.promptContext || "No extra context supplied.").slice(0, tight ? 3500 : 12000)
+        }`,
+      });
+
+    const res = await runFullDraft(false);
     if (!res.ok) return NextResponse.json({ error: res.error }, { status: 400 });
 
     try {
-      const parsedOut = parseAiJsonFields(res.text);
+      const parsedOut = parseAiJsonFields(res.text, expectedKeys);
       return NextResponse.json({ ok: true, model: res.model, fields: parsedOut });
     } catch {
+      const retry = await runFullDraft(true);
+      if (retry.ok) {
+        try {
+          const parsedRetry = parseAiJsonFields(retry.text, expectedKeys);
+          return NextResponse.json({ ok: true, model: retry.model, fields: parsedRetry });
+        } catch {
+          // fall through
+        }
+      }
       return NextResponse.json(
-        { error: "AI returned malformed JSON while drafting. Your original text was kept." },
+        { error: "AI reply was cut short while drafting JSON. Try again or draft individual sections." },
         { status: 502 }
       );
     }

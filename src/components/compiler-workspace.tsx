@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { formatPeriodTextDMY } from "@/lib/qa/date-format";
 import { printWithTitle } from "@/lib/qa/print";
-import { CheckCircle2, FileStack, Printer, Sparkles } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronUp, FileStack, Printer, Sparkles } from "lucide-react";
 import {
+  AiActionStatus,
   InfoTip,
   PdfLink,
   PrintLetterhead,
@@ -52,6 +53,8 @@ export function CompilerWorkspace() {
   const [strategicReco, setStrategicReco] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [aiStatus, setAiStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showAllSubmitted, setShowAllSubmitted] = useState(false);
   const [notice, setNotice] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -87,7 +90,7 @@ export function CompilerWorkspace() {
   async function draftWithAi() {
     if (!preview) return;
     setBusy(true);
-    setErrorMsg("");
+    setAiStatus(null);
     try {
       const promptContext = `Draft a concise 3-paragraph Executive Summary for the ${reportType} consolidated QA report (${period}). Lessons observed: ${
         preview.lessonsObserved
@@ -106,11 +109,18 @@ export function CompilerWorkspace() {
           scrubRoster: false,
         }),
       });
-      const json = (await res.json()) as { text?: string; error?: string };
+      const json = (await res.json()) as { text?: string; model?: string; error?: string };
       if (!res.ok || !json.text) throw new Error(json.error || "AI draft failed.");
       setExecSummary(json.text);
+      setAiStatus({
+        ok: true,
+        text: `Drafted executive summary with AI (${json.model || "Gemini"}).`,
+      });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "AI draft unavailable.");
+      setAiStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : "AI draft unavailable.",
+      });
     } finally {
       setBusy(false);
     }
@@ -295,32 +305,66 @@ export function CompilerWorkspace() {
             </label>
           </div>
 
-          <div className="no-print flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E6F0] pt-4">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void draftWithAi()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-[#EEEDF7] px-4 py-2 text-xs font-bold text-[#1B1361]"
-            >
-              <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
-              Draft executive summary with AI
-            </button>
-            <button
-              type="submit"
-              disabled={busy}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#8BBD42] px-5 py-2.5 text-xs font-extrabold text-[#24400A]"
-            >
-              <FileStack className="h-4 w-4" strokeWidth={1.75} />
-              Save new compiled version
-            </button>
+          <div className="no-print space-y-3 border-t border-[#E4E6F0] pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void draftWithAi()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-[#EEEDF7] px-4 py-2 text-xs font-bold text-[#1B1361]"
+              >
+                <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Draft executive summary with AI
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#8BBD42] px-5 py-2.5 text-xs font-extrabold text-[#24400A]"
+              >
+                <FileStack className="h-4 w-4" strokeWidth={1.75} />
+                Save new compiled version
+              </button>
+            </div>
+            <AiActionStatus status={aiStatus} />
           </div>
         </form>
       ) : null}
 
       <section className="no-print rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-3">
-        <h2 className="font-serif text-base font-bold text-[#1B1361]">
-          Compiled report versions ({compiled.length})
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-serif text-base font-bold text-[#1B1361]">
+              Compiled report versions ({compiled.length})
+            </h2>
+            {compiled.length > 3 ? (
+              <p className="text-xs text-[#55536B]">
+                {showAllSubmitted
+                  ? `Showing latest ${Math.min(compiled.length, 30)} compiled reports.`
+                  : `Showing latest 3 of ${compiled.length} compiled reports.`}
+              </p>
+            ) : null}
+          </div>
+          {compiled.length > 3 ? (
+            <button
+              type="button"
+              onClick={() => setShowAllSubmitted((v) => !v)}
+              aria-expanded={showAllSubmitted}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+            >
+              {showAllSubmitted ? (
+                <>
+                  <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} />
+                  Collapse older (keep 3)
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />
+                  Show all ({Math.min(compiled.length, 30)})
+                </>
+              )}
+            </button>
+          ) : null}
+        </div>
         <div className="overflow-x-auto rounded-xl border border-[#E4E6F0]">
           <table className="w-full text-xs border-collapse">
             <thead className="bg-[#EEEDF7] text-[#1B1361]">
@@ -333,7 +377,7 @@ export function CompilerWorkspace() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E4E6F0]">
-              {compiled.map((c) => (
+              {(showAllSubmitted ? compiled.slice(0, 30) : compiled.slice(0, 3)).map((c) => (
                 <tr key={c.id}>
                   <td className="p-3 font-semibold">
                     {formatPeriodTextDMY(c.period)} · {c.reportType}
@@ -372,6 +416,27 @@ export function CompilerWorkspace() {
             </tbody>
           </table>
         </div>
+        {compiled.length > 3 ? (
+          <div className="flex justify-center pt-1">
+            <button
+              type="button"
+              onClick={() => setShowAllSubmitted((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#D4D6E4] bg-[#FAFBFD] px-4 py-1.5 text-xs font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+            >
+              {showAllSubmitted ? (
+                <>
+                  <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} />
+                  Collapse older reports
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />
+                  Show {Math.min(compiled.length, 30) - 3} more submitted reports
+                </>
+              )}
+            </button>
+          </div>
+        ) : null}
       </section>
     </div>
   );

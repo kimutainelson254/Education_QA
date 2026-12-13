@@ -515,3 +515,29 @@ export function PrintOrientation({ orientation }: { orientation: PrintOrientatio
   }, [orientation]);
   return null;
 }
+
+export function AiActionStatus({
+  status,
+}: {
+  status: { ok: boolean; text: string } | null;
+}) {
+  if (!status) return null;
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={`no-print flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
+        status.ok
+          ? "border-[#CFE5AE] bg-[#EEF6E2] text-[#24400A]"
+          : "border-[#F1B7B1] bg-[#FEF3F2] text-[#B42318]"
+      }`}
+    >
+      {status.ok ? (
+        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+      ) : (
+        <AlertCircle className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+      )}
+      <span>{status.text}</span>
+    </div>
+  );
+}

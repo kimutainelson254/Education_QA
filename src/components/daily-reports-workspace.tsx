@@ -27,6 +27,7 @@ import {
 import { formatDateDMY, formatDateTimeDMY } from "@/lib/qa/date-format";
 import { printWithTitle } from "@/lib/qa/print";
 import {
+  AiActionStatus,
   ChipGroup,
   ConfirmDialog,
   EmptyState,
@@ -146,6 +147,7 @@ export function DailyReportsWorkspace() {
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [showAllSubmitted, setShowAllSubmitted] = useState(false);
   const [polishing, setPolishing] = useState(false);
+  const [aiStatus, setAiStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [prevAiSnapshot, setPrevAiSnapshot] = useState<{
     generalNotes: string;
     redFlags: string;
@@ -283,8 +285,7 @@ export function DailyReportsWorkspace() {
 
   async function polishDailyWithAi() {
     setPolishing(true);
-    setErrorMsg("");
-    setNotice("");
+    setAiStatus(null);
     const snapshot = { generalNotes, redFlags, greenFlags, nonObsNotes };
     const fields =
       mode === "non_observation"
@@ -316,9 +317,15 @@ export function DailyReportsWorkspace() {
         if (json.fields.redFlags) setRedFlags(json.fields.redFlags);
         if (json.fields.greenFlags) setGreenFlags(json.fields.greenFlags);
       }
-      setNotice(`Polished with AI (${json.model || "Gemini"}). Review all edits before submitting.`);
+      setAiStatus({
+        ok: true,
+        text: `Polished with AI (${json.model || "Gemini"}). Review all edits before submitting.`,
+      });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not polish report notes.");
+      setAiStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : "Could not polish report notes.",
+      });
     } finally {
       setPolishing(false);
     }
@@ -331,7 +338,7 @@ export function DailyReportsWorkspace() {
     setGreenFlags(prevAiSnapshot.greenFlags);
     setNonObsNotes(prevAiSnapshot.nonObsNotes);
     setPrevAiSnapshot(null);
-    setNotice("Restored your text from before the last AI polish.");
+    setAiStatus({ ok: true, text: "Restored your text from before the last AI polish." });
   }
 
   function parseLateBuses(): Array<{ bus: string; time: string }> {
@@ -681,6 +688,7 @@ export function DailyReportsWorkspace() {
                   Undo AI change
                 </button>
               ) : null}
+              <AiActionStatus status={aiStatus} />
             </div>
           </div>
         ) : (
@@ -1196,6 +1204,7 @@ export function DailyReportsWorkspace() {
                       Undo last AI change
                     </button>
                   ) : null}
+                  <AiActionStatus status={aiStatus} />
                 </div>
               </div>
             </details>

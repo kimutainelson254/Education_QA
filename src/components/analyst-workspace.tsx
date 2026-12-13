@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { formatDateDMY } from "@/lib/qa/date-format";
-import { CheckCircle2, Trash2, Upload } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronUp, Trash2, Upload } from "lucide-react";
 import { EmptyState, InfoTip, PdfLink, SkeletonCard, UxErrorBanner } from "./ui/feedback";
 
 interface AnalystRow {
@@ -31,6 +31,7 @@ export function AnalystWorkspace() {
   const [file, setFile] = useState<File | null>(null);
 
   const [busy, setBusy] = useState(false);
+  const [showAllSubmitted, setShowAllSubmitted] = useState(false);
   const [notice, setNotice] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -222,46 +223,105 @@ export function AnalystWorkspace() {
       ) : reports.length === 0 ? (
         <EmptyState title="No Analyst PDFs uploaded yet" description="Use the form above to attach weekly or monthly analysis PDFs." />
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-[#E4E6F0] bg-white shadow-sm">
-          <table className="w-full text-xs border-collapse">
-            <thead className="bg-[#EEEDF7] text-[#1B1361]">
-              <tr>
-                <th className="p-3 text-left">Period &amp; type</th>
-                <th className="p-3 text-left">File</th>
-                <th className="p-3 text-left">Uploaded by</th>
-                <th className="p-3 text-left">Note</th>
-                <th className="p-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E4E6F0]">
-              {reports.map((r) => (
-                <tr key={r.id}>
-                  <td className="p-3 font-semibold">
-                    {r.reportType}:{" "}
-                    {r.month ||
-                      `${formatDateDMY(r.periodStart, "")} – ${formatDateDMY(r.periodEnd, "")}`}
-                  </td>
-                  <td className="p-3">{r.fileName}</td>
-                  <td className="p-3 text-[#55536B]">{r.uploadedBy}</td>
-                  <td className="p-3 text-[#55536B]">{r.note || "—"}</td>
-                  <td className="p-3 text-right whitespace-nowrap space-x-2">
-                    {r.pdfUrl ? <PdfLink href={r.pdfUrl} label="Open PDF" /> : null}
-                    {canUpload ? (
-                      <button
-                        type="button"
-                        aria-label={`Delete ${r.fileName}`}
-                        onClick={() => void deleteRow(r.id)}
-                        className="rounded-lg p-1 text-[#B42318] hover:bg-[#FDECEA]"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      </button>
-                    ) : null}
-                  </td>
+        <section className="rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-serif text-base font-bold text-[#1B1361]">
+                Submitted analyst reports ({reports.length})
+              </h2>
+              {reports.length > 3 ? (
+                <p className="text-xs text-[#55536B]">
+                  {showAllSubmitted
+                    ? `Showing latest ${Math.min(reports.length, 30)} uploaded reports.`
+                    : `Showing latest 3 of ${reports.length} uploaded reports.`}
+                </p>
+              ) : null}
+            </div>
+            {reports.length > 3 ? (
+              <button
+                type="button"
+                onClick={() => setShowAllSubmitted((v) => !v)}
+                aria-expanded={showAllSubmitted}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+              >
+                {showAllSubmitted ? (
+                  <>
+                    <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} />
+                    Collapse older (keep 3)
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />
+                    Show all ({Math.min(reports.length, 30)})
+                  </>
+                )}
+              </button>
+            ) : null}
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-[#E4E6F0]">
+            <table className="w-full text-xs border-collapse">
+              <thead className="bg-[#EEEDF7] text-[#1B1361]">
+                <tr>
+                  <th className="p-3 text-left">Period &amp; type</th>
+                  <th className="p-3 text-left">File</th>
+                  <th className="p-3 text-left">Uploaded by</th>
+                  <th className="p-3 text-left">Note</th>
+                  <th className="p-3 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-[#E4E6F0]">
+                {(showAllSubmitted ? reports.slice(0, 30) : reports.slice(0, 3)).map((r) => (
+                  <tr key={r.id}>
+                    <td className="p-3 font-semibold">
+                      {r.reportType}:{" "}
+                      {r.month ||
+                        `${formatDateDMY(r.periodStart, "")} – ${formatDateDMY(r.periodEnd, "")}`}
+                    </td>
+                    <td className="p-3">{r.fileName}</td>
+                    <td className="p-3 text-[#55536B]">{r.uploadedBy}</td>
+                    <td className="p-3 text-[#55536B]">{r.note || "—"}</td>
+                    <td className="p-3 text-right whitespace-nowrap space-x-2">
+                      {r.pdfUrl ? <PdfLink href={r.pdfUrl} label="Open PDF" /> : null}
+                      {canUpload ? (
+                        <button
+                          type="button"
+                          aria-label={`Delete ${r.fileName}`}
+                          onClick={() => void deleteRow(r.id)}
+                          className="rounded-lg p-1 text-[#B42318] hover:bg-[#FDECEA]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        </button>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {reports.length > 3 ? (
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                onClick={() => setShowAllSubmitted((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#D4D6E4] bg-[#FAFBFD] px-4 py-1.5 text-xs font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+              >
+                {showAllSubmitted ? (
+                  <>
+                    <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} />
+                    Collapse older reports
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />
+                    Show {Math.min(reports.length, 30) - 3} more submitted reports
+                  </>
+                )}
+              </button>
+            </div>
+          ) : null}
+        </section>
       )}
     </div>
   );
