@@ -550,6 +550,7 @@ export function MonthlyReportsWorkspace() {
         <SkeletonCard rows={5} />
       ) : (
         <form
+          noValidate
           onSubmit={submitMonthly}
           className="rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-6"
         >
@@ -817,6 +818,18 @@ export function MonthlyReportsWorkspace() {
                     Cancel
                   </button>
                 </div>
+              </div>
+            ) : null}
+
+            {notice ? (
+              <div className="flex items-center gap-2 rounded-xl border border-[#CFE5AE] bg-[#EEF6E2] px-3 py-2 text-xs font-semibold text-[#24400A]">
+                <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                <span>{notice}</span>
+              </div>
+            ) : null}
+            {errorMsg ? (
+              <div className="rounded-xl border border-[#F1B7B1] bg-[#FEF3F2] px-3 py-2 text-xs font-semibold text-[#B42318]">
+                {errorMsg}
               </div>
             ) : null}
 

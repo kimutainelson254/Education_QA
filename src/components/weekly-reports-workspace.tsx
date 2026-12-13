@@ -857,7 +857,7 @@ export function WeeklyReportsWorkspace() {
       {loading ? (
         <SkeletonCard rows={6} />
       ) : (
-        <form onSubmit={submitWeekly} className="space-y-5">
+        <form noValidate onSubmit={submitWeekly} className="space-y-5">
           {/* 1. Week and numbers */}
           <section className="rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-5">
             <SectionHeading num={1} title="Week and numbers" />
@@ -1644,6 +1644,17 @@ export function WeeklyReportsWorkspace() {
 
           {/* Bottom Bar: Save draft · Clear · Submit weekly report */}
           <div className="no-print rounded-2xl border border-[#E4E6F0] bg-white p-4 shadow-sm space-y-3">
+            {notice ? (
+              <div className="flex items-center gap-2 rounded-xl border border-[#CFE5AE] bg-[#EEF6E2] px-3 py-2 text-xs font-semibold text-[#24400A]">
+                <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                <span>{notice}</span>
+              </div>
+            ) : null}
+            {errorMsg ? (
+              <div className="rounded-xl border border-[#F1B7B1] bg-[#FEF3F2] px-3 py-2 text-xs font-semibold text-[#B42318]">
+                {errorMsg}
+              </div>
+            ) : null}
             {confirmClear ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F1B7B1] bg-[#FEF3F2] px-4 py-2.5 text-xs">
                 <span className="font-semibold text-[#B42318]">

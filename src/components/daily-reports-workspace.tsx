@@ -126,6 +126,7 @@ export function DailyReportsWorkspace() {
   const [dailyTarget, setDailyTarget] = useState(3);
   const [currentUser, setCurrentUser] = useState<{ name: string; role: string } | null>(null);
   const [printingRow, setPrintingRow] = useState<DailyReportRow | null>(null);
+  const [lastSavedId, setLastSavedId] = useState<string | null>(null);
   const [reports, setReports] = useState<DailyReportRow[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -396,9 +397,45 @@ export function DailyReportsWorkspace() {
 
   async function submitForm(e: React.FormEvent) {
     e.preventDefault();
-    setSubmitting(true);
     setNotice("");
     setErrorMsg("");
+
+    // Client-side validation with explicit messages (never blocked silently inside collapsed sections)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(visitDate)) {
+      setErrorMsg("Choose a valid visit date before submitting.");
+      return;
+    }
+    if (!reportingTime.trim()) {
+      setErrorMsg("Enter your arrival / reporting time before submitting.");
+      return;
+    }
+    if (mode === "non_observation") {
+      if (nonObsCampuses.length === 0) {
+        setErrorMsg("Select at least one campus or Main Office visited before submitting.");
+        return;
+      }
+      if (nonObsNotes.trim().length < 10) {
+        setErrorMsg("Enter at least 10 characters under Daily work / campus visit notes before submitting.");
+        return;
+      }
+    } else {
+      if (!campus.trim()) {
+        setErrorMsg("Select the campus visited in Section 1 before submitting.");
+        return;
+      }
+      if (!sectionVisited.trim()) {
+        setErrorMsg("Select the section visited in Section 1 before submitting.");
+        return;
+      }
+      if (pulledObs.length < dailyTarget && !lessonReason.trim()) {
+        setErrorMsg(
+          `Only ${pulledObs.length} of ${dailyTarget} target lessons were pulled for ${formatDateDMY(visitDate)}. Explain why in Section 5 before submitting.`
+        );
+        return;
+      }
+    }
+
+    setSubmitting(true);
 
     try {
       const payload =
@@ -467,9 +504,12 @@ export function DailyReportsWorkspace() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
         });
-        const json = (await res.json()) as { message?: string; error?: string };
+        const json = (await res.json()) as { id?: string; message?: string; error?: string };
         if (!res.ok) throw new Error(json.error || "Could not submit daily report.");
-        setNotice(json.message || "Daily report saved.");
+        if (json.id) setLastSavedId(json.id);
+        setNotice(
+          `${json.message || "Daily report saved."} (${formatDateDMY(visitDate)})`
+        );
         localStorage.removeItem(DRAFT_KEY);
         await loadReports();
       } catch (networkErr) {
@@ -506,7 +546,8 @@ export function DailyReportsWorkspace() {
     syllabusRating,
     followRating,
   ].filter((r) => r !== "Not Checked").length;
-  const latestReport = reports[0] || null;
+  const latestReport =
+    (lastSavedId ? reports.find((r) => r.id === lastSavedId) : null) || reports[0] || null;
   const nonObsChipChoices = ["Main Office", ...campuses.map((c) => c.name)];
 
   return (
@@ -773,7 +814,7 @@ export function DailyReportsWorkspace() {
         })()}
       />
 
-      <form onSubmit={submitForm} className="no-print space-y-4">
+      <form noValidate onSubmit={submitForm} className="no-print space-y-4">
         {mode === "non_observation" ? (
           <div className="rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-5">
             <div className="flex items-center">
@@ -1422,45 +1463,82 @@ export function DailyReportsWorkspace() {
         {latestReport ? (
           <div className="no-print rounded-2xl border border-[#E4E6F0] border-l-4 border-l-[#8BBD42] bg-white p-4 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
             <div>
-              <strong className="text-[#1B1361]">Latest Daily Report:</strong>{" "}
+              <strong className="text-[#1B1361]">
+                {lastSavedId && latestReport.id === lastSavedId
+                  ? "Just Saved Daily Report:"
+                  : "Latest Daily Report:"}
+              </strong>{" "}
               <span className="text-[#55536B]">
                 {latestReport.campus} · {formatDateDMY(latestReport.visitDate)} · {latestReport.officerName}
               </span>
             </div>
-            {latestReport.pdfUrl ? (
-              <PdfLink href={latestReport.pdfUrl} label="Open latest PDF" />
-            ) : (
-              <StatusBadge label="Saved in D1" tone="green" />
-            )}
+            <div className="flex items-center gap-2">
+              {latestReport.pdfUrl ? (
+                <PdfLink href={latestReport.pdfUrl} label="Drive PDF" />
+              ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  flushSync(() => setPrintingRow(latestReport));
+                  const prefix = isMainOfficeLocation(latestReport.campus)
+                    ? "Daily_Report"
+                    : "Daily_Campus_Report";
+                  const reset = () => setPrintingRow(null);
+                  window.addEventListener("afterprint", reset, { once: true });
+                  printWithTitle(
+                    `ELM_QA_${prefix}_${(formatDateDMY(latestReport.visitDate) || "Report").replace(/\//g, "-")}`,
+                    "portrait"
+                  );
+                  window.setTimeout(reset, 4500);
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+              >
+                <Printer className="h-3 w-3" strokeWidth={1.75} />
+                Open / Print PDF
+              </button>
+            </div>
           </div>
         ) : null}
 
-        {/* Sticky Bottom Action Footer matching preview */}
-        <div className="no-print sticky bottom-3 z-20 rounded-2xl border border-[#E4E6F0] bg-white/95 backdrop-blur p-3.5 shadow-lg flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setConfirmClearOpen(true)}
-            className="rounded-xl border border-[#F1B7B1] bg-[#FDECEA] px-4 py-2 text-xs font-bold text-[#B42318] hover:bg-[#FADBD8]"
-          >
-            Clear draft
-          </button>
-          <div className="flex flex-wrap gap-2">
+        {/* Sticky Bottom Action Footer with inline save/error feedback */}
+        <div className="no-print sticky bottom-3 z-20 rounded-2xl border border-[#E4E6F0] bg-white/95 backdrop-blur p-3.5 shadow-lg space-y-2.5">
+          {notice ? (
+            <div className="flex items-center gap-2 rounded-xl border border-[#CFE5AE] bg-[#EEF6E2] px-3 py-2 text-xs font-semibold text-[#24400A]">
+              <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+              <span>{notice}</span>
+            </div>
+          ) : null}
+          {errorMsg ? (
+            <div className="rounded-xl border border-[#F1B7B1] bg-[#FEF3F2] px-3 py-2 text-xs font-semibold text-[#B42318]">
+              {errorMsg}
+            </div>
+          ) : null}
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => persistDraftNow(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-4 py-2 text-xs font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+              onClick={() => setConfirmClearOpen(true)}
+              className="rounded-xl border border-[#F1B7B1] bg-[#FDECEA] px-4 py-2 text-xs font-bold text-[#B42318] hover:bg-[#FADBD8]"
             >
-              <Save className="h-3.5 w-3.5" strokeWidth={1.75} />
-              Save draft now
+              Clear draft
             </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#8BBD42] px-5 py-2 text-xs font-extrabold text-[#24400A] hover:brightness-95 disabled:opacity-50"
-            >
-              <ClipboardCheck className="h-4 w-4" strokeWidth={2} />
-              {submitting ? "Saving report..." : "Submit daily report"}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => persistDraftNow(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-4 py-2 text-xs font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+              >
+                <Save className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Save draft now
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#8BBD42] px-5 py-2 text-xs font-extrabold text-[#24400A] hover:brightness-95 disabled:opacity-50"
+              >
+                <ClipboardCheck className="h-4 w-4" strokeWidth={2} />
+                {submitting ? "Saving report..." : "Submit daily report"}
+              </button>
+            </div>
           </div>
         </div>
       </form>
