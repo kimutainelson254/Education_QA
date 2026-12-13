@@ -6,9 +6,9 @@ import { getAllSettings } from "@/lib/settings/store";
 import { scrubNamesForAi, todayNairobiIso } from "@/lib/qa/rules";
 
 const FREELLM_PREFERRED = [
-  "qwen3.6-27b",
   "nemotron-3.5-lightning",
   "qwen3.8-27b",
+  "qwen3.6-27b",
   "qwen3.5-397b",
   "llama-3.3-70b",
   "mistral-small-3.2-24b",
@@ -28,6 +28,36 @@ function normalizeFreeLlmBaseUrl(raw?: string | null): string {
     .replace(/\/v1$/i, "");
 }
 
+function buildSystemInstruction(jsonMode?: boolean): string {
+  const base =
+    "You are assisting Quality Assurance and Standards Officers (QUASO) at ELM International Schools write clear, direct, plain-English reports in British English. " +
+    "Rules: (1) Fix grammar, spelling, punctuation, and fragmented notes cleanly without corporate jargon or clichés. " +
+    "(2) STRICT FACT LOCK: Never change teacher names, observer names, dates, campuses, sections, lesson counts, scores, percentages, late bus counts, or rating labels (Good, Fair, Poor). " +
+    "(3) Never invent facts or mention learner names. ";
+  return jsonMode
+    ? base +
+        "(4) Return ONLY one valid JSON object matching the exact requested keys, with no markdown fences and no extra commentary."
+    : base +
+        "(4) Write natural plain-text paragraphs or concise bullet points in British English. Do NOT output curly braces {}, code fences, or internal reasoning.";
+}
+
+function cleanModelText(raw: string): string {
+  return raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .trim();
+}
+
+function looksLikeReasoningLeak(text: string): boolean {
+  return /^(?:Thinking Process|Here's a thinking process|\*\*Thinking|<think>)/i.test(text);
+}
+
+function looksLikeRawJsonBlock(text: string): boolean {
+  const stripped = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  return /^\s*\{[\s\S]*\}\s*$/.test(stripped) && hasValidJsonObject(stripped);
+}
 function hasValidJsonObject(text: string): boolean {
   const clean = text
     .replace(/^```(?:json)?\s*/i, "")
@@ -111,6 +141,7 @@ async function tryFreeLlmGateway(params: {
   );
   if (!candidates || candidates.length === 0) return { ok: false };
 
+  const systemInstruction = buildSystemInstruction(params.jsonMode);
   const deadlineAt = Date.now() + 18_000;
   for (const model of candidates) {
     if (Date.now() > deadlineAt) break;
@@ -118,7 +149,7 @@ async function tryFreeLlmGateway(params: {
       const payload: Record<string, unknown> = {
         model,
         messages: [
-          { role: "system", content: STRICT_FACT_LOCK_SYSTEM },
+          { role: "system", content: systemInstruction },
           { role: "user", content: params.finalPrompt },
         ],
         temperature: 0.3,
@@ -133,7 +164,7 @@ async function tryFreeLlmGateway(params: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${cleanKey}`,
         },
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(7000),
         body: JSON.stringify(payload),
       });
     };
@@ -150,10 +181,11 @@ async function tryFreeLlmGateway(params: {
       const data = (await res.json()) as {
         choices?: Array<{ message?: { content?: string } }>;
       };
-      const text = String(data.choices?.[0]?.message?.content || "").trim();
+      const text = cleanModelText(String(data.choices?.[0]?.message?.content || ""));
       if (!text) continue;
-      if (/^(?:Thinking Process|Here's a thinking process):/i.test(text)) continue;
+      if (looksLikeReasoningLeak(text)) continue;
       if (params.jsonMode && !hasValidJsonObject(text)) continue;
+      if (!params.jsonMode && looksLikeRawJsonBlock(text)) continue;
       return { ok: true, text, model: `freellmapi:${model}` };
     } catch {
       // Timed out or network disconnected -> try next candidate or fall back to Gemini
@@ -242,11 +274,7 @@ async function resolveGeminiModels(apiKey: string): Promise<string[]> {
   return PREFERRED_MODELS;
 }
 
-const STRICT_FACT_LOCK_SYSTEM =
-  "You are assisting Quality Assurance and Standards Officers (QUASO) at ELM International Schools write clear, direct, plain-English reports in British English. " +
-  "Rules: (1) Fix grammar, spelling, punctuation, and fragmented notes cleanly without corporate jargon or clichés. " +
-  "(2) STRICT FACT LOCK: Never change teacher names, observer names, dates, campuses, sections, lesson counts, scores, percentages, late bus counts, or rating labels (Good, Fair, Poor). " +
-  "(3) Never invent facts or mention learner names. Return ONLY valid JSON matching the exact input keys when JSON output is requested, or plain text with no preamble otherwise.";
+// System prompt builder is now buildSystemInstruction(jsonMode) above.
 
 export async function runGeminiRequest(
   env: QuasoEnv,
@@ -399,7 +427,7 @@ export async function runGeminiRequest(
 
       const makeBody = (withThinking: boolean) =>
         JSON.stringify({
-          systemInstruction: { parts: [{ text: STRICT_FACT_LOCK_SYSTEM }] },
+          systemInstruction: { parts: [{ text: buildSystemInstruction(params.jsonMode) }] },
           contents: [{ role: "user", parts: [{ text: finalPrompt }] }],
           generationConfig: {
             maxOutputTokens: params.jsonMode ? 8192 : 3500,
