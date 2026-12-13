@@ -383,8 +383,8 @@ export function AppShell({
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top bar inspired by Quantro / Nexora */}
         <header className="no-print sticky top-0 z-30 border-b border-[#E4E6F0] bg-white/95 backdrop-blur">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 flex-1 min-w-0">
+          <div className="mx-auto max-w-7xl px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center gap-2 flex-1 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileOpen(true)}
@@ -409,7 +409,7 @@ export function AppShell({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <span className="hidden xl:inline-flex items-center gap-1.5 rounded-full border border-[#E4E6F0] bg-[#F6F7FB] px-3 py-1.5 text-[11px] font-semibold text-[#55536B]">
                 <Calendar className="h-3 w-3 text-[#1B1361]" strokeWidth={1.75} />
                 Africa/Nairobi (EAT)
@@ -469,7 +469,7 @@ export function AppShell({
               {canObserve ? (
                 <Link
                   href="/observations?tab=rubric"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#C9A227] bg-[#FDF8E7] px-3 py-2 text-xs font-bold text-[#1B1361] hover:bg-[#FAF0CD] transition-colors"
+                  className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-[#C9A227] bg-[#FDF8E7] px-3 py-2 text-xs font-bold text-[#1B1361] hover:bg-[#FAF0CD] transition-colors"
                 >
                   <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />
                   Observe lesson
@@ -479,7 +479,7 @@ export function AppShell({
               {canReports ? (
                 <Link
                   href="/reports/daily"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B1361] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 transition-opacity"
+                  className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-[#1B1361] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 transition-opacity"
                 >
                   <Plus className="h-3.5 w-3.5" strokeWidth={2} />
                   New report
