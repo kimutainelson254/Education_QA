@@ -83,6 +83,10 @@ export function AppShell({
   const [busySignOut, setBusySignOut] = useState<"" | "one" | "all">("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [bellItems, setBellItems] = useState<
+    Array<{ id: string; title: string; body: string; link: string; readAt: string | null }>
+  >([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<SearchResults | null>(null);
@@ -117,6 +121,7 @@ export function AppShell({
         { href: "/reports/weekly", label: "Weekly reports", icon: CalendarCheck, show: canReports },
         { href: "/reports/monthly", label: "Monthly reports", icon: CalendarDays, show: canMonthly },
         { href: "/actions", label: "Action items", icon: CheckSquare, show: canReports || canTracker },
+        { href: "/notifications", label: "Notifications", icon: Bell, show: true },
       ],
     },
     {
@@ -167,6 +172,35 @@ export function AppShell({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    async function loadBell() {
+      try {
+        const res = await fetch("/api/notifications");
+        if (!res.ok) return;
+        const json = (await res.json()) as {
+          notifications?: Array<{
+            id: string;
+            title: string;
+            body: string;
+            link: string;
+            readAt: string | null;
+          }>;
+          unreadCount?: number;
+        };
+        if (!active) return;
+        setBellItems((json.notifications || []).slice(0, 5));
+        setUnreadCount(json.unreadCount ?? 0);
+      } catch {
+        // ignore transient network glitches
+      }
+    }
+    void loadBell();
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
 
   useEffect(() => {
     if (!searchOpen) return;
@@ -421,18 +455,25 @@ export function AppShell({
                   aria-label="Open notifications panel"
                   aria-expanded={notifOpen}
                   onClick={() => setNotifOpen((v) => !v)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#E4E6F0] bg-[#F6F7FB] text-[#1B1361] hover:bg-[#EEEDF7]"
+                  className="relative inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#E4E6F0] bg-[#F6F7FB] text-[#1B1361] hover:bg-[#EEEDF7]"
                 >
                   <Bell className="h-4 w-4" strokeWidth={1.75} />
+                  {unreadCount > 0 ? (
+                    <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#B42318] px-1 text-[9px] font-bold text-white tabular-nums">
+                      {unreadCount > 9 ? "9+" : unreadCount}
+                    </span>
+                  ) : null}
                 </button>
                 {notifOpen ? (
                   <div
                     role="region"
                     aria-label="Notifications"
-                    className="absolute right-0 top-10 z-40 w-72 rounded-2xl border border-[#E4E6F0] bg-white p-4 shadow-xl text-xs space-y-2.5"
+                    className="absolute right-0 top-10 z-40 w-80 rounded-2xl border border-[#E4E6F0] bg-white p-4 shadow-xl text-xs space-y-2.5"
                   >
                     <div className="flex items-center justify-between">
-                      <p className="font-serif font-bold text-[#1B1361]">Reminders &amp; alerts</p>
+                      <p className="font-serif font-bold text-[#1B1361]">
+                        Notifications ({unreadCount} unread)
+                      </p>
                       <button
                         type="button"
                         onClick={() => setNotifOpen(false)}
@@ -441,25 +482,55 @@ export function AppShell({
                         Close
                       </button>
                     </div>
-                    <p className="text-[#55536B] leading-relaxed">
-                      Automated email digests, push reminders, and overdue escalation alerts are scheduled next in Phase 6.
-                    </p>
-                    <div className="flex gap-2 pt-1">
+                    {bellItems.length === 0 ? (
+                      <p className="text-[#55536B] leading-relaxed">
+                        You are all caught up. Scheduled school-day reminders appear here.
+                      </p>
+                    ) : (
+                      <div className="max-h-60 space-y-1.5 overflow-y-auto">
+                        {bellItems.map((it) => (
+                          <Link
+                            key={it.id}
+                            href={it.link}
+                            onClick={() => setNotifOpen(false)}
+                            className={`block rounded-xl border p-2.5 hover:bg-[#F6F7FB] ${
+                              !it.readAt ? "border-[#CFCDE0] bg-[#FAF9FD]" : "border-[#E4E6F0]"
+                            }`}
+                          >
+                            <p className="font-bold text-[#1B1361] truncate">{it.title}</p>
+                            <p className="text-[11px] text-[#55536B] line-clamp-2 mt-0.5">
+                              {it.body}
+                            </p>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between gap-2 border-t border-[#ECEDF5] pt-2">
                       <Link
-                        href="/actions"
+                        href="/notifications"
                         onClick={() => setNotifOpen(false)}
-                        className="rounded-lg bg-[#EEEDF7] px-2.5 py-1.5 font-semibold text-[#1B1361]"
+                        className="rounded-lg bg-[#1B1361] px-3 py-1.5 font-semibold text-white"
                       >
-                        Open actions
+                        View all &amp; settings
                       </Link>
-                      {canTracker ? (
-                        <Link
-                          href="/department/tracker"
-                          onClick={() => setNotifOpen(false)}
-                          className="rounded-lg border border-[#D4D6E4] px-2.5 py-1.5 font-semibold text-[#1B1361]"
+                      {unreadCount > 0 ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await fetch("/api/notifications", {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ action: "mark_all_read" }),
+                            });
+                            setUnreadCount(0);
+                            setBellItems((prev) =>
+                              prev.map((x) => ({ ...x, readAt: new Date().toISOString() }))
+                            );
+                          }}
+                          className="text-[11px] font-semibold text-[#1B1361] underline"
                         >
-                          Team tracker
-                        </Link>
+                          Mark all read
+                        </button>
                       ) : null}
                     </div>
                   </div>

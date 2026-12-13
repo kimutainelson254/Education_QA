@@ -72,15 +72,7 @@ export function KpiSparkCard({
   });
 
   const inner = (
-    <SpotlightCard
-      variant={variant}
-      className="p-5 h-full"
-      style={
-        accentColor && !isHero
-          ? { borderLeftWidth: "4px", borderLeftColor: accentColor }
-          : undefined
-      }
-    >
+    <SpotlightCard variant={variant} className="p-5 h-full">
       <div className="flex items-start justify-between gap-3">
         <div
           className={`flex h-9 w-9 items-center justify-center rounded-xl ${

@@ -16,6 +16,8 @@ import {
   weekStartFor,
 } from "../rules.ts";
 import { extractDocxText, isZipMagic } from "../../workplans/docx.ts";
+import { buildEmailDispatches, evaluateDueReminders } from "../../notifications/rules.ts";
+import { DEFAULT_REMINDERS } from "../../settings/defaults.ts";
 
 test("school week starts Saturday, ends Wednesday, and treats Thu/Fri as weekend", () => {
   // 2026-12-12 is Saturday
@@ -155,4 +157,102 @@ test("extractDocxText validates ZIP magic and extracts word/document.xml text", 
   const res = await extractDocxText(zip);
   assert.equal(res.ok, true);
   assert.equal(res.text, "DEMO TEST Workplan\nMain Office");
+});
+
+test("Phase 6 reminder rules respect holidays/weekends, prioritise under quota, and group digests", () => {
+  // 2026-12-11 is Friday (weekend) -> 0 candidates unless forced
+  const weekendRes = evaluateDueReminders({
+    now: new Date("2026-12-11T12:00:00Z"),
+    reminders: DEFAULT_REMINDERS,
+    actionOverdueDays: 14,
+    users: [
+      { id: "u1", email: "demo.quaso@example.org", name: "DEMO TEST Officer", role: "QUASO", status: "Active" },
+    ],
+    dailyTodayEmails: new Set(),
+    weeklyPeriodKeys: new Set(),
+    monthlyPeriodKeys: new Set(),
+    nextWeekWorkplanEmails: new Set(),
+    openActions: [],
+    pendingInvites: [],
+  });
+  assert.equal(weekendRes.candidates.length, 0);
+  assert.ok(weekendRes.skippedReason);
+
+  // 2026-12-12 is Saturday 12:00 UTC = 15:00 EAT (school day) with overdue action + missing daily
+  const satRes = evaluateDueReminders({
+    now: new Date("2026-12-12T12:00:00Z"),
+    reminders: DEFAULT_REMINDERS,
+    actionOverdueDays: 14,
+    users: [
+      { id: "u1", email: "demo.quaso@example.org", name: "DEMO TEST Officer", role: "QUASO", status: "Active" },
+      { id: "u2", email: "demo.hod@example.org", name: "DEMO TEST HOD", role: "HOD", status: "Active" },
+    ],
+    dailyTodayEmails: new Set(),
+    weeklyPeriodKeys: new Set(),
+    monthlyPeriodKeys: new Set(),
+    nextWeekWorkplanEmails: new Set(),
+    openActions: [
+      {
+        id: "ACT-DEMO-1",
+        ownerName: "DEMO TEST Officer",
+        ownerEmail: "demo.quaso@example.org",
+        campus: "DEMO TEST KG",
+        issueTitle: "Repair fence gate",
+        issue: "Repair fence gate",
+        createdAt: "2026-11-20",
+        dueDate: null,
+        status: "Open",
+        closedOn: null,
+        escalated: "No",
+      },
+    ],
+    pendingInvites: [],
+  });
+  assert.ok(satRes.candidates.some((c) => c.type === "daily_missing"));
+  assert.ok(satRes.candidates.some((c) => c.type === "action_overdue"));
+  assert.ok(satRes.candidates.some((c) => c.type === "hod_late_digest"));
+
+  // Quota check: limit 1 email left -> Priority 1 recipient sent, Priority 3 skipped for quota
+  const dispatches = buildEmailDispatches({
+    items: [
+      {
+        recipientEmail: "demo.low@example.org",
+        recipientName: "Low",
+        title: "Workplan missing",
+        body: "Fill next week",
+        link: "/workplans",
+        priority: 3,
+        type: "workplan_missing",
+        digestOnly: false,
+      },
+      {
+        recipientEmail: "demo.hod@example.org",
+        recipientName: "HOD",
+        title: "Escalated action",
+        body: "Urgent",
+        link: "/actions",
+        priority: 1,
+        type: "action_escalated",
+        digestOnly: false,
+      },
+      {
+        recipientEmail: "demo.hod@example.org",
+        recipientName: "HOD",
+        title: "Team alert",
+        body: "Late",
+        link: "/department/tracker",
+        priority: 1,
+        type: "hod_late_digest",
+        digestOnly: false,
+      },
+    ],
+    alreadySentToday: 89,
+    dailyLimit: 90,
+    baseUrl: "https://example.org",
+  });
+  assert.equal(dispatches.length, 2); // HOD items bundled into 1 digest!
+  assert.equal(dispatches[0].recipientEmail, "demo.hod@example.org");
+  assert.equal(dispatches[0].skipReason, undefined);
+  assert.ok(dispatches[0].subject.includes("Daily Digest (2 items)"));
+  assert.equal(dispatches[1].skipReason, "quota");
 });

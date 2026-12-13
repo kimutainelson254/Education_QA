@@ -184,5 +184,28 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
+  if (key === "reminders") {
+    const checked = z
+      .object({
+        dailyMissingEnabled: z.boolean(),
+        dailyMissingHourEat: z.coerce.number().int().min(6).max(22),
+        weeklyReminderEnabled: z.boolean(),
+        weeklyReminderHourEat: z.coerce.number().int().min(6).max(22),
+        monthlyReminderEnabled: z.boolean(),
+        monthlyReminderHourEat: z.coerce.number().int().min(6).max(22),
+        actionOverdueEnabled: z.boolean(),
+        workplanMissingEnabled: z.boolean(),
+        invitePendingEnabled: z.boolean(),
+        hodLateAlertEnabled: z.boolean(),
+        dailyEmailLimit: z.coerce.number().int().min(10).max(500),
+      })
+      .safeParse(val);
+    if (!checked.success) {
+      return NextResponse.json({ error: "Invalid reminder schedule settings." }, { status: 400 });
+    }
+    await saveSettingValue(env.DB, "reminders", checked.data, auth.user);
+    return NextResponse.json({ ok: true });
+  }
+
   return NextResponse.json({ error: "Unsupported setting key." }, { status: 400 });
 }

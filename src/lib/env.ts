@@ -1,8 +1,21 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
+export interface QuasoQueueJob {
+  type: "phase1_probe" | "sync_sheets" | "evaluate_reminders" | "deliver_email" | "deliver_push";
+  probeId?: string;
+  deliveryLogId?: string;
+  recipientEmail?: string;
+  subject?: string;
+  htmlBody?: string;
+  textBody?: string;
+  priority?: number;
+  triggeredBy?: string;
+  createdAt: string;
+}
+
 export interface QuasoEnv {
   DB: D1Database;
-  JOBS: Queue<{ type: string; probeId?: string; triggeredBy?: string; createdAt: string }>;
+  JOBS: Queue<QuasoQueueJob>;
   ASSETS: Fetcher;
   AUTH_LIMITER?: RateLimit;
   AI_LIMITER?: RateLimit;
@@ -17,6 +30,8 @@ export interface QuasoEnv {
   LLM_API_KEY?: string;
   MAILER_URL?: string;
   MAILER_KEY?: string;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
 }
 
 export async function getEnv(): Promise<QuasoEnv> {

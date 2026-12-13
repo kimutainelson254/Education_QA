@@ -599,3 +599,67 @@ export const verificationLogs = sqliteTable(
   },
   (t) => [index("idx_verlog_ts").on(t.timestamp)]
 );
+
+// ============================================================================
+// 4. Unified Notification Service, Preferences & Delivery Log (Phase 6)
+// ============================================================================
+
+export const notifications = sqliteTable(
+  "notifications",
+  {
+    id: text("id").primaryKey(),
+    userEmail: text("user_email").notNull(),
+    userId: text("user_id"),
+    type: text("type").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    link: text("link").notNull(),
+    priority: integer("priority").notNull().default(2),
+    channelsJson: text("channels_json").notNull().default('["in_app"]'),
+    readAt: text("read_at"),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [index("idx_notif_user_created").on(t.userEmail, t.readAt, t.createdAt)]
+);
+
+export const notificationPreferences = sqliteTable("notification_preferences", {
+  userEmail: text("user_email").primaryKey(),
+  inAppEnabled: integer("in_app_enabled", { mode: "boolean" }).notNull().default(true),
+  emailEnabled: integer("email_enabled", { mode: "boolean" }).notNull().default(true),
+  pushEnabled: integer("push_enabled", { mode: "boolean" }).notNull().default(false),
+  digestOnly: integer("digest_only", { mode: "boolean" }).notNull().default(false),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const notificationDeliveryLog = sqliteTable(
+  "notification_delivery_log",
+  {
+    id: text("id").primaryKey(),
+    dedupeKey: text("dedupe_key").notNull().unique(),
+    notificationId: text("notification_id"),
+    recipientEmail: text("recipient_email").notNull(),
+    channel: text("channel").notNull(), // in_app | email | push
+    reminderType: text("reminder_type").notNull(),
+    eatDate: text("eat_date").notNull(), // YYYY-MM-DD in Africa/Nairobi
+    priority: integer("priority").notNull().default(2), // 1 urgent, 2 normal, 3 digest
+    status: text("status").notNull(), // Queued | Sent | Failed | SkippedQuota | DeferredNoMailer
+    errorMessage: text("error_message"),
+    attempts: integer("attempts").notNull().default(0),
+    createdAt: text("created_at").notNull(),
+    sentAt: text("sent_at"),
+  },
+  (t) => [
+    index("idx_notif_log_quota").on(t.eatDate, t.channel, t.status),
+    index("idx_notif_log_status").on(t.status, t.createdAt),
+  ]
+);
+
+export const pushSubscriptions = sqliteTable("push_subscriptions", {
+  id: text("id").primaryKey(),
+  userEmail: text("user_email").notNull(),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  userAgent: text("user_agent"),
+  createdAt: text("created_at").notNull(),
+});

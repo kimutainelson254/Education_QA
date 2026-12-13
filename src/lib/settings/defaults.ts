@@ -33,6 +33,20 @@ export interface ThresholdSettings {
   sessionDays: number;
 }
 
+export interface ReminderSettings {
+  dailyMissingEnabled: boolean;
+  dailyMissingHourEat: number;
+  weeklyReminderEnabled: boolean;
+  weeklyReminderHourEat: number;
+  monthlyReminderEnabled: boolean;
+  monthlyReminderHourEat: number;
+  actionOverdueEnabled: boolean;
+  workplanMissingEnabled: boolean;
+  invitePendingEnabled: boolean;
+  hodLateAlertEnabled: boolean;
+  dailyEmailLimit: number;
+}
+
 export const DEFAULT_ROLE_PERMS: Record<UserRole, string[]> = {
   HOD: [
     "reports",
@@ -147,10 +161,25 @@ export const DEFAULT_NEW_HARGEISA_UNITS: NewHargeisaUnitConfig[] = [
   },
 ];
 
+export const DEFAULT_REMINDERS: ReminderSettings = {
+  dailyMissingEnabled: true,
+  dailyMissingHourEat: 15,
+  weeklyReminderEnabled: true,
+  weeklyReminderHourEat: 9,
+  monthlyReminderEnabled: true,
+  monthlyReminderHourEat: 9,
+  actionOverdueEnabled: true,
+  workplanMissingEnabled: true,
+  invitePendingEnabled: true,
+  hodLateAlertEnabled: true,
+  dailyEmailLimit: 90,
+};
+
 export const SETTING_DEFAULTS = {
   role_perms: DEFAULT_ROLE_PERMS as Record<string, string[]>,
   section_head_perms: DEFAULT_SECTION_HEAD_PERMS,
   thresholds: DEFAULT_THRESHOLDS,
+  reminders: DEFAULT_REMINDERS,
   categories: DEFAULT_CATEGORIES,
   sections: DEFAULT_SECTION_LIST,
   campuses: DEFAULT_CAMPUSES,

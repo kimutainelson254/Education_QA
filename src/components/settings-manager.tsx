@@ -38,6 +38,19 @@ interface SettingsPayload {
       term2End: string;
       holidays: string[];
     };
+    reminders: {
+      dailyMissingEnabled: boolean;
+      dailyMissingHourEat: number;
+      weeklyReminderEnabled: boolean;
+      weeklyReminderHourEat: number;
+      monthlyReminderEnabled: boolean;
+      monthlyReminderHourEat: number;
+      actionOverdueEnabled: boolean;
+      workplanMissingEnabled: boolean;
+      invitePendingEnabled: boolean;
+      hodLateAlertEnabled: boolean;
+      dailyEmailLimit: number;
+    };
   };
   canEdit: boolean;
 }
@@ -248,6 +261,97 @@ export function SettingsManager() {
               Save email
             </button>
           ) : null}
+        </div>
+      </section>
+
+      {/* Automated Reminders & Daily Email Quota */}
+      <section className="rounded-2xl border border-[#E2E1EC] bg-white p-6 shadow-sm space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h3 className="font-serif text-base font-bold text-[#1B1361]">
+              Automated reminders &amp; EAT schedule
+            </h3>
+            <p className="text-xs text-[#55536B]">
+              Turn individual reminders on or off, set East Africa Time (EAT) trigger hours, and protect daily Gmail limits.
+            </p>
+          </div>
+          {canEdit ? (
+            <button
+              type="button"
+              disabled={busyKey === "reminders"}
+              onClick={() => void saveSetting("reminders", values.reminders)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B1361] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Save reminders
+            </button>
+          ) : null}
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+          {(
+            [
+              ["dailyMissingEnabled", "Daily report missing"],
+              ["weeklyReminderEnabled", "Weekly report due / overdue"],
+              ["monthlyReminderEnabled", "Monthly report due / overdue"],
+              ["actionOverdueEnabled", "Action due soon & 14-day escalations"],
+              ["workplanMissingEnabled", "Next week workplan missing"],
+              ["invitePendingEnabled", "Unaccepted invitations (>2 days)"],
+              ["hodLateAlertEnabled", "HOD late-submission digest"],
+            ] as const
+          ).map(([field, label]) => (
+            <label
+              key={field}
+              className="flex items-center gap-2.5 rounded-xl border border-[#E2E1EC] p-3 font-semibold text-[#18153A]"
+            >
+              <input
+                type="checkbox"
+                disabled={!canEdit}
+                checked={values.reminders[field]}
+                onChange={(e) =>
+                  setData({
+                    ...data,
+                    values: {
+                      ...values,
+                      reminders: { ...values.reminders, [field]: e.target.checked },
+                    },
+                  })
+                }
+                className="h-4 w-4 accent-[#1B1361]"
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+          {(
+            [
+              ["dailyMissingHourEat", "Daily check hour (EAT 6–22)"],
+              ["weeklyReminderHourEat", "Weekly check hour (EAT 6–22)"],
+              ["monthlyReminderHourEat", "Monthly check hour (EAT 6–22)"],
+              ["dailyEmailLimit", "Daily Gmail sending limit"],
+            ] as const
+          ).map(([field, label]) => (
+            <label key={field} className="space-y-1 font-semibold text-[#18153A]">
+              {label}
+              <input
+                type="number"
+                disabled={!canEdit}
+                value={values.reminders[field]}
+                onChange={(e) =>
+                  setData({
+                    ...data,
+                    values: {
+                      ...values,
+                      reminders: { ...values.reminders, [field]: Number(e.target.value || 0) },
+                    },
+                  })
+                }
+                className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal tabular-nums disabled:bg-[#F5F5F9]"
+              />
+            </label>
+          ))}
         </div>
       </section>
 
