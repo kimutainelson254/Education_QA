@@ -1,15 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { Award, CheckCircle2, ClipboardList, Eye, Flag } from "lucide-react";
+import { Award, CheckCircle2, ClipboardList, Eye, Flag, Trash2 } from "lucide-react";
 import {
   ChipGroup,
+  ConfirmDialog,
   EmptyState,
   InfoTip,
   KpiSparkCard,
   PdfLink,
   SkeletonCard,
   StatusBadge,
+  ToastBanner,
   TriColourBar,
   UxErrorBanner,
 } from "./ui/feedback";
@@ -37,6 +39,8 @@ const DEMO_CAMPUSES = [
 
 export function DesignShowcase() {
   const [chipVal, setChipVal] = useState<"Good" | "Fair" | "Poor">("Good");
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [toastMsg, setToastMsg] = useState("");
 
   return (
     <div className="space-y-8">
@@ -129,6 +133,39 @@ export function DesignShowcase() {
             <StatusBadge label="Synced" tone="navy" />
             <StatusBadge label="Draft" tone="neutral" />
           </div>
+          <div className="space-y-2 border-t border-[#ECEDF5] pt-3">
+            <p className="text-xs font-semibold text-[#1B1361]">Button Tokens &amp; Destructive Dialog</p>
+            <div className="flex flex-wrap gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setToastMsg("DEMO TEST action marked closed. Undo available.")}
+                className="rounded-xl bg-[#1B1361] px-3.5 py-2 font-semibold text-white hover:opacity-95"
+              >
+                Primary + Toast
+              </button>
+              <button
+                type="button"
+                onClick={() => setToastMsg("Saved secondary preference.")}
+                className="rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+              >
+                Secondary
+              </button>
+              <button
+                type="button"
+                className="rounded-xl px-3.5 py-2 font-semibold text-[#55536B] hover:bg-[#EEEDF7]"
+              >
+                Quiet
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmOpen(true)}
+                className="inline-flex items-center gap-1 rounded-xl bg-[#B42318] px-3.5 py-2 font-semibold text-white hover:opacity-95"
+              >
+                <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Remove (Dialog)
+              </button>
+            </div>
+          </div>
           <CampusBarChart data={DEMO_CAMPUSES} />
         </div>
 
@@ -144,13 +181,31 @@ export function DesignShowcase() {
           </div>
           <EmptyState
             title="No observations matching this filter"
-            description="Clear the campus filter or record a new classroom observation using App B."
+            description="Clear the campus filter or open New observation to record a classroom rubric."
             actionLabel="Go to observations"
             actionHref="/observations"
           />
           <SkeletonCard rows={2} />
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="Remove DEMO TEST Teacher from Main KG?"
+        description="The teacher will be moved to the past roster while keeping all historical observation scores intact."
+        confirmLabel="Confirm removal"
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={() => {
+          setConfirmOpen(false);
+          setToastMsg("DEMO TEST Teacher marked Left.");
+        }}
+      />
+
+      <ToastBanner
+        message={toastMsg}
+        onUndo={() => setToastMsg("Reverted change cleanly.")}
+        onDismiss={() => setToastMsg("")}
+      />
     </div>
   );
 }

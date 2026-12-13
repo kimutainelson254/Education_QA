@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   CheckCircle2,
+  Download,
   GitMerge,
   Plus,
   Search,
@@ -128,17 +129,26 @@ export function TeachersWorkspace() {
           </p>
         </div>
 
-        {canEdit ? (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void mutate({ action: "auto_assign_campuses" })}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href="/api/exports?type=teachers"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
           >
-            <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
-            Auto-assign missing campuses
-          </button>
-        ) : null}
+            <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+            Export CSV
+          </a>
+          {canEdit ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void mutate({ action: "auto_assign_campuses" })}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+            >
+              <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Auto-assign missing campuses
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {notice ? (

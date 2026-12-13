@@ -7,7 +7,9 @@ import { motion, useReducedMotion } from "motion/react";
 import {
   Activity,
   BarChart3,
+  Bell,
   Briefcase,
+  Calendar,
   CalendarCheck,
   CalendarDays,
   CheckSquare,
@@ -80,6 +82,7 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [busySignOut, setBusySignOut] = useState<"" | "one" | "all">("");
   const [searchOpen, setSearchOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<SearchResults | null>(null);
@@ -353,6 +356,12 @@ export function AppShell({
 
   return (
     <div className="min-h-screen flex bg-[#F6F7FB] text-[#18153A]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-xl focus:bg-[#1B1361] focus:px-4 focus:py-2 focus:text-xs focus:font-bold focus:text-white focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       {/* Desktop persistent left navy sidebar */}
       <aside className="no-print hidden lg:block w-64 shrink-0 sticky top-0 h-screen">
         {sidebarBody}
@@ -401,9 +410,61 @@ export function AppShell({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <span className="hidden md:inline-flex items-center rounded-full border border-[#E4E6F0] bg-[#F6F7FB] px-3 py-1.5 text-[11px] font-semibold text-[#55536B]">
-                Staging · Africa/Nairobi (EAT)
+              <span className="hidden xl:inline-flex items-center gap-1.5 rounded-full border border-[#E4E6F0] bg-[#F6F7FB] px-3 py-1.5 text-[11px] font-semibold text-[#55536B]">
+                <Calendar className="h-3 w-3 text-[#1B1361]" strokeWidth={1.75} />
+                Africa/Nairobi (EAT)
               </span>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-label="Open notifications panel"
+                  aria-expanded={notifOpen}
+                  onClick={() => setNotifOpen((v) => !v)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#E4E6F0] bg-[#F6F7FB] text-[#1B1361] hover:bg-[#EEEDF7]"
+                >
+                  <Bell className="h-4 w-4" strokeWidth={1.75} />
+                </button>
+                {notifOpen ? (
+                  <div
+                    role="region"
+                    aria-label="Notifications"
+                    className="absolute right-0 top-10 z-40 w-72 rounded-2xl border border-[#E4E6F0] bg-white p-4 shadow-xl text-xs space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="font-serif font-bold text-[#1B1361]">Reminders &amp; alerts</p>
+                      <button
+                        type="button"
+                        onClick={() => setNotifOpen(false)}
+                        className="text-[11px] font-semibold text-[#55536B] hover:text-[#1B1361]"
+                      >
+                        Close
+                      </button>
+                    </div>
+                    <p className="text-[#55536B] leading-relaxed">
+                      Automated email digests, push reminders, and overdue escalation alerts are scheduled next in Phase 6.
+                    </p>
+                    <div className="flex gap-2 pt-1">
+                      <Link
+                        href="/actions"
+                        onClick={() => setNotifOpen(false)}
+                        className="rounded-lg bg-[#EEEDF7] px-2.5 py-1.5 font-semibold text-[#1B1361]"
+                      >
+                        Open actions
+                      </Link>
+                      {canTracker ? (
+                        <Link
+                          href="/department/tracker"
+                          onClick={() => setNotifOpen(false)}
+                          className="rounded-lg border border-[#D4D6E4] px-2.5 py-1.5 font-semibold text-[#1B1361]"
+                        >
+                          Team tracker
+                        </Link>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
 
               {canObserve ? (
                 <Link
@@ -428,9 +489,70 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 py-6 sm:py-8">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 pt-6 pb-20 lg:py-8 focus:outline-none"
+        >
           {children}
         </main>
+
+        {/* Mobile bottom quick navigation bar (phones only) */}
+        <nav
+          aria-label="Mobile quick navigation"
+          className="no-print fixed bottom-0 inset-x-0 z-30 flex lg:hidden border-t border-[#E4E6F0] bg-white/95 backdrop-blur px-2 py-1.5 justify-around text-[10px] font-semibold"
+        >
+          <Link
+            href="/"
+            className={`flex flex-col items-center gap-0.5 rounded-lg px-2.5 py-1 ${
+              pathname === "/" ? "text-[#1B1361] font-bold" : "text-[#55536B]"
+            }`}
+          >
+            <LayoutDashboard className="h-4 w-4" strokeWidth={1.75} />
+            <span>Overview</span>
+          </Link>
+          {canObserve ? (
+            <Link
+              href="/observations"
+              className={`flex flex-col items-center gap-0.5 rounded-lg px-2.5 py-1 ${
+                pathname === "/observations" ? "text-[#1B1361] font-bold" : "text-[#55536B]"
+              }`}
+            >
+              <Eye className="h-4 w-4" strokeWidth={1.75} />
+              <span>Observe</span>
+            </Link>
+          ) : null}
+          {canReports ? (
+            <Link
+              href="/reports/daily"
+              className={`flex flex-col items-center gap-0.5 rounded-lg px-2.5 py-1 ${
+                pathname === "/reports/daily" ? "text-[#1B1361] font-bold" : "text-[#55536B]"
+              }`}
+            >
+              <ClipboardCheck className="h-4 w-4" strokeWidth={1.75} />
+              <span>Daily</span>
+            </Link>
+          ) : null}
+          {canReports || canTracker ? (
+            <Link
+              href="/actions"
+              className={`flex flex-col items-center gap-0.5 rounded-lg px-2.5 py-1 ${
+                pathname === "/actions" ? "text-[#1B1361] font-bold" : "text-[#55536B]"
+              }`}
+            >
+              <CheckSquare className="h-4 w-4" strokeWidth={1.75} />
+              <span>Actions</span>
+            </Link>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            className="flex flex-col items-center gap-0.5 rounded-lg px-2.5 py-1 text-[#55536B]"
+          >
+            <Menu className="h-4 w-4" strokeWidth={1.75} />
+            <span>Menu</span>
+          </button>
+        </nav>
       </div>
 
       {/* Cmd+K / Ctrl+K Global Command Search Modal */}

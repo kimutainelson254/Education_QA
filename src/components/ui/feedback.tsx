@@ -6,10 +6,12 @@ import {
   AlertCircle,
   ArrowDownRight,
   ArrowUpRight,
+  CheckCircle2,
   ExternalLink,
   FileText,
   Inbox,
   Info,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { AnimatedNumber, SpotlightCard } from "./motion-primitives";
@@ -413,6 +415,50 @@ export function ConfirmDialog({
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Accessible toast with aria-live polite announcement and optional Undo action. */
+export function ToastBanner({
+  message,
+  undoLabel = "Undo",
+  onUndo,
+  onDismiss,
+}: {
+  message: string;
+  undoLabel?: string;
+  onUndo?: () => void;
+  onDismiss?: () => void;
+}) {
+  if (!message) return null;
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="no-print fixed bottom-16 lg:bottom-5 right-5 z-50 flex max-w-md items-center gap-3 rounded-2xl border border-[#CFE5AE] bg-[#1B1361] px-4 py-3 text-xs font-medium text-white shadow-xl"
+    >
+      <CheckCircle2 className="h-4 w-4 shrink-0 text-[#8BBD42]" strokeWidth={2} />
+      <span className="flex-1 leading-relaxed">{message}</span>
+      {onUndo ? (
+        <button
+          type="button"
+          onClick={onUndo}
+          className="rounded-lg bg-[#C9A227] px-2.5 py-1 text-[11px] font-bold text-[#1B1361] hover:opacity-95"
+        >
+          {undoLabel}
+        </button>
+      ) : null}
+      {onDismiss ? (
+        <button
+          type="button"
+          aria-label="Dismiss notification"
+          onClick={onDismiss}
+          className="rounded-lg p-1 text-white/75 hover:bg-white/10 hover:text-white"
+        >
+          <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+        </button>
+      ) : null}
     </div>
   );
 }

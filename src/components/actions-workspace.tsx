@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, CheckSquare, ShieldAlert } from "lucide-react";
+import { CheckCircle2, CheckSquare, Download, ShieldAlert } from "lucide-react";
 import { countWords } from "@/lib/qa/rules";
-import { EmptyState, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
+import { EmptyState, SkeletonCard, StatusBadge, ToastBanner, UxErrorBanner } from "./ui/feedback";
 
 interface ActionItemRow {
   id: string;
@@ -213,6 +213,14 @@ export function ActionsWorkspace() {
             <option value="close_open">Close all my open items</option>
             <option value="close_all">Close all eligible items</option>
           </select>
+
+          <a
+            href="/api/exports?type=actions"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+          >
+            <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+            Export CSV
+          </a>
         </div>
       </div>
 
@@ -434,6 +442,8 @@ export function ActionsWorkspace() {
           </table>
         </div>
       )}
+
+      <ToastBanner message={notice} onDismiss={() => setNotice("")} />
     </div>
   );
 }

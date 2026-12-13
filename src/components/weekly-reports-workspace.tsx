@@ -8,7 +8,9 @@ import {
   Printer,
   Trash2,
 } from "lucide-react";
-import { EmptyState, InfoTip, PdfLink, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
+import { EmptyState, InfoTip, PdfLink, SkeletonCard, StatusBadge, ToastBanner, UxErrorBanner } from "./ui/feedback";
+
+const WEEKLY_DRAFT_KEY = "quaso_weekly_draft_v1";
 
 interface NewActionDraft {
   category: string;
@@ -120,6 +122,49 @@ export function WeeklyReportsWorkspace() {
     void loadWeek();
   }, [loadWeek]);
 
+  // Restore offline Weekly draft if present
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(WEEKLY_DRAFT_KEY);
+      if (!raw) return;
+      const d = JSON.parse(raw) as Record<string, string>;
+      if (d.operationalOverview) setOperationalOverview(d.operationalOverview);
+      if (d.systemicWeaknesses) setSystemicWeaknesses(d.systemicWeaknesses);
+      if (d.trainingConducted) setTrainingConducted(d.trainingConducted);
+      if (d.pacingCurriculum) setPacingCurriculum(d.pacingCurriculum);
+      if (d.recommendations) setRecommendations(d.recommendations);
+      if (d.commendations) setCommendations(d.commendations);
+    } catch {
+      // ignore invalid stored draft
+    }
+  }, []);
+
+  // Persist Weekly narrative draft locally while typing
+  useEffect(() => {
+    try {
+      const payload = {
+        operationalOverview,
+        systemicWeaknesses,
+        trainingConducted,
+        pacingCurriculum,
+        recommendations,
+        commendations,
+      };
+      if (Object.values(payload).some((v) => v.trim().length > 0)) {
+        localStorage.setItem(WEEKLY_DRAFT_KEY, JSON.stringify(payload));
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [
+    operationalOverview,
+    systemicWeaknesses,
+    trainingConducted,
+    pacingCurriculum,
+    recommendations,
+    commendations,
+  ]);
+
   function addActionDraft() {
     setNewActions((prev) => [
       ...prev,
@@ -161,6 +206,11 @@ export function WeeklyReportsWorkspace() {
       const json = (await res.json()) as { message?: string; error?: string };
       if (!res.ok) throw new Error(json.error || "Could not submit weekly report.");
       setNotice(json.message || "Weekly report saved.");
+      try {
+        localStorage.removeItem(WEEKLY_DRAFT_KEY);
+      } catch {
+        // ignore
+      }
       setNewActions([]);
       await loadWeek(weekStart);
     } catch (err) {

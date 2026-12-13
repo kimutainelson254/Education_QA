@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   BookOpen,
+  Download,
   ExternalLink,
   Eye,
   Info,
@@ -242,6 +243,14 @@ export function ObservationsWorkspace() {
               <option value="amber">Developing (50–84%)</option>
               <option value="red">Red Flag (&lt;50%)</option>
             </select>
+
+            <a
+              href="/api/exports?type=observations"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+            >
+              <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Export CSV
+            </a>
           </div>
 
           {errorMsg ? (
