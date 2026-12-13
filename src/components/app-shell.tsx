@@ -272,7 +272,7 @@ export function AppShell({
           );
         })}
 
-        {/* Quick Actions card inspired by Nexora layout (App A + App B dual entry) */}
+        {/* Quick Actions card */}
         <div className="mx-1 rounded-2xl border border-white/15 bg-white/8 p-3.5 space-y-2">
           <div className="flex items-center justify-between text-[11px] font-bold text-[#F6E4A7]">
             <span>Quick actions</span>
@@ -286,7 +286,7 @@ export function AppShell({
                 className="flex items-center gap-2 rounded-xl bg-[#C9A227] px-3 py-2 text-xs font-bold text-[#1B1361] hover:opacity-95"
               >
                 <Plus className="h-3.5 w-3.5" strokeWidth={2} />
-                Observe lesson (App B)
+                Observe Lesson
               </Link>
             ) : null}
             {canReports ? (
@@ -296,7 +296,7 @@ export function AppShell({
                 className="flex items-center gap-2 rounded-xl bg-white/12 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20"
               >
                 <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
-                Daily report (App A)
+                Daily Report
               </Link>
             ) : null}
             {canReports ? (
@@ -478,14 +478,14 @@ export function AppShell({
                     onClick={() => setSearchOpen(false)}
                     className="block rounded-xl px-3 py-2 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
                   >
-                    Launch Lesson Observation Rubric (App B)
+                    Observe Lesson
                   </Link>
                   <Link
                     href="/reports/daily"
                     onClick={() => setSearchOpen(false)}
                     className="block rounded-xl px-3 py-2 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
                   >
-                    File Daily Visit or Non-Observation Report (App A)
+                    Daily Report (Visit or Non-Observation)
                   </Link>
                   <Link
                     href="/actions"

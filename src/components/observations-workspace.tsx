@@ -120,18 +120,30 @@ export function ObservationsWorkspace() {
 
   return (
     <div className="space-y-6">
-      {/* Header + Dual-Tab Switcher (Explorer vs Live App B Observation Rubric) */}
+      {/* Header + Dual-Tab Switcher (New observation vs Observation records) */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-serif text-2xl font-bold text-[#1B1361]">
             Lesson observations
           </h1>
           <p className="text-sm text-[#55536B]">
-            Inspect classroom rubric breakdowns or launch the live Observation Rubric form (App B).
+            Launch the classroom rubric to record a lesson observation or inspect saved records.
           </p>
         </div>
 
         <div className="inline-flex rounded-2xl border border-[#E4E6F0] bg-white p-1.5 shadow-sm text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setActiveTab("rubric")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 transition-colors ${
+              activeTab === "rubric"
+                ? "bg-[#C9A227] text-[#1B1361]"
+                : "text-[#55536B] hover:bg-[#FDF8E7]"
+            }`}
+          >
+            <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
+            New observation
+          </button>
           <button
             type="button"
             onClick={() => setActiveTab("explorer")}
@@ -143,18 +155,6 @@ export function ObservationsWorkspace() {
           >
             <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />
             Observation records ({total})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("rubric")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 transition-colors ${
-              activeTab === "rubric"
-                ? "bg-[#C9A227] text-[#1B1361]"
-                : "text-[#55536B] hover:bg-[#FDF8E7]"
-            }`}
-          >
-            <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
-            New observation (App B)
           </button>
         </div>
       </div>

@@ -8,7 +8,12 @@ import {
   Printer,
   Sparkles,
 } from "lucide-react";
-import { CampusBarChart, ScoreBandsDonutChart } from "./ui/charts";
+import {
+  AvgScoreHorizontalChart,
+  LessonsObservedHorizontalChart,
+  ScoreBandsColumnChart,
+  ShareOfObservationsDonutChart,
+} from "./ui/charts";
 import { InfoTip, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
 
 interface ObserverStatRow {
@@ -143,10 +148,125 @@ export function ObserversWorkspace() {
     }
   }
 
+  function drawChartPanelPng(
+    ctx: CanvasRenderingContext2D,
+    ox: number,
+    oy: number,
+    pw: number,
+    ph: number,
+    chartNum: 1 | 2 | 3 | 4,
+    title: string,
+    caption: string
+  ) {
+    ctx.fillStyle = "#FAFAFD";
+    ctx.fillRect(ox, oy, pw, ph);
+    ctx.strokeStyle = "#E4E6F0";
+    ctx.strokeRect(ox, oy, pw, ph);
+    ctx.fillStyle = "#1B1361";
+    ctx.font = "bold 14px Georgia, serif";
+    ctx.fillText(title, ox + 16, oy + 26);
+
+    const items = campusStats.slice(0, 7);
+    if (chartNum === 1 || chartNum === 4) {
+      const left = ox + 210;
+      const barWMax = pw - 275;
+      const maxVal = chartNum === 1 ? Math.max(1, ...items.map((x) => x.lessons)) : 100;
+      items.forEach((it, idx) => {
+        const y = oy + 46 + idx * 32;
+        const val = chartNum === 1 ? it.lessons : it.avgPct;
+        const bw = Math.max(6, Math.round((val / maxVal) * barWMax));
+        ctx.fillStyle = "#18153A";
+        ctx.font = "600 11px sans-serif";
+        ctx.fillText(it.campus.slice(0, 28), ox + 16, y + 14);
+        ctx.fillStyle =
+          chartNum === 1
+            ? "#1B1361"
+            : it.avgPct >= 85
+              ? "#8BBD42"
+              : it.avgPct < 75
+                ? "#B42318"
+                : "#1B1361";
+        ctx.fillRect(left, y, bw, 18);
+        ctx.fillStyle = "#1B1361";
+        ctx.font = "bold 11px sans-serif";
+        ctx.fillText(chartNum === 1 ? String(val) : `${val}%`, left + bw + 6, y + 14);
+      });
+    } else if (chartNum === 2) {
+      const pal = ["#1B1361", "#8BBD42", "#C9A227", "#2B2180", "#5A8D1D", "#7A5F0A", "#4338CA"];
+      const tot = items.reduce((s, x) => s + x.lessons, 0) || 1;
+      let ang = -Math.PI / 2;
+      const cx = ox + 105;
+      const cy = oy + 150;
+      items.forEach((it, i) => {
+        const sl = (it.lessons / tot) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, 78, ang, ang + sl);
+        ctx.closePath();
+        ctx.fillStyle = pal[i % pal.length];
+        ctx.fill();
+        ang += sl;
+      });
+      ctx.beginPath();
+      ctx.arc(cx, cy, 42, 0, Math.PI * 2);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fill();
+      ctx.fillStyle = "#1B1361";
+      ctx.font = "bold 16px sans-serif";
+      ctx.fillText(String(totalLessons), cx - 10, cy + 6);
+      items.forEach((it, i) => {
+        const ly = oy + 54 + i * 28;
+        ctx.fillStyle = pal[i % pal.length];
+        ctx.fillRect(ox + 210, ly, 12, 12);
+        ctx.fillStyle = "#18153A";
+        ctx.font = "600 11px sans-serif";
+        ctx.fillText(`${it.campus.slice(0, 26)} (${Math.round((it.lessons / tot) * 100)}%)`, ox + 228, ly + 10);
+      });
+    } else {
+      const bandItems = [
+        { lbl: "Green (≥85%)", val: bands.green, col: "#8BBD42" },
+        { lbl: "Developing", val: bands.amber, col: "#C9A227" },
+        { lbl: "Red (<50%)", val: bands.red, col: "#B42318" },
+      ];
+      const maxB = Math.max(1, ...bandItems.map((b) => b.val));
+      bandItems.forEach((b, i) => {
+        const x = ox + 75 + i * 150;
+        const bh = Math.max(4, Math.round((b.val / maxB) * 145));
+        const y = oy + 215 - bh;
+        ctx.fillStyle = b.col;
+        ctx.fillRect(x, y, 76, bh);
+        ctx.fillStyle = "#18153A";
+        ctx.font = "bold 12px sans-serif";
+        ctx.fillText(String(b.val), x + 28, y - 6);
+        ctx.font = "600 11px sans-serif";
+        ctx.fillText(b.lbl, x, oy + 235);
+      });
+    }
+
+    ctx.fillStyle = "#374151";
+    ctx.font = "11px sans-serif";
+    ctx.fillText(caption.slice(0, 82), ox + 16, oy + ph - 16);
+  }
+
+  function downloadSinglePng(chartNum: 1 | 2 | 3 | 4, title: string, caption: string) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 360;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    drawChartPanelPng(ctx, 16, 16, 608, 328, chartNum, title, caption);
+    const link = document.createElement("a");
+    link.download = `elm_chart_${chartNum}_${campus || "all"}.png`;
+    link.href = canvas.toDataURL("image/png");
+    link.click();
+  }
+
   function downloadCombinedPng() {
     const canvas = document.createElement("canvas");
-    canvas.width = 1100;
-    canvas.height = 680;
+    canvas.width = 1280;
+    canvas.height = 860;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.fillStyle = "#FFFFFF";
@@ -154,34 +274,40 @@ export function ObserversWorkspace() {
     ctx.fillStyle = "#1B1361";
     ctx.fillRect(0, 0, canvas.width, 64);
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = "bold 22px Georgia, serif";
+    ctx.font = "bold 20px Georgia, serif";
     ctx.fillText(
       `ELM QUASO · Observer & Campus Analytics (${campus || "All Campuses"})`,
-      28,
+      24,
       40
     );
     ctx.fillStyle = "#18153A";
-    ctx.font = "15px sans-serif";
-    ctx.fillText(instantNarrative.slice(0, 115), 28, 102);
-    if (instantNarrative.length > 115) ctx.fillText(instantNarrative.slice(115, 230), 28, 124);
+    ctx.font = "13px sans-serif";
+    ctx.fillText(instantNarrative.slice(0, 140), 24, 92);
+    if (instantNarrative.length > 140) ctx.fillText(instantNarrative.slice(140, 280), 24, 112);
 
-    // Draw campus horizontal bars cleanly onto PNG
-    campusStats.slice(0, 10).forEach((c, idx) => {
-      const y = 165 + idx * 46;
-      ctx.fillStyle = "#18153A";
-      ctx.font = "13px sans-serif";
-      ctx.fillText(c.campus, 28, y + 18);
-      ctx.fillStyle = "#EEEDF7";
-      ctx.fillRect(320, y, 520, 26);
-      ctx.fillStyle = c.avgPct >= 85 ? "#15803D" : c.avgPct < 50 ? "#B42318" : "#1B1361";
-      ctx.fillRect(320, y, Math.round((c.avgPct / 100) * 520), 26);
+    const cap1 = campusStats[0]
+      ? `${totalLessons} lessons observed across ${campusStats.length} units. Leader: ${campusStats[0].campus} (${campusStats[0].lessons}).`
+      : "No matching data.";
+    const cap2 = campusStats[0]
+      ? `${campusStats[0].campus} accounts for ${Math.round((campusStats[0].lessons / Math.max(1, totalLessons)) * 100)}% of observations (${campusStats[0].lessons} of ${totalLessons}).`
+      : "No matching data.";
+    const cap3 = `Band totals: ${bands.green} Green (≥85%), ${bands.amber} Developing (50–84%), ${bands.red} Red (<50%).`;
+    const best = [...campusStats].sort((a, b) => b.avgPct - a.avgPct)[0];
+    const cap4 = best ? `Highest mean score: ${best.campus} (${best.avgPct}%).` : "No matching data.";
+
+    drawChartPanelPng(ctx, 24, 132, 604, 330, 1, "1. Lessons Observed", cap1);
+    drawChartPanelPng(ctx, 652, 132, 604, 330, 2, "2. Share of Observations", cap2);
+    drawChartPanelPng(ctx, 24, 482, 604, 330, 3, "3. Score Band Distribution", cap3);
+    drawChartPanelPng(ctx, 652, 482, 604, 330, 4, "4. Average Score (%)", cap4);
+
+    if (aiNarrative) {
       ctx.fillStyle = "#1B1361";
-      ctx.font = "bold 13px sans-serif";
-      ctx.fillText(`${c.avgPct}% (${c.lessons} obs)`, 855, y + 18);
-    });
+      ctx.font = "italic 12px sans-serif";
+      ctx.fillText(`AI Summary: ${aiNarrative.slice(0, 145)}`, 24, 840);
+    }
 
     const link = document.createElement("a");
-    link.download = `elm_observers_${campus || "all"}.png`;
+    link.download = `elm_observers_all_charts_${campus || "all"}.png`;
     link.href = canvas.toDataURL("image/png");
     link.click();
   }
@@ -327,20 +453,139 @@ export function ObserversWorkspace() {
             ) : null}
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-3">
-            <div className="lg:col-span-2 rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-3">
-              <h2 className="font-serif text-base font-bold text-[#1B1361]">
-                Average score % by campus unit
-              </h2>
-              <CampusBarChart data={campusStats} />
-            </div>
-            <div className="rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-3">
-              <h2 className="font-serif text-base font-bold text-[#1B1361]">
-                Score bands share
-              </h2>
-              <ScoreBandsDonutChart green={bands.green} amber={bands.amber} red={bands.red} />
-            </div>
-          </div>
+          {(() => {
+            const cap1 = campusStats[0]
+              ? `${totalLessons} lessons observed across ${campusStats.length} units. Leader: ${campusStats[0].campus} (${campusStats[0].lessons}).`
+              : "No matching observations for the current filter.";
+            const cap2 = campusStats[0]
+              ? `${campusStats[0].campus} accounts for ${Math.round((campusStats[0].lessons / Math.max(1, totalLessons)) * 100)}% of observations (${campusStats[0].lessons} of ${totalLessons}).`
+              : "No matching observations for the current filter.";
+            const cap3 = `Band totals: ${bands.green} Green (≥85%), ${bands.amber} Developing (50–84%), ${bands.red} Red (<50%).`;
+            const best = [...campusStats].sort((a, b) => b.avgPct - a.avgPct)[0];
+            const cap4 = best
+              ? `Highest mean score: ${best.campus} (${best.avgPct}%). Green = ≥85%, Navy = 75–84%, Red = <75%.`
+              : "No matching observations for the current filter.";
+
+            return (
+              <div className="grid gap-4 lg:grid-cols-2">
+                {/* Chart 1: Lessons Observed (Horizontal) */}
+                <div className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-serif text-sm font-bold text-[#1B1361]">
+                      1. Lessons Observed
+                    </h2>
+                    <div className="no-print flex gap-1.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => downloadSinglePng(1, "1. Lessons Observed", cap1)}
+                        className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                      >
+                        PNG
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                      >
+                        PDF
+                      </button>
+                    </div>
+                  </div>
+                  <LessonsObservedHorizontalChart data={campusStats} />
+                  <p className="rounded-lg border-l-4 border-[#1B1361] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
+                    {cap1}
+                  </p>
+                </div>
+
+                {/* Chart 2: Share of Observations (Donut) */}
+                <div className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-serif text-sm font-bold text-[#1B1361]">
+                      2. Share of Observations
+                    </h2>
+                    <div className="no-print flex gap-1.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => downloadSinglePng(2, "2. Share of Observations", cap2)}
+                        className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                      >
+                        PNG
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                      >
+                        PDF
+                      </button>
+                    </div>
+                  </div>
+                  <ShareOfObservationsDonutChart data={campusStats} />
+                  <p className="rounded-lg border-l-4 border-[#8BBD42] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
+                    {cap2}
+                  </p>
+                </div>
+
+                {/* Chart 3: Score Band Distribution (Columns) */}
+                <div className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-serif text-sm font-bold text-[#1B1361]">
+                      3. Score Band Distribution
+                    </h2>
+                    <div className="no-print flex gap-1.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => downloadSinglePng(3, "3. Score Band Distribution", cap3)}
+                        className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                      >
+                        PNG
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                      >
+                        PDF
+                      </button>
+                    </div>
+                  </div>
+                  <ScoreBandsColumnChart green={bands.green} amber={bands.amber} red={bands.red} />
+                  <p className="rounded-lg border-l-4 border-[#C9A227] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
+                    {cap3}
+                  </p>
+                </div>
+
+                {/* Chart 4: Average Score % (Horizontal) */}
+                <div className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-serif text-sm font-bold text-[#1B1361]">
+                      4. Average Score (%)
+                    </h2>
+                    <div className="no-print flex gap-1.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => downloadSinglePng(4, "4. Average Score (%)", cap4)}
+                        className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                      >
+                        PNG
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                      >
+                        PDF
+                      </button>
+                    </div>
+                  </div>
+                  <AvgScoreHorizontalChart data={campusStats} />
+                  <p className="rounded-lg border-l-4 border-[#1B1361] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
+                    {cap4}
+                  </p>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Fuzzy Spelling Merge Suggestions (HOD only) */}
           {canEdit && suggestions.length > 0 ? (
