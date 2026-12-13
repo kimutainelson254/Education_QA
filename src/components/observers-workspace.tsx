@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   BarChart3,
   Building2,
@@ -25,8 +26,14 @@ import {
   AvgScoreHorizontalChart,
   LessonsObservedHorizontalChart,
   ScoreBandsDonutChart,
+  SHARE_PALETTE,
   ShareOfObservationsDonutChart,
+  scoreBandColor,
 } from "./ui/charts";
+import {
+  ObserversPrintReport,
+  type ObserversPrintScope,
+} from "./observers-print-report";
 import {
   EmptyState,
   InfoTip,
@@ -101,6 +108,7 @@ export function ObserversWorkspace() {
   const [removingObserver, setRemovingObserver] = useState<ObserverStatRow | null>(null);
   const [deleteObsRecords, setDeleteObsRecords] = useState(true);
   const [busyMutation, setBusyMutation] = useState(false);
+  const [printChartScope, setPrintChartScope] = useState<ObserversPrintScope>("all");
 
   const chartExportRef = useRef<HTMLDivElement | null>(null);
 
@@ -215,6 +223,48 @@ export function ObserversWorkspace() {
     }
   }
 
+  function wrapCanvasText(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    maxWidth: number,
+    maxLines: number
+  ): string[] {
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return [];
+    const lines: string[] = [];
+    let current = words[0];
+    for (let i = 1; i < words.length; i += 1) {
+      const next = `${current} ${words[i]}`;
+      if (ctx.measureText(next).width <= maxWidth) {
+        current = next;
+      } else {
+        lines.push(current);
+        current = words[i];
+        if (lines.length >= maxLines - 1) {
+          // Fit remainder cleanly onto the final line with ellipsis only if needed
+          const rest = [current, ...words.slice(i + 1)].join(" ");
+          let clipped = rest;
+          while (ctx.measureText(clipped).width > maxWidth && clipped.length > 4) {
+            clipped = `${clipped.slice(0, -4).trimEnd()}…`;
+          }
+          lines.push(clipped);
+          return lines;
+        }
+      }
+    }
+    lines.push(current);
+    return lines;
+  }
+
+  function fitCanvasText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+    if (ctx.measureText(text).width <= maxWidth) return text;
+    let s = text;
+    while (s.length > 3 && ctx.measureText(`${s}…`).width > maxWidth) {
+      s = s.slice(0, -1);
+    }
+    return `${s.trimEnd()}…`;
+  }
+
   function drawChartPanelPng(
     ctx: CanvasRenderingContext2D,
     ox: number,
@@ -235,40 +285,20 @@ export function ObserversWorkspace() {
     ctx.font = "bold 14px Georgia, serif";
     ctx.fillText(title, ox + 16, oy + 26);
 
-    const campusPalette = [
-      "#1B1361",
-      "#2B6CB0",
-      "#4D7C0F",
-      "#CA8A04",
-      "#B91C1C",
-      "#7E22CE",
-      "#0D9488",
-      "#D97706",
-      "#2563EB",
-      "#15803D",
-      "#BE185D",
-      "#4338CA",
-    ];
     const items = campusStats.slice(0, 12);
     if (chartNum === 1 || chartNum === 4) {
       const maxVal = chartNum === 1 ? Math.max(1, ...items.map((i) => i.lessons)) : 100;
-      const left = ox + 210;
-      const barWMax = pw - 260;
+      const left = ox + 215;
+      const barWMax = pw - 275;
       items.forEach((it, idx) => {
-        const y = oy + 46 + idx * 19;
+        const y = oy + 44 + idx * 19;
         const val = chartNum === 1 ? it.lessons : it.avgPct;
         const bw = Math.max(4, Math.round((val / maxVal) * barWMax));
         ctx.fillStyle = "#18153A";
         ctx.font = "10.5px sans-serif";
-        ctx.fillText(it.campus.slice(0, 30), ox + 16, y + 11);
+        ctx.fillText(fitCanvasText(ctx, it.campus, 190), ox + 16, y + 11);
         ctx.fillStyle =
-          chartNum === 1
-            ? campusPalette[idx % campusPalette.length]
-            : val >= 85
-              ? "#4D7C0F"
-              : val < 50
-                ? "#B91C1C"
-                : "#CA8A04";
+          chartNum === 1 ? SHARE_PALETTE[idx % SHARE_PALETTE.length] : scoreBandColor(val);
         ctx.fillRect(left, y, bw, 13);
         ctx.fillStyle = "#1B1361";
         ctx.font = "bold 10.5px sans-serif";
@@ -276,33 +306,41 @@ export function ObserversWorkspace() {
       });
     } else if (chartNum === 2) {
       const tot = Math.max(1, items.reduce((s, i) => s + i.lessons, 0));
-      const cx = ox + 120;
+      const cx = ox + 115;
       const cy = oy + 150;
-      const r = 74;
+      const r = 72;
       let startAngle = -Math.PI / 2;
-      items.slice(0, 12).forEach((it, idx) => {
+      items.forEach((it, idx) => {
         const slice = (it.lessons / tot) * Math.PI * 2;
         ctx.beginPath();
         ctx.moveTo(cx, cy);
         ctx.arc(cx, cy, r, startAngle, startAngle + slice);
         ctx.closePath();
-        ctx.fillStyle = campusPalette[idx % campusPalette.length];
+        ctx.fillStyle = SHARE_PALETTE[idx % SHARE_PALETTE.length];
         ctx.fill();
         startAngle += slice;
       });
       ctx.beginPath();
-      ctx.arc(cx, cy, 42, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 40, 0, Math.PI * 2);
       ctx.fillStyle = "#FFFFFF";
       ctx.fill();
-      items.slice(0, 10).forEach((it, idx) => {
-        const ly = oy + 52 + idx * 19;
-        ctx.fillStyle = campusPalette[idx % campusPalette.length];
-        ctx.fillRect(ox + 225, ly, 10, 10);
+      ctx.fillStyle = "#1B1361";
+      ctx.font = "bold 15px Georgia, serif";
+      const totalLabel = String(totalLessons);
+      const tw = ctx.measureText(totalLabel).width;
+      ctx.fillText(totalLabel, cx - tw / 2, cy + 4);
+
+      const rowStep = items.length > 10 ? 18 : 20;
+      items.forEach((it, idx) => {
+        const ly = oy + 44 + idx * rowStep;
+        ctx.fillStyle = SHARE_PALETTE[idx % SHARE_PALETTE.length];
+        ctx.fillRect(ox + 210, ly, 10, 10);
         ctx.fillStyle = "#18153A";
         ctx.font = "10.5px sans-serif";
+        const pct = Math.round((it.lessons / tot) * 100);
         ctx.fillText(
-          `${it.campus.slice(0, 26)} — ${it.lessons} (${Math.round((it.lessons / tot) * 100)}%)`,
-          ox + 242,
+          `${fitCanvasText(ctx, it.campus, 210)} — ${it.lessons} (${pct}%)`,
+          ox + 226,
           ly + 9
         );
       });
@@ -333,7 +371,9 @@ export function ObserversWorkspace() {
       ctx.fill();
       ctx.fillStyle = "#1B1361";
       ctx.font = "bold 16px Georgia, serif";
-      ctx.fillText(String(totalLessons), cx - 12, cy + 5);
+      const totalStr = String(totalLessons);
+      const tw = ctx.measureText(totalStr).width;
+      ctx.fillText(totalStr, cx - tw / 2, cy + 5);
 
       bandRows.forEach((b, idx) => {
         const ly = oy + 108 + idx * 32;
@@ -350,10 +390,10 @@ export function ObserversWorkspace() {
     ctx.fillRect(ox + 10, oy + ph - 44, pw - 20, 34);
     ctx.fillStyle = "#374151";
     ctx.font = "11px sans-serif";
-    ctx.fillText(caption.slice(0, 82), ox + 16, oy + ph - 28);
-    if (caption.length > 82) {
-      ctx.fillText(caption.slice(82, 164), ox + 16, oy + ph - 16);
-    }
+    const capLines = wrapCanvasText(ctx, caption, pw - 36, 2);
+    capLines.forEach((line, idx) => {
+      ctx.fillText(line, ox + 16, oy + ph - 28 + idx * 13);
+    });
   }
 
   function downloadSinglePng(chartNum: 1 | 2 | 3 | 4, title: string, caption: string) {
@@ -373,25 +413,41 @@ export function ObserversWorkspace() {
 
   function downloadCombinedPng() {
     const canvas = document.createElement("canvas");
-    canvas.width = 1280;
-    canvas.height = 860;
+    const width = 1280;
+    const measureCtx = canvas.getContext("2d");
+    if (!measureCtx) return;
+
+    measureCtx.font = "12.5px sans-serif";
+    const summaryLines = wrapCanvasText(measureCtx, instantNarrative, width - 48, 2);
+    measureCtx.font = "italic 12px sans-serif";
+    const aiLines = aiNarrative
+      ? wrapCanvasText(measureCtx, `AI Summary: ${aiNarrative}`, width - 48, 3)
+      : [];
+
+    const gridTop = 78 + summaryLines.length * 18 + 8;
+    const footerHeight = aiLines.length > 0 ? aiLines.length * 17 + 22 : 16;
+    canvas.width = width;
+    canvas.height = gridTop + 332 + 18 + 332 + footerHeight;
+
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.fillStyle = "#FFFFFF";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = "#1B1361";
-    ctx.fillRect(0, 0, canvas.width, 64);
+    ctx.fillRect(0, 0, canvas.width, 60);
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = "bold 20px Georgia, serif";
+    ctx.font = "bold 19px Georgia, serif";
     ctx.fillText(
-      `ELM Quality Assurance · Observer & Campus Analytics (${campus || "All Campuses"})`,
+      `ELM International Schools · Observer & Campus Analytics (${campus || "All Campuses"})`,
       24,
-      40
+      37
     );
+
     ctx.fillStyle = "#18153A";
-    ctx.font = "13px sans-serif";
-    ctx.fillText(instantNarrative.slice(0, 140), 24, 92);
-    if (instantNarrative.length > 140) ctx.fillText(instantNarrative.slice(140, 280), 24, 112);
+    ctx.font = "12.5px sans-serif";
+    summaryLines.forEach((line, idx) => {
+      ctx.fillText(line, 24, 82 + idx * 18);
+    });
 
     const cap1 = campusStats[0]
       ? `${totalLessons} lessons observed across ${campusStats.length} units. Leader: ${campusStats[0].campus} (${campusStats[0].lessons}).`
@@ -405,21 +461,36 @@ export function ObserversWorkspace() {
       ? `Highest mean score: ${best.campus} (${best.avgPct}%). Green = >= 85%, Amber = 50–84%, Red = < 50%.`
       : "No matching data.";
 
-    drawChartPanelPng(ctx, 24, 132, 604, 330, 1, "1. Lessons Observed", cap1);
-    drawChartPanelPng(ctx, 652, 132, 604, 330, 2, "2. Share of Observations", cap2);
-    drawChartPanelPng(ctx, 24, 482, 604, 330, 3, "3. Score Band Distribution", cap3);
-    drawChartPanelPng(ctx, 652, 482, 604, 330, 4, "4. Average Score (%)", cap4);
+    drawChartPanelPng(ctx, 24, gridTop, 606, 332, 1, "1. Lessons Observed", cap1);
+    drawChartPanelPng(ctx, 650, gridTop, 606, 332, 2, "2. Share of Observations", cap2);
+    drawChartPanelPng(ctx, 24, gridTop + 350, 606, 332, 3, "3. Score Band Distribution", cap3);
+    drawChartPanelPng(ctx, 650, gridTop + 350, 606, 332, 4, "4. Average Score (%)", cap4);
 
-    if (aiNarrative) {
+    if (aiLines.length > 0) {
       ctx.fillStyle = "#1B1361";
       ctx.font = "italic 12px sans-serif";
-      ctx.fillText(`AI Summary: ${aiNarrative.slice(0, 145)}`, 24, 840);
+      const aiBaseY = gridTop + 350 + 332 + 22;
+      aiLines.forEach((line, idx) => {
+        ctx.fillText(line, 24, aiBaseY + idx * 17);
+      });
     }
 
     const link = document.createElement("a");
     link.download = `${sanitizeDownloadName(`ELM_QA_Observers_All_Charts_${campus || "All_Campuses"}`)}.png`;
     link.href = canvas.toDataURL("image/png");
     link.click();
+  }
+
+  function printChartsWithScope(nextScope: ObserversPrintScope, fileLabel: string) {
+    flushSync(() => {
+      setPrintChartScope(nextScope);
+    });
+    const reset = () => {
+      setPrintChartScope("all");
+    };
+    window.addEventListener("afterprint", reset, { once: true });
+    printWithTitle(fileLabel, "landscape");
+    window.setTimeout(reset, 4500);
   }
 
   async function mergeSpelling(keepName: string, mergeAliasName: string) {
@@ -529,7 +600,16 @@ export function ObserversWorkspace() {
           ) : null}
           <button
             type="button"
-            onClick={() => printWithTitle(observersPdfName, printOrientationMode)}
+            onClick={() =>
+              tab === "charts"
+                ? printChartsWithScope("all", observersPdfName)
+                : printWithTitle(observersPdfName, printOrientationMode)
+            }
+            title={
+              tab === "charts"
+                ? "Save or print all 4 charts on a single 2×2 landscape PDF page"
+                : "Save or print this view as PDF"
+            }
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B1361] px-3.5 py-2 text-xs font-semibold text-white"
           >
             <Printer className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -721,19 +801,19 @@ export function ObserversWorkspace() {
 
       {errorMsg ? <UxErrorBanner title="Observer analytics error." reason={errorMsg} /> : null}
 
-      <PrintLetterhead
-        title={
-          tab === "campus"
-            ? "Campus Observation Summary"
-            : tab === "charts"
-              ? "Observers & Campus Visual Analytics"
+      {tab !== "charts" ? (
+        <PrintLetterhead
+          title={
+            tab === "campus"
+              ? "Campus Observation Summary"
               : tab === "unobserved"
                 ? "Active Teachers Not Yet Observed"
                 : "Observer Activity Leaderboard"
-        }
-        subtitle={`${campus || "All campuses"} · ${observer || "All observers"}`}
-        meta={`Range: ${from ? formatDateDMY(from) : "All dates"} – ${to ? formatDateDMY(to) : "Present"}`}
-      />
+          }
+          subtitle={`${campus || "All campuses"} · ${observer || "All observers"}`}
+          meta={`Range: ${from ? formatDateDMY(from) : "All dates"} – ${to ? formatDateDMY(to) : "Present"}`}
+        />
+      ) : null}
 
       {loading ? (
         <SkeletonCard rows={6} />
@@ -887,171 +967,219 @@ export function ObserversWorkspace() {
 
           {/* Tab 3: Graphics & Charts */}
           {tab === "charts" ? (
-            <div ref={chartExportRef} className="space-y-6">
-              {/* Narrative Explanation Card */}
-              <div className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-serif text-base font-bold text-[#1B1361]">
-                    Chart explanation &amp; figures summary
-                  </h2>
-                  <button
-                    type="button"
-                    disabled={loadingAi}
-                    onClick={() => void generateAiSummary()}
-                    className="no-print inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-[#EEEDF7] px-3 py-1.5 text-xs font-bold text-[#1B1361]"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    {loadingAi ? "Generating AI..." : "Generate AI narrative"}
-                  </button>
-                </div>
-                <p className="text-xs leading-relaxed text-[#18153A]">{instantNarrative}</p>
-                {aiNarrative ? (
-                  <p className="rounded-xl bg-[#F6F7FB] p-3 text-xs leading-relaxed text-[#1B1361]">
-                    <strong>AI Narrative:</strong> {aiNarrative}
-                  </p>
-                ) : null}
-              </div>
+            (() => {
+              const cap1 = campusStats[0]
+                ? `${totalLessons} lessons observed across ${campusStats.length} units. Leader: ${campusStats[0].campus} (${campusStats[0].lessons}).`
+                : "No matching observations for the current filter.";
+              const cap2 = campusStats[0]
+                ? `${campusStats[0].campus} accounts for ${Math.round((campusStats[0].lessons / Math.max(1, totalLessons)) * 100)}% of observations (${campusStats[0].lessons} of ${totalLessons}).`
+                : "No matching observations for the current filter.";
+              const cap3 = `Band totals: ${bands.green} Green (>= 85%), ${bands.amber} Amber (50–84%), ${bands.red} Red (< 50%).`;
+              const best = [...campusStats].sort((a, b) => b.avgPct - a.avgPct)[0];
+              const cap4 = best
+                ? `Highest mean score: ${best.campus} (${best.avgPct}%). Green = >= 85%, Amber = 50–84%, Red = < 50%.`
+                : "No matching observations for the current filter.";
 
-              {(() => {
-                const cap1 = campusStats[0]
-                  ? `${totalLessons} lessons observed across ${campusStats.length} units. Leader: ${campusStats[0].campus} (${campusStats[0].lessons}).`
-                  : "No matching observations for the current filter.";
-                const cap2 = campusStats[0]
-                  ? `${campusStats[0].campus} accounts for ${Math.round((campusStats[0].lessons / Math.max(1, totalLessons)) * 100)}% of observations (${campusStats[0].lessons} of ${totalLessons}).`
-                  : "No matching observations for the current filter.";
-                const cap3 = `Band totals: ${bands.green} Green (>= 85%), ${bands.amber} Amber (50–84%), ${bands.red} Red (< 50%).`;
-                const best = [...campusStats].sort((a, b) => b.avgPct - a.avgPct)[0];
-                const cap4 = best
-                  ? `Highest mean score: ${best.campus} (${best.avgPct}%). Green = >= 85%, Amber = 50–84%, Red = < 50%.`
-                  : "No matching observations for the current filter.";
+              return (
+                <>
+                  {/* Unified 1-page 2x2 A4 landscape sheet (or chosen single chart) used ONLY when printing */}
+                  <ObserversPrintReport
+                    scope={printChartScope}
+                    campusLabel={campus || "All campuses"}
+                    observerLabel={observer || "All observers"}
+                    rangeLabel={`${from ? formatDateDMY(from) : "All dates"} – ${to ? formatDateDMY(to) : "Present"}`}
+                    totalLessons={totalLessons}
+                    bands={bands}
+                    campusStats={campusStats}
+                    instantNarrative={instantNarrative}
+                    aiNarrative={aiNarrative}
+                    captions={{ c1: cap1, c2: cap2, c3: cap3, c4: cap4 }}
+                  />
 
-                return (
-                  <div className="grid gap-4 lg:grid-cols-2">
-                    {/* Chart 1 */}
-                    <div className="print-avoid-break rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <h2 className="font-serif text-sm font-bold text-[#1B1361]">
-                          1. Lessons Observed
+                  <div ref={chartExportRef} className="no-print space-y-6">
+                    {/* Narrative Explanation Card */}
+                    <div className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h2 className="font-serif text-base font-bold text-[#1B1361]">
+                          Chart explanation &amp; figures summary
                         </h2>
-                        <div className="no-print flex gap-1.5 text-[11px]">
-                          <button
-                            type="button"
-                            onClick={() => downloadSinglePng(1, "1. Lessons Observed", cap1)}
-                            className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-                          >
-                            PNG
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => printWithTitle(observersPdfName, "landscape")}
-                            className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-                          >
-                            PDF
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          disabled={loadingAi}
+                          onClick={() => void generateAiSummary()}
+                          className="no-print inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-[#EEEDF7] px-3 py-1.5 text-xs font-bold text-[#1B1361]"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          {loadingAi ? "Generating AI..." : "Generate AI narrative"}
+                        </button>
                       </div>
-                      <LessonsObservedHorizontalChart data={campusStats} />
-                      <p className="rounded-lg border-l-4 border-[#1B1361] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
-                        {cap1}
-                      </p>
+                      <p className="text-xs leading-relaxed text-[#18153A]">{instantNarrative}</p>
+                      {aiNarrative ? (
+                        <p className="rounded-xl bg-[#F6F7FB] p-3 text-xs leading-relaxed text-[#1B1361]">
+                          <strong>AI Narrative:</strong> {aiNarrative}
+                        </p>
+                      ) : null}
                     </div>
 
-                    {/* Chart 2 */}
-                    <div className="print-avoid-break rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <h2 className="font-serif text-sm font-bold text-[#1B1361]">
-                          2. Share of Observations
-                        </h2>
-                        <div className="no-print flex gap-1.5 text-[11px]">
-                          <button
-                            type="button"
-                            onClick={() => downloadSinglePng(2, "2. Share of Observations", cap2)}
-                            className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-                          >
-                            PNG
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => printWithTitle(observersPdfName, "landscape")}
-                            className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-                          >
-                            PDF
-                          </button>
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      {/* Chart 1 */}
+                      <div className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <h2 className="font-serif text-sm font-bold text-[#1B1361]">
+                            1. Lessons Observed
+                          </h2>
+                          <div className="no-print flex gap-1.5 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => downloadSinglePng(1, "1. Lessons Observed", cap1)}
+                              className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                            >
+                              PNG
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                printChartsWithScope(
+                                  1,
+                                  `ELM_QA_Observer_Chart_1_${campus || "All_Campuses"}${
+                                    from ? `_${formatDateDMY(from)}` : ""
+                                  }`
+                                )
+                              }
+                              title="Download only Chart 1 as a 1-page landscape PDF"
+                              className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                            >
+                              PDF
+                            </button>
+                          </div>
                         </div>
+                        <LessonsObservedHorizontalChart data={campusStats} />
+                        <p className="rounded-lg border-l-4 border-[#1B1361] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
+                          {cap1}
+                        </p>
                       </div>
-                      <ShareOfObservationsDonutChart data={campusStats} />
-                      <p className="rounded-lg border-l-4 border-[#8BBD42] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
-                        {cap2}
-                      </p>
-                    </div>
 
-                    {/* Chart 3 */}
-                    <div className="print-avoid-break rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <h2 className="font-serif text-sm font-bold text-[#1B1361]">
-                          3. Score Band Distribution
-                        </h2>
-                        <div className="no-print flex gap-1.5 text-[11px]">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              downloadSinglePng(3, "3. Score Band Distribution", cap3)
-                            }
-                            className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-                          >
-                            PNG
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => printWithTitle(observersPdfName, "landscape")}
-                            className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-                          >
-                            PDF
-                          </button>
+                      {/* Chart 2 */}
+                      <div className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <h2 className="font-serif text-sm font-bold text-[#1B1361]">
+                            2. Share of Observations
+                          </h2>
+                          <div className="no-print flex gap-1.5 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => downloadSinglePng(2, "2. Share of Observations", cap2)}
+                              className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                            >
+                              PNG
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                printChartsWithScope(
+                                  2,
+                                  `ELM_QA_Observer_Chart_2_${campus || "All_Campuses"}${
+                                    from ? `_${formatDateDMY(from)}` : ""
+                                  }`
+                                )
+                              }
+                              title="Download only Chart 2 as a 1-page landscape PDF"
+                              className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                            >
+                              PDF
+                            </button>
+                          </div>
                         </div>
+                        <ShareOfObservationsDonutChart data={campusStats} />
+                        <p className="rounded-lg border-l-4 border-[#8BBD42] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
+                          {cap2}
+                        </p>
                       </div>
-                      <ScoreBandsDonutChart
-                        green={bands.green}
-                        amber={bands.amber}
-                        red={bands.red}
-                      />
-                      <p className="rounded-lg border-l-4 border-[#C9A227] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
-                        {cap3}
-                      </p>
-                    </div>
 
-                    {/* Chart 4 */}
-                    <div className="print-avoid-break rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <h2 className="font-serif text-sm font-bold text-[#1B1361]">
-                          4. Average Score (%)
-                        </h2>
-                        <div className="no-print flex gap-1.5 text-[11px]">
-                          <button
-                            type="button"
-                            onClick={() => downloadSinglePng(4, "4. Average Score (%)", cap4)}
-                            className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-                          >
-                            PNG
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => printWithTitle(observersPdfName, "landscape")}
-                            className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-                          >
-                            PDF
-                          </button>
+                      {/* Chart 3 */}
+                      <div className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <h2 className="font-serif text-sm font-bold text-[#1B1361]">
+                            3. Score Band Distribution
+                          </h2>
+                          <div className="no-print flex gap-1.5 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                downloadSinglePng(3, "3. Score Band Distribution", cap3)
+                              }
+                              className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                            >
+                              PNG
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                printChartsWithScope(
+                                  3,
+                                  `ELM_QA_Observer_Chart_3_${campus || "All_Campuses"}${
+                                    from ? `_${formatDateDMY(from)}` : ""
+                                  }`
+                                )
+                              }
+                              title="Download only Chart 3 as a 1-page landscape PDF"
+                              className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                            >
+                              PDF
+                            </button>
+                          </div>
                         </div>
+                        <ScoreBandsDonutChart
+                          green={bands.green}
+                          amber={bands.amber}
+                          red={bands.red}
+                        />
+                        <p className="rounded-lg border-l-4 border-[#C9A227] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
+                          {cap3}
+                        </p>
                       </div>
-                      <AvgScoreHorizontalChart data={campusStats} />
-                      <p className="rounded-lg border-l-4 border-[#C9A227] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
-                        {cap4}
-                      </p>
+
+                      {/* Chart 4 */}
+                      <div className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <h2 className="font-serif text-sm font-bold text-[#1B1361]">
+                            4. Average Score (%)
+                          </h2>
+                          <div className="no-print flex gap-1.5 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => downloadSinglePng(4, "4. Average Score (%)", cap4)}
+                              className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                            >
+                              PNG
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                printChartsWithScope(
+                                  4,
+                                  `ELM_QA_Observer_Chart_4_${campus || "All_Campuses"}${
+                                    from ? `_${formatDateDMY(from)}` : ""
+                                  }`
+                                )
+                              }
+                              title="Download only Chart 4 as a 1-page landscape PDF"
+                              className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                            >
+                              PDF
+                            </button>
+                          </div>
+                        </div>
+                        <AvgScoreHorizontalChart data={campusStats} />
+                        <p className="rounded-lg border-l-4 border-[#C9A227] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
+                          {cap4}
+                        </p>
+                      </div>
                     </div>
                   </div>
-                );
-              })()}
-            </div>
+                </>
+              );
+            })()
           ) : null}
 
           {/* Tab 4: Not Observed Teachers */}

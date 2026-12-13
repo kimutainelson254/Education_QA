@@ -224,7 +224,7 @@ export function CampusBarChart({
   );
 }
 
-const SHARE_PALETTE = [
+export const SHARE_PALETTE = [
   "#1B1361",
   "#2B6CB0",
   "#4D7C0F",
@@ -238,6 +238,13 @@ const SHARE_PALETTE = [
   "#BE185D",
   "#4338CA",
 ];
+
+/** Returns ELM quality band colour for a percentage score: Green (>=85%), Red (<50%), Amber (50-84%). */
+export function scoreBandColor(avgPct: number): string {
+  if (avgPct >= 85) return "#4D7C0F";
+  if (avgPct < 50) return "#B91C1C";
+  return "#CA8A04";
+}
 
 /**
  * Chart 1: Horizontal bar chart of lessons observed per campus unit (distinct matching campus colours).
@@ -483,13 +490,7 @@ export function AvgScoreHorizontalChart({
             {data.map((entry) => (
               <Cell
                 key={entry.campus}
-                fill={
-                  entry.avgPct >= 85
-                    ? "#4D7C0F"
-                    : entry.avgPct < 50
-                      ? "#B91C1C"
-                      : "#CA8A04"
-                }
+                fill={scoreBandColor(entry.avgPct)}
               />
             ))}
             <LabelList
