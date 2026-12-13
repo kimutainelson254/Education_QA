@@ -11,6 +11,7 @@ import {
   GitMerge,
   Printer,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Users,
@@ -89,12 +90,14 @@ export function ObserversWorkspace() {
   const [notice, setNotice] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
-  // Tidy observer names modal state
-  const [tidyOpen, setTidyOpen] = useState(false);
+  // Manage observers modal state (Tidy / Merge names + Remove unauthorised observer)
+  const [manageOpen, setManageOpen] = useState(false);
+  const [manageTab, setManageTab] = useState<"merge" | "remove">("merge");
   const [manualKeep, setManualKeep] = useState("");
   const [manualAlias, setManualAlias] = useState("");
+  const [removeTargetName, setRemoveTargetName] = useState("");
 
-  // Remove unauthorized observer dialog state
+  // Remove unauthorized observer confirmation dialog state
   const [removingObserver, setRemovingObserver] = useState<ObserverStatRow | null>(null);
   const [deleteObsRecords, setDeleteObsRecords] = useState(true);
   const [busyMutation, setBusyMutation] = useState(false);
@@ -463,6 +466,8 @@ export function ObserversWorkspace() {
       );
       setRemovingObserver(null);
       if (observer === removingObserver.name) setObserver("");
+      setRemoveTargetName("");
+      setManageOpen(false);
       await load();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not remove observer.");
@@ -620,15 +625,18 @@ export function ObserversWorkspace() {
             {canEdit ? (
               <button
                 type="button"
-                onClick={() => setTidyOpen(true)}
-                className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 font-bold ${
+                onClick={() => {
+                  setManageTab("merge");
+                  setManageOpen(true);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 font-bold ${
                   suggestions.length > 0
                     ? "border-[#EBDDA8] bg-[#FDF9EE] text-[#8A5300]"
                     : "border-[#D4D6E4] bg-white text-[#1B1361] hover:bg-[#EEEDF7]"
                 }`}
               >
-                <GitMerge className="h-3.5 w-3.5" strokeWidth={1.75} />
-                Tidy observer names
+                <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Manage observers
                 {suggestions.length > 0 ? ` (${suggestions.length})` : ""}
               </button>
             ) : null}
@@ -749,7 +757,7 @@ export function ObserversWorkspace() {
                       <th className="p-3 text-center">Bands (G / A / R)</th>
                       <th className="p-3 text-right">Teachers</th>
                       <th className="p-3 text-right">Last observation</th>
-                      {canEdit ? <th className="no-print p-3 text-right">Manage</th> : null}
+                      <th className="no-print p-3 text-right">Charts</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E4E6F0]">
@@ -775,32 +783,18 @@ export function ObserversWorkspace() {
                         <td className="p-3 text-right tabular-nums text-[#55536B]">
                           {formatDateDMY(o.lastDate)}
                         </td>
-                        {canEdit ? (
-                          <td className="no-print p-3 text-right whitespace-nowrap space-x-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setObserver(o.name);
-                                setTab("charts");
-                              }}
-                              className="rounded-lg border border-[#D4D6E4] px-2.5 py-1 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
-                            >
-                              Charts
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDeleteObsRecords(true);
-                                setRemovingObserver(o);
-                              }}
-                              title={`Remove ${o.name} from D1 database`}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#F1B7B1] bg-[#FDECEA] px-2.5 py-1 font-semibold text-[#B42318] hover:bg-[#FADBD8]"
-                            >
-                              <Trash2 className="h-3 w-3" strokeWidth={1.75} />
-                              Remove
-                            </button>
-                          </td>
-                        ) : null}
+                        <td className="no-print p-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setObserver(o.name);
+                              setTab("charts");
+                            }}
+                            className="rounded-lg border border-[#D4D6E4] bg-white px-2.5 py-1 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+                          >
+                            Charts
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -1130,11 +1124,11 @@ export function ObserversWorkspace() {
         </>
       )}
 
-      {/* Tidy Observer Names Modal (Fuzzy suggestions + manual merge) */}
-      {tidyOpen && canEdit ? (
+      {/* Manage Observers Modal (Merge duplicate spellings + Remove unauthorised observer) */}
+      {manageOpen && canEdit ? (
         <div
           className="no-print fixed inset-0 z-50 flex items-center justify-center bg-[#18153A]/55 p-4 backdrop-blur-[2px]"
-          onClick={() => setTidyOpen(false)}
+          onClick={() => setManageOpen(false)}
         >
           <div
             role="dialog"
@@ -1145,16 +1139,16 @@ export function ObserversWorkspace() {
             <div className="flex items-start justify-between gap-3 border-b border-[#E4E6F0] pb-3">
               <div>
                 <h2 className="font-serif text-lg font-bold text-[#1B1361] flex items-center gap-2">
-                  <GitMerge className="h-4 w-4" strokeWidth={1.75} />
-                  Tidy observer names
+                  <SlidersHorizontal className="h-4 w-4" strokeWidth={1.75} />
+                  Manage observers
                 </h2>
                 <p className="text-[#55536B] mt-0.5">
-                  Merge duplicate or misspelled observer names so counts roll up accurately.
+                  Tidy duplicate observer spellings or safely remove an unauthorised observer from the database.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setTidyOpen(false)}
+                onClick={() => setManageOpen(false)}
                 aria-label="Close"
                 className="rounded-xl border border-[#E4E6F0] p-1.5 text-[#55536B]"
               >
@@ -1162,85 +1156,163 @@ export function ObserversWorkspace() {
               </button>
             </div>
 
-            {suggestions.length > 0 ? (
-              <div className="rounded-xl border border-[#F3D9A6] bg-[#FDF9EE] p-4 space-y-2.5">
-                <p className="font-bold text-[#8A5300]">
-                  Suggested spelling matches ({suggestions.length})
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {suggestions.map((s, idx) => (
+            <div className="flex gap-1.5 rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-1 font-bold">
+              <button
+                type="button"
+                onClick={() => setManageTab("merge")}
+                className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 transition-colors ${
+                  manageTab === "merge"
+                    ? "bg-[#1B1361] text-white"
+                    : "text-[#55536B] hover:text-[#1B1361]"
+                }`}
+              >
+                <GitMerge className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Merge / Tidy names
+              </button>
+              <button
+                type="button"
+                onClick={() => setManageTab("remove")}
+                className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 transition-colors ${
+                  manageTab === "remove"
+                    ? "bg-[#B42318] text-white"
+                    : "text-[#55536B] hover:text-[#B42318]"
+                }`}
+              >
+                <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Remove observer
+              </button>
+            </div>
+
+            {manageTab === "merge" ? (
+              <div className="space-y-4">
+                {suggestions.length > 0 ? (
+                  <div className="rounded-xl border border-[#F3D9A6] bg-[#FDF9EE] p-4 space-y-2.5">
+                    <p className="font-bold text-[#8A5300]">
+                      Suggested spelling matches ({suggestions.length})
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {suggestions.map((s, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          disabled={busyMutation}
+                          onClick={() => void mergeSpelling(s.primary, s.candidate)}
+                          className="rounded-xl border border-[#EBDDA8] bg-white px-3 py-1.5 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+                        >
+                          Merge &ldquo;{s.candidate}&rdquo; → &ldquo;{s.primary}&rdquo;
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="rounded-xl border border-[#CFE5AE] bg-[#EEF6E2] p-3 text-[#24400A] font-medium">
+                    No automatic spelling duplicates detected. Use the manual merge below if two names belong to the same observer.
+                  </p>
+                )}
+
+                <div className="space-y-3 border-t border-[#E4E6F0] pt-4">
+                  <p className="font-bold text-[#1B1361]">Manual merge</p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="space-y-1 font-semibold">
+                      Keep name
+                      <select
+                        value={manualKeep}
+                        onChange={(e) => setManualKeep(e.target.value)}
+                        className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 font-normal"
+                      >
+                        <option value="">Select observer...</option>
+                        {observerOptions.map((o) => (
+                          <option key={o} value={o}>
+                            {o}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1 font-semibold">
+                      Duplicate spelling to merge in
+                      <select
+                        value={manualAlias}
+                        onChange={(e) => setManualAlias(e.target.value)}
+                        className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 font-normal"
+                      >
+                        <option value="">Select duplicate...</option>
+                        {observerOptions
+                          .filter((o) => o !== manualKeep)
+                          .map((o) => (
+                            <option key={o} value={o}>
+                              {o}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="flex justify-end gap-2">
                     <button
-                      key={idx}
                       type="button"
-                      disabled={busyMutation}
-                      onClick={() => void mergeSpelling(s.primary, s.candidate)}
-                      className="rounded-xl border border-[#EBDDA8] bg-white px-3 py-1.5 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+                      onClick={() => setManageOpen(false)}
+                      className="rounded-xl border border-[#D4D6E4] px-4 py-2 font-semibold text-[#55536B]"
                     >
-                      Merge &ldquo;{s.candidate}&rdquo; → &ldquo;{s.primary}&rdquo;
+                      Close
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      disabled={busyMutation || !manualKeep || !manualAlias}
+                      onClick={() => void mergeSpelling(manualKeep, manualAlias)}
+                      className="rounded-xl bg-[#1B1361] px-4 py-2 font-bold text-white disabled:opacity-50"
+                    >
+                      {busyMutation ? "Merging..." : "Merge spellings"}
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : (
-              <p className="rounded-xl border border-[#CFE5AE] bg-[#EEF6E2] p-3 text-[#24400A] font-medium">
-                No automatic spelling duplicates detected. Use the manual merge below if two names belong to the same observer.
-              </p>
-            )}
+              <div className="space-y-4">
+                <p className="text-[#374151] leading-relaxed">
+                  Select an unauthorised or invalid observer entry below to remove it from the directory and optionally delete its submitted observations from D1. Keeping removal inside this menu prevents accidental deletion on the main leaderboard.
+                </p>
 
-            <div className="space-y-3 border-t border-[#E4E6F0] pt-4">
-              <p className="font-bold text-[#1B1361]">Manual merge</p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="space-y-1 font-semibold">
-                  Keep name
+                <label className="block space-y-1 font-semibold">
+                  Observer to remove
                   <select
-                    value={manualKeep}
-                    onChange={(e) => setManualKeep(e.target.value)}
+                    value={removeTargetName}
+                    onChange={(e) => setRemoveTargetName(e.target.value)}
                     className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 font-normal"
                   >
-                    <option value="">Select observer...</option>
-                    {observerOptions.map((o) => (
-                      <option key={o} value={o}>
-                        {o}
+                    <option value="">Select an observer...</option>
+                    {observerStats.map((o) => (
+                      <option key={o.name} value={o.name}>
+                        {o.name} ({o.lessons} observation{o.lessons === 1 ? "" : "s"})
                       </option>
                     ))}
                   </select>
                 </label>
-                <label className="space-y-1 font-semibold">
-                  Duplicate spelling to merge in
-                  <select
-                    value={manualAlias}
-                    onChange={(e) => setManualAlias(e.target.value)}
-                    className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 font-normal"
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setManageOpen(false)}
+                    className="rounded-xl border border-[#D4D6E4] px-4 py-2 font-semibold text-[#55536B]"
                   >
-                    <option value="">Select duplicate...</option>
-                    {observerOptions
-                      .filter((o) => o !== manualKeep)
-                      .map((o) => (
-                        <option key={o} value={o}>
-                          {o}
-                        </option>
-                      ))}
-                  </select>
-                </label>
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!removeTargetName}
+                    onClick={() => {
+                      const picked = observerStats.find((o) => o.name === removeTargetName);
+                      if (picked) {
+                        setDeleteObsRecords(true);
+                        setRemovingObserver(picked);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#B42318] px-4 py-2 font-bold text-white disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    Continue to remove...
+                  </button>
+                </div>
               </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setTidyOpen(false)}
-                  className="rounded-xl border border-[#D4D6E4] px-4 py-2 font-semibold text-[#55536B]"
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  disabled={busyMutation || !manualKeep || !manualAlias}
-                  onClick={() => void mergeSpelling(manualKeep, manualAlias)}
-                  className="rounded-xl bg-[#1B1361] px-4 py-2 font-bold text-white disabled:opacity-50"
-                >
-                  {busyMutation ? "Merging..." : "Merge spellings"}
-                </button>
-              </div>
-            </div>
+            )}
           </div>
         </div>
       ) : null}
