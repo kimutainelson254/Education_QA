@@ -12,6 +12,7 @@ import {
   EmptyState,
   InfoTip,
   PdfLink,
+  PrintLetterhead,
   SkeletonCard,
   StatusBadge,
   UxErrorBanner,
@@ -221,6 +222,12 @@ export function MonthlyReportsWorkspace() {
           nextStep="Review your monthly summary and priority actions below."
         />
       ) : null}
+
+      <PrintLetterhead
+        title="QUASO Monthly Quality Assurance Report"
+        subtitle={`Comparison against ${prevMonth || "previous month"}`}
+        meta={`Month: ${month}`}
+      />
 
       {loading ? (
         <SkeletonCard rows={5} />

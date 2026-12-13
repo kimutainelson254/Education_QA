@@ -8,7 +8,6 @@ import {
   ChevronLeft,
   ChevronRight,
   FileImage,
-  FileText,
   MapPin,
   Pencil,
   Plus,
@@ -23,8 +22,8 @@ import {
   EmptyState,
   InfoTip,
   PdfLink,
+  PrintLetterhead,
   SkeletonCard,
-  StatusBadge,
   UxErrorBanner,
 } from "./ui/feedback";
 
@@ -65,13 +64,6 @@ function shortDayName(iso: string): string {
   const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const dow = new Date(`${iso}T00:00:00Z`).getUTCDay();
   return names[dow] || "";
-}
-
-function fileBadgeLabel(sectionVisited: string | null, source: string | null): string {
-  if (sectionVisited === "Uploaded Image") return "Image";
-  if (sectionVisited === "Uploaded PDF") return "PDF";
-  if (source === "DocxUpload" || sectionVisited === "Uploaded Document") return "Doc";
-  return "File";
 }
 
 export function WorkplansWorkspace() {
@@ -211,11 +203,6 @@ export function WorkplansWorkspace() {
     return byOfficerDay;
   }, [officers, rows]);
 
-  const uploadedWeekFiles = useMemo(
-    () => rows.filter((r) => Boolean(r.fileUrl)),
-    [rows]
-  );
-
   const selectedCampusSections = useMemo(() => {
     if (editCampus === "Main Office") return ["Office / Admin", "Departmental Meeting"];
     const found = campuses.find((c) => c.name === editCampus);
@@ -351,9 +338,26 @@ export function WorkplansWorkspace() {
   const todayInWeek = Boolean(today && days.includes(today));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 print:space-y-2">
+      <style>{`
+        @media print {
+          @page { size: A4 landscape; margin: 10mm; }
+        }
+      `}</style>
+
+      {/* Official ELM International Schools Letterhead (PDF / Print export only) */}
+      <PrintLetterhead
+        title="Weekly Workplans & Team Schedule"
+        subtitle={
+          weekStart && weekEnd
+            ? `Week: Sat ${formatDateDMY(weekStart)} – Thu ${formatDateDMY(weekEnd)}`
+            : undefined
+        }
+        meta={today ? `Printed ${formatDateDMY(today)}` : undefined}
+      />
+
       {/* Header & Primary Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="no-print flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex items-center">
             <h1 className="font-serif text-2xl font-bold text-[#1B1361]">
@@ -495,11 +499,11 @@ export function WorkplansWorkspace() {
           description="Click Prepare Workplan above to schedule days or build your monthly plan."
         />
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-[#E4E6F0] bg-white shadow-sm">
-          <table className="w-full min-w-[780px] lg:min-w-0 text-xs border-collapse">
+        <div className="print-scroll-visible overflow-x-auto rounded-2xl border border-[#E4E6F0] bg-white shadow-sm print:rounded-none print:shadow-none">
+          <table className="print-table-fit w-full min-w-[780px] lg:min-w-0 text-xs print:text-[10px] border-collapse">
             <thead>
               <tr className="border-b border-[#E4E6F0] bg-[#FAFBFD] text-left">
-                <th className="sticky left-0 z-10 w-36 bg-[#FAFBFD] p-3 font-serif text-xs font-bold text-[#1B1361] border-r border-[#E4E6F0]">
+                <th className="sticky left-0 z-10 w-36 print:w-[13%] bg-[#FAFBFD] p-3 print:p-2 font-serif text-xs print:text-[10px] font-bold text-[#1B1361] border-r border-[#E4E6F0]">
                   Officer
                 </th>
                 {days.map((dayIso) => {
@@ -507,27 +511,27 @@ export function WorkplansWorkspace() {
                   return (
                     <th
                       key={dayIso}
-                      className={`p-3.5 align-top border-r last:border-r-0 border-[#E4E6F0] ${
-                        isToday ? "bg-[#F2F8EC]" : ""
+                      className={`p-3.5 print:p-2 align-top border-r last:border-r-0 border-[#E4E6F0] ${
+                        isToday ? "bg-[#F2F8EC] print:bg-[#FAFBFD]" : ""
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
                         <span
-                          className={`font-serif text-sm font-bold ${
-                            isToday ? "text-[#2F6B17]" : "text-[#1B1361]"
+                          className={`font-serif text-sm print:text-[11px] font-bold ${
+                            isToday ? "text-[#2F6B17] print:text-[#1B1361]" : "text-[#1B1361]"
                           }`}
                         >
                           {shortDayName(dayIso)}
                         </span>
                         {isToday ? (
-                          <span className="rounded-full bg-[#8BBD42] px-2 py-0.5 text-[10px] font-extrabold text-[#24400A]">
+                          <span className="no-print rounded-full bg-[#8BBD42] px-2 py-0.5 text-[10px] font-extrabold text-[#24400A]">
                             Today
                           </span>
                         ) : null}
                       </div>
                       <p
-                        className={`mt-0.5 text-[11px] font-medium tabular-nums ${
-                          isToday ? "text-[#2F6B17]" : "text-[#55536B]"
+                        className={`mt-0.5 text-[11px] print:text-[9px] font-medium tabular-nums ${
+                          isToday ? "text-[#2F6B17] print:text-[#374151]" : "text-[#55536B]"
                         }`}
                       >
                         {formatDateDMY(dayIso)}
@@ -544,24 +548,26 @@ export function WorkplansWorkspace() {
                 return (
                   <tr
                     key={officer.email || officer.name}
-                    className={officer.isMe ? "bg-[#FCFDFE]" : "hover:bg-[#FAFBFD]"}
+                    className={`print-avoid-break ${
+                      officer.isMe ? "bg-[#FCFDFE] print:bg-white" : "hover:bg-[#FAFBFD]"
+                    }`}
                   >
                     <td
-                      className={`sticky left-0 z-10 p-3 align-top border-r border-[#E4E6F0] ${
-                        officer.isMe ? "bg-[#FCFDFE]" : "bg-white"
+                      className={`sticky left-0 z-10 p-3 print:p-2 align-top border-r border-[#E4E6F0] ${
+                        officer.isMe ? "bg-[#FCFDFE] print:bg-white" : "bg-white"
                       }`}
                     >
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-[#18153A] text-sm leading-tight">
+                        <span className="font-bold text-[#18153A] text-sm print:text-[10px] leading-tight">
                           {officer.name}
                         </span>
                         {officer.isMe ? (
-                          <span className="rounded-full border border-[#CFE5AE] bg-[#EEF6E2] px-2 py-0.5 text-[10px] font-extrabold text-[#24400A]">
+                          <span className="no-print rounded-full border border-[#CFE5AE] bg-[#EEF6E2] px-2 py-0.5 text-[10px] font-extrabold text-[#24400A]">
                             You
                           </span>
                         ) : null}
                       </div>
-                      <p className="mt-1 text-[11px] text-[#55536B]">
+                      <p className="mt-1 print:mt-0.5 text-[11px] print:text-[9px] text-[#55536B]">
                         {officer.role === "HOD" ? "Head of QA" : officer.section || officer.role}
                       </p>
                     </td>
@@ -575,15 +581,15 @@ export function WorkplansWorkspace() {
                       return (
                         <td
                           key={dayIso}
-                          className={`group p-2.5 align-top border-r last:border-r-0 border-[#E4E6F0] min-w-[112px] lg:min-w-0 ${
-                            isToday ? "bg-[#F4F9EE]/75" : ""
+                          className={`group p-2.5 print:p-1.5 align-top border-r last:border-r-0 border-[#E4E6F0] min-w-[112px] lg:min-w-0 ${
+                            isToday ? "bg-[#F4F9EE]/75 print:bg-white" : ""
                           }`}
                         >
                           {slot ? (
-                            <div className="space-y-1.5">
+                            <div className="space-y-1 print:space-y-0.5">
                               <div className="flex items-start justify-between gap-1.5">
                                 <span
-                                  className={`font-bold leading-snug ${
+                                  className={`font-bold leading-snug print:text-[10px] ${
                                     isOffice ? "text-[#374151]" : "text-[#1B1361]"
                                   }`}
                                 >
@@ -606,24 +612,15 @@ export function WorkplansWorkspace() {
                               </div>
 
                               {slot.sectionVisited ? (
-                                <p className="text-[11px] font-medium text-[#55536B]">
+                                <p className="text-[11px] print:text-[9px] font-medium text-[#55536B]">
                                   {slot.sectionVisited}
                                 </p>
                               ) : null}
 
                               {slot.focusNotes ? (
-                                <p className="text-[11px] leading-relaxed text-[#4B5563]">
+                                <p className="text-[11px] print:text-[9px] leading-relaxed print:leading-tight text-[#4B5563] break-words">
                                   {slot.focusNotes}
                                 </p>
-                              ) : null}
-
-                              {slot.fileUrl ? (
-                                <div className="pt-0.5">
-                                  <PdfLink
-                                    href={slot.fileUrl}
-                                    label={fileBadgeLabel(slot.sectionVisited, slot.source)}
-                                  />
-                                </div>
                               ) : null}
                             </div>
                           ) : (
@@ -655,35 +652,6 @@ export function WorkplansWorkspace() {
           </table>
         </div>
       )}
-
-      {/* Uploaded Workplan Attachments This Week (if any) */}
-      {uploadedWeekFiles.length > 0 ? (
-        <div className="no-print rounded-2xl border border-[#E4E6F0] bg-white p-4 shadow-sm space-y-2.5">
-          <h2 className="font-serif text-sm font-bold text-[#1B1361] flex items-center gap-1.5">
-            <FileText className="h-4 w-4" strokeWidth={1.75} />
-            Attached workplan files this week ({uploadedWeekFiles.length})
-          </h2>
-          <div className="flex flex-wrap gap-2 text-xs">
-            {uploadedWeekFiles.map((f) => (
-              <div
-                key={f.id}
-                className="flex items-center gap-2 rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] px-3 py-2"
-              >
-                <span className="font-semibold text-[#18153A]">{f.officerName}</span>
-                <span className="text-[#55536B] tabular-nums">
-                  ({formatDateDMY(f.workDate)})
-                </span>
-                {f.fileUrl ? (
-                  <PdfLink
-                    href={f.fileUrl}
-                    label={`Open ${fileBadgeLabel(f.sectionVisited, f.source)}`}
-                  />
-                ) : null}
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
 
       {/* Prepare Workplan Modal / Drawer (hidden behind the button until opened) */}
       {prepareOpen ? (

@@ -15,7 +15,7 @@ import {
   ScoreBandsDonutChart,
   ShareOfObservationsDonutChart,
 } from "./ui/charts";
-import { InfoTip, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
+import { InfoTip, PrintLetterhead, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
 
 interface ObserverStatRow {
   name: string;
@@ -462,6 +462,18 @@ export function ObserversWorkspace() {
 
       {errorMsg ? <UxErrorBanner title="Observer analytics error." reason={errorMsg} /> : null}
 
+      <PrintLetterhead
+        title="Observers & Campus Analytics Report"
+        subtitle={`${campus || "All campuses"} · ${observer || "All observers"}`}
+        meta={`Range: ${from ? formatDateDMY(from) : "All dates"} – ${to ? formatDateDMY(to) : "Present"}`}
+      />
+
+      <style>{`
+        @media print {
+          @page { size: A4 landscape; margin: 10mm; }
+        }
+      `}</style>
+
       {loading ? (
         <SkeletonCard rows={6} />
       ) : (
@@ -506,7 +518,7 @@ export function ObserversWorkspace() {
             return (
               <div className="grid gap-4 lg:grid-cols-2">
                 {/* Chart 1: Lessons Observed (Horizontal) */}
-                <div className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
+                <div className="print-avoid-break rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="font-serif text-sm font-bold text-[#1B1361]">
                       1. Lessons Observed
@@ -535,7 +547,7 @@ export function ObserversWorkspace() {
                 </div>
 
                 {/* Chart 2: Share of Observations (Donut) */}
-                <div className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
+                <div className="print-avoid-break rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="font-serif text-sm font-bold text-[#1B1361]">
                       2. Share of Observations
@@ -564,7 +576,7 @@ export function ObserversWorkspace() {
                 </div>
 
                 {/* Chart 3: Score Band Distribution (Columns) */}
-                <div className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
+                <div className="print-avoid-break rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="font-serif text-sm font-bold text-[#1B1361]">
                       3. Score Band Distribution
@@ -593,7 +605,7 @@ export function ObserversWorkspace() {
                 </div>
 
                 {/* Chart 4: Average Score % (Horizontal) */}
-                <div className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
+                <div className="print-avoid-break rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="font-serif text-sm font-bold text-[#1B1361]">
                       4. Average Score (%)

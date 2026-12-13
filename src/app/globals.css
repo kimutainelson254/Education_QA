@@ -30,20 +30,41 @@
   }
 }
 
-/* Clean A4 letterhead print rules for Daily, Weekly, Monthly and Workplan views */
+/* Clean A4 letterhead print rules for Daily, Weekly, Monthly, Compiler, Observers, EM & Workplan views */
 @media print {
   @page {
     size: A4 portrait;
-    margin: 14mm;
+    margin: 12mm;
   }
-  body {
+  html, body {
     background: #FFFFFF !important;
     color: #111827 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
-  .no-print {
+  aside, nav, header.no-print, .no-print {
     display: none !important;
   }
   .print-only {
     display: block !important;
+  }
+  main {
+    max-width: none !important;
+    width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .overflow-x-auto,
+  .print-scroll-visible {
+    overflow: visible !important;
+  }
+  .print-table-fit {
+    width: 100% !important;
+    min-width: 0 !important;
+    table-layout: fixed !important;
+  }
+  .print-avoid-break {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 }

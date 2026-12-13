@@ -29,6 +29,7 @@ import {
   EmptyState,
   InfoTip,
   PdfLink,
+  PrintLetterhead,
   SkeletonCard,
   StatusBadge,
   UxErrorBanner,
@@ -563,15 +564,13 @@ export function DailyReportsWorkspace() {
 
       <form onSubmit={submitForm} className="space-y-4">
         {/* Print Letterhead Header (visible on print) */}
-        <div className="hidden print-only border-b-2 border-[#1B1361] pb-3 mb-4">
-          <p className="font-serif text-lg font-bold text-[#1B1361]">
-            ELM INTERNATIONAL SCHOOLS — QUASO DAILY REPORT
-          </p>
-          <p className="text-xs text-[#55536B]">
-            Date: {formatDateDMY(visitDate)} · Mode:{" "}
-            {mode === "non_observation" ? "Non-Observation Visit" : "Observation Visit"}
-          </p>
-        </div>
+        <PrintLetterhead
+          title="QUASO Daily Visit Report"
+          subtitle={
+            mode === "non_observation" ? "Non-Observation Visit" : "Observation Visit"
+          }
+          meta={`Visit Date: ${formatDateDMY(visitDate)}`}
+        />
 
         {mode === "non_observation" ? (
           <div className="rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-5">

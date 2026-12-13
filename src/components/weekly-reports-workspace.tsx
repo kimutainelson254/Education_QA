@@ -9,7 +9,16 @@ import {
   Printer,
   Trash2,
 } from "lucide-react";
-import { EmptyState, InfoTip, PdfLink, SkeletonCard, StatusBadge, ToastBanner, UxErrorBanner } from "./ui/feedback";
+import {
+  EmptyState,
+  InfoTip,
+  PdfLink,
+  PrintLetterhead,
+  SkeletonCard,
+  StatusBadge,
+  ToastBanner,
+  UxErrorBanner,
+} from "./ui/feedback";
 
 const WEEKLY_DRAFT_KEY = "quaso_weekly_draft_v1";
 
@@ -267,6 +276,16 @@ export function WeeklyReportsWorkspace() {
           nextStep="Review the required sections below and submit again."
         />
       ) : null}
+
+      <PrintLetterhead
+        title="QUASO Weekly Quality Assurance Report"
+        subtitle={
+          reportMode === "non_obs"
+            ? "Non-Observation Week Summary"
+            : "Weekly Observations & Campus Summary"
+        }
+        meta={`Period: ${formatDateDMY(weekStart)} – ${formatDateDMY(weekEnd)}`}
+      />
 
       {loading ? (
         <SkeletonCard rows={6} />

@@ -265,7 +265,7 @@ export function InfoTip({ text, label = "More information" }: { text: string; la
   }, [open]);
 
   return (
-    <span ref={wrapRef} className="relative inline-flex items-center ml-1.5 align-middle">
+    <span ref={wrapRef} className="no-print relative inline-flex items-center ml-1.5 align-middle">
       <button
         type="button"
         aria-label={label}
@@ -451,6 +451,53 @@ export function ToastBanner({
           <X className="h-3.5 w-3.5" strokeWidth={1.75} />
         </button>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * Official ELM International Schools letterhead rendered only in PDF / print exports.
+ */
+export function PrintLetterhead({
+  title,
+  subtitle,
+  meta,
+}: {
+  title: string;
+  subtitle?: string;
+  meta?: string;
+}) {
+  return (
+    <div className="hidden print-only mb-4 border-b-2 border-[#1B1361] pb-3">
+      <div className="flex items-center justify-between gap-4 border-b border-[#C9A227] pb-2.5">
+        <div className="flex items-center gap-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/icons/elm-crest.png"
+            alt="ELM International Schools"
+            className="h-11 w-11 rounded-lg border border-[#E4E6F0] bg-white object-contain p-0.5"
+          />
+          <div>
+            <p className="font-serif text-base font-extrabold tracking-wide text-[#1B1361] uppercase leading-tight">
+              ELM International Schools
+            </p>
+            <p className="text-[11px] font-semibold tracking-wider text-[#7A5F0A] uppercase">
+              Quality Assurance &amp; Standards Office (QUASO)
+            </p>
+          </div>
+        </div>
+        {meta ? (
+          <div className="text-right text-[11px] font-medium text-[#374151] tabular-nums">
+            {meta}
+          </div>
+        ) : null}
+      </div>
+      <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-serif text-lg font-bold text-[#1B1361]">{title}</h2>
+        {subtitle ? (
+          <p className="text-xs font-medium text-[#374151] tabular-nums">{subtitle}</p>
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { formatDateTimeDMY } from "@/lib/qa/date-format";
+import { formatDateDMY, formatDateTimeDMY } from "@/lib/qa/date-format";
 import {
   CheckCircle2,
   Copy,
@@ -11,7 +11,7 @@ import {
   Save,
   Sparkles,
 } from "lucide-react";
-import { InfoTip, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
+import { InfoTip, PrintLetterhead, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
 
 interface EmCampusRow {
   campus: string;
@@ -266,14 +266,11 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
         </div>
       ) : summary ? (
         <>
-          <div className="hidden print:block border-b-2 border-[#1B1361] pb-3 mb-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#C9A227]">
-              ELM International Schools · Quality Assurance &amp; Standards Office
-            </p>
-            <h2 className="font-[family-name:var(--font-literata)] text-xl font-bold text-[#1B1361]">
-              Education Manager Monthly Report — {summary.month}
-            </h2>
-          </div>
+          <PrintLetterhead
+            title={`Education Manager Monthly Report — ${summary.month}`}
+            subtitle="Quality Assurance Monthly Departmental Summary"
+            meta={`Generated ${formatDateDMY(summary.generatedAt)}`}
+          />
 
           <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 print:grid-cols-4">
             <div className="rounded-2xl border border-[#E2E4EB] bg-white p-4">

@@ -3,7 +3,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { formatPeriodTextDMY } from "@/lib/qa/date-format";
 import { CheckCircle2, FileStack, Printer, Sparkles } from "lucide-react";
-import { InfoTip, PdfLink, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
+import {
+  InfoTip,
+  PdfLink,
+  PrintLetterhead,
+  SkeletonCard,
+  StatusBadge,
+  UxErrorBanner,
+} from "./ui/feedback";
 
 interface CompilerPreview {
   lessonsObserved: number;
@@ -205,6 +212,12 @@ export function CompilerWorkspace() {
         </div>
       ) : null}
       {errorMsg ? <UxErrorBanner title="Compiler error." reason={errorMsg} /> : null}
+
+      <PrintLetterhead
+        title="Consolidated QA Department Report"
+        subtitle={`${reportType} Departmental Compilation`}
+        meta={`Period: ${formatPeriodTextDMY(period)}`}
+      />
 
       {loading ? (
         <SkeletonCard rows={5} />
