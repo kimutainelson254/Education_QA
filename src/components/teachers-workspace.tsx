@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   CheckCircle2,
@@ -9,6 +10,7 @@ import {
   Search,
   Sparkles,
   UserCheck,
+  UserX,
 } from "lucide-react";
 import { EmptyState, InfoTip, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
 
@@ -375,6 +377,13 @@ export function TeachersWorkspace() {
             </button>
           ))}
         </div>
+        <Link
+          href="/people/observers?tab=unobserved"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-[#EBDDA8] bg-[#FDF9EE] px-3 py-2 font-semibold text-[#8A5300] hover:bg-[#FAF0CD]"
+        >
+          <UserX className="h-3.5 w-3.5" strokeWidth={1.75} />
+          Not observed
+        </Link>
       </div>
 
       {loading ? (

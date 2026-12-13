@@ -1,15 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { formatDateDMY } from "@/lib/qa/date-format";
-import { printWithTitle, sanitizeDownloadName } from "@/lib/qa/print";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  BarChart3,
+  Building2,
   CheckCircle2,
   Download,
+  Eye,
   GitMerge,
   Printer,
+  Search,
   Sparkles,
+  Trash2,
+  Users,
+  UserX,
+  X,
 } from "lucide-react";
+import { formatDateDMY } from "@/lib/qa/date-format";
+import { printWithTitle, sanitizeDownloadName } from "@/lib/qa/print";
+import { addDaysIso, todayNairobiIso, weekStartFor } from "@/lib/qa/rules";
 import {
   AvgScoreHorizontalChart,
   LessonsObservedHorizontalChart,
@@ -17,6 +27,7 @@ import {
   ShareOfObservationsDonutChart,
 } from "./ui/charts";
 import {
+  EmptyState,
   InfoTip,
   PrintLetterhead,
   PrintOrientation,
@@ -48,11 +59,17 @@ interface CampusStatRow {
   red: number;
 }
 
+type ObserversTab = "observer" | "campus" | "charts" | "unobserved";
+type PeriodPreset = "all" | "week" | "month" | "term" | "custom";
+
 export function ObserversWorkspace() {
+  const [tab, setTab] = useState<ObserversTab>("observer");
+  const [periodPreset, setPeriodPreset] = useState<PeriodPreset>("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [campus, setCampus] = useState("");
   const [observer, setObserver] = useState("");
+  const [unobservedQuery, setUnobservedQuery] = useState("");
 
   const [canEdit, setCanEdit] = useState(false);
   const [totalLessons, setTotalLessons] = useState(0);
@@ -71,7 +88,27 @@ export function ObserversWorkspace() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
-  const chartExportRef = useRef<HTMLDivElement>(null);
+
+  // Tidy observer names modal state
+  const [tidyOpen, setTidyOpen] = useState(false);
+  const [manualKeep, setManualKeep] = useState("");
+  const [manualAlias, setManualAlias] = useState("");
+
+  // Remove unauthorized observer dialog state
+  const [removingObserver, setRemovingObserver] = useState<ObserverStatRow | null>(null);
+  const [deleteObsRecords, setDeleteObsRecords] = useState(true);
+  const [busyMutation, setBusyMutation] = useState(false);
+
+  const chartExportRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    const t = sp.get("tab");
+    if (t === "observer" || t === "campus" || t === "charts" || t === "unobserved") {
+      setTab(t);
+    }
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -97,8 +134,8 @@ export function ObserversWorkspace() {
       };
       if (!res.ok) throw new Error(json.error || "Could not load observer statistics.");
       setCanEdit(Boolean(json.canEdit));
-      setTotalLessons(json.totalLessons ?? 0);
-      if (json.bands) setBands(json.bands);
+      setTotalLessons(json.totalLessons || 0);
+      setBands(json.bands || { green: 0, amber: 0, red: 0 });
       setCampusOptions(json.campusOptions || []);
       setObserverOptions(json.observerOptions || []);
       setObserverStats(json.observerStats || []);
@@ -116,7 +153,25 @@ export function ObserversWorkspace() {
     void load();
   }, [load]);
 
-  // Exact figure-based instant narrative summary matching user requirement (Turn 18)
+  function handlePresetChange(next: PeriodPreset) {
+    setPeriodPreset(next);
+    const today = todayNairobiIso();
+    if (next === "all") {
+      setFrom("");
+      setTo("");
+    } else if (next === "week") {
+      setFrom(weekStartFor(today));
+      setTo(today);
+    } else if (next === "month") {
+      setFrom(`${today.slice(0, 7)}-01`);
+      setTo(today);
+    } else if (next === "term") {
+      setFrom(addDaysIso(today, -89));
+      setTo(today);
+    }
+  }
+
+  // Exact figure-based instant narrative summary
   const instantNarrative = (() => {
     if (totalLessons === 0) return "No observations match the selected date range and filters.";
     const topCampus = campusStats[0];
@@ -167,15 +222,17 @@ export function ObserversWorkspace() {
     title: string,
     caption: string
   ) {
-    ctx.fillStyle = "#FAFAFD";
-    ctx.fillRect(ox, oy, pw, ph);
+    ctx.fillStyle = "#FFFFFF";
     ctx.strokeStyle = "#E4E6F0";
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(ox, oy, pw, ph);
     ctx.strokeRect(ox, oy, pw, ph);
+
     ctx.fillStyle = "#1B1361";
     ctx.font = "bold 14px Georgia, serif";
     ctx.fillText(title, ox + 16, oy + 26);
 
-    const pal = [
+    const campusPalette = [
       "#1B1361",
       "#2B6CB0",
       "#4D7C0F",
@@ -191,104 +248,109 @@ export function ObserversWorkspace() {
     ];
     const items = campusStats.slice(0, 12);
     if (chartNum === 1 || chartNum === 4) {
+      const maxVal = chartNum === 1 ? Math.max(1, ...items.map((i) => i.lessons)) : 100;
       const left = ox + 210;
-      const barWMax = pw - 275;
-      const maxVal = chartNum === 1 ? Math.max(1, ...items.map((x) => x.lessons)) : 100;
+      const barWMax = pw - 260;
       items.forEach((it, idx) => {
-        const y = oy + 44 + idx * 20;
+        const y = oy + 46 + idx * 19;
         const val = chartNum === 1 ? it.lessons : it.avgPct;
-        const bw = Math.max(6, Math.round((val / maxVal) * barWMax));
+        const bw = Math.max(4, Math.round((val / maxVal) * barWMax));
         ctx.fillStyle = "#18153A";
-        ctx.font = "600 10px sans-serif";
+        ctx.font = "10.5px sans-serif";
         ctx.fillText(it.campus.slice(0, 30), ox + 16, y + 11);
         ctx.fillStyle =
           chartNum === 1
-            ? pal[idx % pal.length]
-            : it.avgPct >= 85
+            ? campusPalette[idx % campusPalette.length]
+            : val >= 85
               ? "#4D7C0F"
-              : it.avgPct < 50
+              : val < 50
                 ? "#B91C1C"
                 : "#CA8A04";
         ctx.fillRect(left, y, bw, 13);
         ctx.fillStyle = "#1B1361";
-        ctx.font = "bold 10px sans-serif";
+        ctx.font = "bold 10.5px sans-serif";
         ctx.fillText(chartNum === 1 ? String(val) : `${val}%`, left + bw + 6, y + 11);
       });
     } else if (chartNum === 2) {
-      const tot = items.reduce((s, x) => s + x.lessons, 0) || 1;
-      let ang = -Math.PI / 2;
-      const cx = ox + 105;
+      const tot = Math.max(1, items.reduce((s, i) => s + i.lessons, 0));
+      const cx = ox + 120;
       const cy = oy + 150;
-      items.forEach((it, i) => {
-        const sl = (it.lessons / tot) * Math.PI * 2;
+      const r = 74;
+      let startAngle = -Math.PI / 2;
+      items.slice(0, 12).forEach((it, idx) => {
+        const slice = (it.lessons / tot) * Math.PI * 2;
         ctx.beginPath();
         ctx.moveTo(cx, cy);
-        ctx.arc(cx, cy, 78, ang, ang + sl);
+        ctx.arc(cx, cy, r, startAngle, startAngle + slice);
         ctx.closePath();
-        ctx.fillStyle = pal[i % pal.length];
+        ctx.fillStyle = campusPalette[idx % campusPalette.length];
         ctx.fill();
-        ang += sl;
+        startAngle += slice;
       });
       ctx.beginPath();
       ctx.arc(cx, cy, 42, 0, Math.PI * 2);
       ctx.fillStyle = "#FFFFFF";
       ctx.fill();
-      ctx.fillStyle = "#1B1361";
-      ctx.font = "bold 16px sans-serif";
-      ctx.fillText(String(totalLessons), cx - 12, cy + 6);
-      items.forEach((it, i) => {
-        const ly = oy + 42 + i * 20;
-        ctx.fillStyle = pal[i % pal.length];
-        ctx.fillRect(ox + 210, ly, 10, 10);
+      items.slice(0, 10).forEach((it, idx) => {
+        const ly = oy + 52 + idx * 19;
+        ctx.fillStyle = campusPalette[idx % campusPalette.length];
+        ctx.fillRect(ox + 225, ly, 10, 10);
         ctx.fillStyle = "#18153A";
-        ctx.font = "600 10px sans-serif";
+        ctx.font = "10.5px sans-serif";
         ctx.fillText(
           `${it.campus.slice(0, 26)} — ${it.lessons} (${Math.round((it.lessons / tot) * 100)}%)`,
-          ox + 226,
+          ox + 242,
           ly + 9
         );
       });
     } else {
-      const bandItems = [
-        { lbl: "Green (>= 85%)", val: bands.green, col: "#4D7C0F" },
-        { lbl: "Amber (50–84%)", val: bands.amber, col: "#CA8A04" },
-        { lbl: "Red (< 50%)", val: bands.red, col: "#B91C1C" },
+      const bandRows = [
+        { label: "Green (>= 85%)", val: bands.green, col: "#4D7C0F" },
+        { label: "Amber (50–84%)", val: bands.amber, col: "#CA8A04" },
+        { label: "Red (< 50%)", val: bands.red, col: "#B91C1C" },
       ];
-      const totB = Math.max(1, bands.green + bands.amber + bands.red);
-      let ang = -Math.PI / 2;
-      const cx = ox + 110;
-      const cy = oy + 155;
-      bandItems.forEach((b) => {
-        const sl = (b.val / totB) * Math.PI * 2;
-        if (sl <= 0) return;
+      const tot = Math.max(1, bands.green + bands.amber + bands.red);
+      const cx = ox + 125;
+      const cy = oy + 150;
+      const r = 74;
+      let startAngle = -Math.PI / 2;
+      bandRows.forEach((b) => {
+        const slice = (b.val / tot) * Math.PI * 2;
         ctx.beginPath();
         ctx.moveTo(cx, cy);
-        ctx.arc(cx, cy, 76, ang, ang + sl);
+        ctx.arc(cx, cy, r, startAngle, startAngle + slice);
         ctx.closePath();
         ctx.fillStyle = b.col;
         ctx.fill();
-        ang += sl;
+        startAngle += slice;
       });
       ctx.beginPath();
       ctx.arc(cx, cy, 42, 0, Math.PI * 2);
       ctx.fillStyle = "#FFFFFF";
       ctx.fill();
       ctx.fillStyle = "#1B1361";
-      ctx.font = "bold 16px sans-serif";
-      ctx.fillText(String(bands.green + bands.amber + bands.red), cx - 12, cy + 6);
-      bandItems.forEach((b, i) => {
-        const ly = oy + 100 + i * 32;
+      ctx.font = "bold 16px Georgia, serif";
+      ctx.fillText(String(totalLessons), cx - 12, cy + 5);
+
+      bandRows.forEach((b, idx) => {
+        const ly = oy + 108 + idx * 32;
         ctx.fillStyle = b.col;
-        ctx.fillRect(ox + 220, ly, 12, 12);
+        ctx.fillRect(ox + 235, ly, 12, 12);
         ctx.fillStyle = "#18153A";
-        ctx.font = "600 11px sans-serif";
-        ctx.fillText(`${b.lbl}: ${b.val} (${Math.round((b.val / totB) * 100)}%)`, ox + 240, ly + 10);
+        ctx.font = "bold 11.5px sans-serif";
+        const pct = Math.round((b.val / tot) * 100);
+        ctx.fillText(`${b.label}: ${b.val} (${pct}%)`, ox + 255, ly + 10);
       });
     }
 
+    ctx.fillStyle = "#F6F7FB";
+    ctx.fillRect(ox + 10, oy + ph - 44, pw - 20, 34);
     ctx.fillStyle = "#374151";
     ctx.font = "11px sans-serif";
-    ctx.fillText(caption.slice(0, 82), ox + 16, oy + ph - 16);
+    ctx.fillText(caption.slice(0, 82), ox + 16, oy + ph - 28);
+    if (caption.length > 82) {
+      ctx.fillText(caption.slice(82, 164), ox + 16, oy + ph - 16);
+    }
   }
 
   function downloadSinglePng(chartNum: 1 | 2 | 3 | 4, title: string, caption: string) {
@@ -319,7 +381,7 @@ export function ObserversWorkspace() {
     ctx.fillStyle = "#FFFFFF";
     ctx.font = "bold 20px Georgia, serif";
     ctx.fillText(
-      `ELM QUASO · Observer & Campus Analytics (${campus || "All Campuses"})`,
+      `ELM Quality Assurance · Observer & Campus Analytics (${campus || "All Campuses"})`,
       24,
       40
     );
@@ -360,52 +422,109 @@ export function ObserversWorkspace() {
   async function mergeSpelling(keepName: string, mergeAliasName: string) {
     setErrorMsg("");
     setNotice("");
-    const res = await fetch("/api/people/observers", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "merge", keepName, mergeAliasName }),
-    });
-    const json = (await res.json()) as { message?: string; error?: string };
-    if (!res.ok) {
-      setErrorMsg(json.error || "Could not merge observer spelling.");
-      return;
+    setBusyMutation(true);
+    try {
+      const res = await fetch("/api/people/observers", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "merge", keepName, mergeAliasName }),
+      });
+      const json = (await res.json()) as { message?: string; error?: string };
+      if (!res.ok) throw new Error(json.error || "Could not merge observer spelling.");
+      setNotice(json.message || "Observer merged.");
+      setManualKeep("");
+      setManualAlias("");
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not merge observer spelling.");
+    } finally {
+      setBusyMutation(false);
     }
-    setNotice(json.message || "Observer merged.");
-    await load();
   }
 
-  const observersPdfName = `ELM_QA_Observers_Analytics_${campus || "All_Campuses"}${
+  async function confirmRemoveObserver() {
+    if (!removingObserver) return;
+    setBusyMutation(true);
+    setErrorMsg("");
+    setNotice("");
+    try {
+      const res = await fetch("/api/people/observers", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          observerName: removingObserver.name,
+          deleteObservations: deleteObsRecords,
+        }),
+      });
+      const json = (await res.json()) as { message?: string; error?: string };
+      if (!res.ok) throw new Error(json.error || "Could not remove observer.");
+      setNotice(
+        `${json.message || `Removed "${removingObserver.name}".`} Note: before the 16/12/2026 cut-over, also delete any matching rows from the legacy Google Sheet if you do not want the 15-minute sync to re-import them.`
+      );
+      setRemovingObserver(null);
+      if (observer === removingObserver.name) setObserver("");
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not remove observer.");
+    } finally {
+      setBusyMutation(false);
+    }
+  }
+
+  const filteredNotObserved = useMemo(() => {
+    const q = unobservedQuery.trim().toLowerCase();
+    if (!q) return notObserved;
+    return notObserved.filter(
+      (t) =>
+        t.name.toLowerCase().includes(q) ||
+        (t.campus || "").toLowerCase().includes(q) ||
+        (t.section || "").toLowerCase().includes(q)
+    );
+  }, [notObserved, unobservedQuery]);
+
+  const observersPdfName = `ELM_QA_Observers_${tab}_${campus || "All_Campuses"}${
     from ? `_${formatDateDMY(from)}` : ""
   }`;
 
+  const printOrientationMode = tab === "charts" ? "landscape" : "portrait";
+
+  const weightedAvgPct =
+    campusStats.length > 0 && totalLessons > 0
+      ? Math.round(
+          (campusStats.reduce((s, c) => s + c.avgPct * c.lessons, 0) / totalLessons) * 10
+        ) / 10
+      : 0;
+
   return (
-    <div className="space-y-6">
-      <PrintOrientation orientation="landscape" />
+    <div className="space-y-5">
+      <PrintOrientation orientation={printOrientationMode} />
+
+      {/* Header matching screenshot */}
       <div className="no-print flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex items-center">
-            <h1 className="font-serif text-2xl font-bold text-[#1B1361]">
-              Observers &amp; visual charts
-            </h1>
-            <InfoTip text="Filter by campus unit (with New Hargeisa sections split) or observer, export combined PNG or A4 PDF with exact figure narratives, and merge duplicate observer spellings." />
+            <h1 className="font-serif text-2xl font-bold text-[#1B1361]">Observers</h1>
+            <InfoTip text="Switch between By Observer, By Campus, Graphics & Charts, and Not Observed teachers. HODs can tidy duplicate spellings or remove an unauthorised observer from the database." />
           </div>
           <p className="text-sm text-[#55536B]">
-            Observation volume, score bands, campus coverage, and unobserved teachers.
+            Track lessons observed by observer and campus, explore visual charts, and follow up on unobserved teachers.
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {tab === "charts" ? (
+            <button
+              type="button"
+              onClick={downloadCombinedPng}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+            >
+              <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Download PNG
+            </button>
+          ) : null}
           <button
             type="button"
-            onClick={downloadCombinedPng}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
-          >
-            <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
-            Download PNG
-          </button>
-          <button
-            type="button"
-            onClick={() => printWithTitle(observersPdfName, "landscape")}
+            onClick={() => printWithTitle(observersPdfName, printOrientationMode)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B1361] px-3.5 py-2 text-xs font-semibold text-white"
           >
             <Printer className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -414,60 +533,179 @@ export function ObserversWorkspace() {
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="no-print rounded-2xl border border-[#E4E6F0] bg-white p-4 shadow-sm grid gap-3 sm:grid-cols-4 text-xs">
-        <label className="space-y-1 font-semibold">
-          From date
-          <input
-            type="date"
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-            className="w-full rounded-xl border border-[#D4D6E4] px-3 py-1.5 font-normal"
-          />
-        </label>
-        <label className="space-y-1 font-semibold">
-          To date
-          <input
-            type="date"
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-            className="w-full rounded-xl border border-[#D4D6E4] px-3 py-1.5 font-normal"
-          />
-        </label>
-        <label className="space-y-1 font-semibold">
-          Campus unit
-          <select
-            value={campus}
-            onChange={(e) => setCampus(e.target.value)}
-            className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-1.5 font-normal"
+      {/* Filter Toolbar + 4 Clean Navigation Pills matching uploaded screenshot */}
+      <div className="no-print rounded-2xl border border-[#E4E6F0] bg-white p-4 shadow-sm space-y-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6 text-xs items-end">
+          <label className="space-y-1 font-semibold">
+            Period
+            <select
+              value={periodPreset}
+              onChange={(e) => handlePresetChange(e.target.value as PeriodPreset)}
+              className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 font-normal"
+            >
+              <option value="all">All term records</option>
+              <option value="week">This week</option>
+              <option value="month">This month</option>
+              <option value="term">Last 90 days</option>
+              <option value="custom">Custom range</option>
+            </select>
+          </label>
+
+          <label className="space-y-1 font-semibold">
+            From {from ? `(${formatDateDMY(from)})` : ""}
+            <input
+              type="date"
+              value={from}
+              onChange={(e) => {
+                setFrom(e.target.value);
+                setPeriodPreset("custom");
+              }}
+              className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 font-normal"
+            />
+          </label>
+
+          <label className="space-y-1 font-semibold">
+            To {to ? `(${formatDateDMY(to)})` : ""}
+            <input
+              type="date"
+              value={to}
+              onChange={(e) => {
+                setTo(e.target.value);
+                setPeriodPreset("custom");
+              }}
+              className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 font-normal"
+            />
+          </label>
+
+          <label className="space-y-1 font-semibold">
+            Campus
+            <select
+              value={campus}
+              onChange={(e) => setCampus(e.target.value)}
+              className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 font-normal"
+            >
+              <option value="">All campuses</option>
+              {campusOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="space-y-1 font-semibold">
+            Observer
+            <select
+              value={observer}
+              onChange={(e) => setObserver(e.target.value)}
+              className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 font-normal"
+            >
+              <option value="">All observers</option>
+              {observerOptions.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void load()}
+              className="rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+            >
+              Show
+            </button>
+            {canEdit ? (
+              <button
+                type="button"
+                onClick={() => setTidyOpen(true)}
+                className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 font-bold ${
+                  suggestions.length > 0
+                    ? "border-[#EBDDA8] bg-[#FDF9EE] text-[#8A5300]"
+                    : "border-[#D4D6E4] bg-white text-[#1B1361] hover:bg-[#EEEDF7]"
+                }`}
+              >
+                <GitMerge className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Tidy observer names
+                {suggestions.length > 0 ? ` (${suggestions.length})` : ""}
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {/* Sub-navigation pills */}
+        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#F0F1F7] text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => setTab("observer")}
+            className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 transition-colors ${
+              tab === "observer"
+                ? "bg-[#1B1361] text-white shadow-sm"
+                : "border border-[#D4D6E4] bg-white text-[#18153A] hover:bg-[#EEEDF7]"
+            }`}
           >
-            <option value="">All campuses</option>
-            {campusOptions.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="space-y-1 font-semibold">
-          Observer
-          <select
-            value={observer}
-            onChange={(e) => setObserver(e.target.value)}
-            className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-1.5 font-normal"
+            <Users className="h-3.5 w-3.5" strokeWidth={1.75} />
+            By Observer
+            <span className="opacity-80">({observerStats.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab("campus")}
+            className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 transition-colors ${
+              tab === "campus"
+                ? "bg-[#1B1361] text-white shadow-sm"
+                : "border border-[#D4D6E4] bg-white text-[#18153A] hover:bg-[#EEEDF7]"
+            }`}
           >
-            <option value="">All observers</option>
-            {observerOptions.map((o) => (
-              <option key={o} value={o}>
-                {o}
-              </option>
-            ))}
-          </select>
-        </label>
+            <Building2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+            By Campus
+            <span className="opacity-80">({campusStats.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab("charts")}
+            className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 transition-colors ${
+              tab === "charts"
+                ? "bg-[#1B1361] text-white shadow-sm"
+                : "border border-[#D4D6E4] bg-white text-[#18153A] hover:bg-[#EEEDF7]"
+            }`}
+          >
+            <BarChart3 className="h-3.5 w-3.5" strokeWidth={1.75} />
+            Graphics &amp; Charts
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab("unobserved")}
+            className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 transition-colors ${
+              tab === "unobserved"
+                ? "bg-[#1B1361] text-white shadow-sm"
+                : "border border-[#D4D6E4] bg-white text-[#18153A] hover:bg-[#EEEDF7]"
+            }`}
+          >
+            <UserX className="h-3.5 w-3.5" strokeWidth={1.75} />
+            Not Observed
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                tab === "unobserved"
+                  ? "bg-white/20 text-white"
+                  : notObserved.length > 0
+                    ? "bg-[#FDF9EE] text-[#8A5300] border border-[#EBDDA8]"
+                    : "bg-[#EEF6E2] text-[#24400A]"
+              }`}
+            >
+              {notObserved.length}
+            </span>
+          </button>
+        </div>
       </div>
 
       {notice ? (
-        <div className="flex items-center gap-2 rounded-2xl border border-[#CFE5AE] bg-[#EEF6E2] px-4 py-3 text-sm font-medium text-[#24400A]">
+        <div className="no-print flex items-center gap-2 rounded-2xl border border-[#CFE5AE] bg-[#EEF6E2] px-4 py-3 text-sm font-medium text-[#24400A]">
           <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.75} />
           <span>{notice}</span>
         </div>
@@ -476,7 +714,15 @@ export function ObserversWorkspace() {
       {errorMsg ? <UxErrorBanner title="Observer analytics error." reason={errorMsg} /> : null}
 
       <PrintLetterhead
-        title="Observers & Campus Analytics Report"
+        title={
+          tab === "campus"
+            ? "Campus Observation Summary"
+            : tab === "charts"
+              ? "Observers & Campus Visual Analytics"
+              : tab === "unobserved"
+                ? "Active Teachers Not Yet Observed"
+                : "Observer Activity Leaderboard"
+        }
         subtitle={`${campus || "All campuses"} · ${observer || "All observers"}`}
         meta={`Range: ${from ? formatDateDMY(from) : "All dates"} – ${to ? formatDateDMY(to) : "Present"}`}
       />
@@ -484,245 +730,576 @@ export function ObserversWorkspace() {
       {loading ? (
         <SkeletonCard rows={6} />
       ) : (
-        <div ref={chartExportRef} className="space-y-6">
-          {/* Narrative Explanation Card (rendered on screen & in Print PDF) */}
-          <div className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-serif text-base font-bold text-[#1B1361]">
-                Chart explanation &amp; figures summary
-              </h2>
+        <>
+          {/* Tab 1: By Observer */}
+          {tab === "observer" ? (
+            observerStats.length === 0 ? (
+              <EmptyState
+                title="No observer records match this filter"
+                description="Widen the date range or switch Campus / Observer filters above."
+              />
+            ) : (
+              <div className="overflow-x-auto rounded-2xl border border-[#E4E6F0] bg-white shadow-sm">
+                <table className="w-full text-xs border-collapse">
+                  <thead className="bg-[#EEEDF7] text-[#1B1361]">
+                    <tr>
+                      <th className="p-3 text-left">Observer</th>
+                      <th className="p-3 text-right">Observed</th>
+                      <th className="p-3 text-right">Avg %</th>
+                      <th className="p-3 text-center">Bands (G / A / R)</th>
+                      <th className="p-3 text-right">Teachers</th>
+                      <th className="p-3 text-right">Last observation</th>
+                      {canEdit ? <th className="no-print p-3 text-right">Manage</th> : null}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E4E6F0]">
+                    {observerStats.map((o) => (
+                      <tr key={o.name} className="hover:bg-[#F6F7FB]">
+                        <td className="p-3">
+                          <p className="font-semibold text-[#18153A]">{o.name}</p>
+                          <p className="text-[11px] text-[#55536B]">{o.title || "Observer"}</p>
+                        </td>
+                        <td className="p-3 text-right font-bold tabular-nums">{o.lessons}</td>
+                        <td className="p-3 text-right tabular-nums">
+                          <StatusBadge
+                            label={`${o.avgPct}%`}
+                            tone={o.avgPct >= 85 ? "green" : o.avgPct < 50 ? "red" : "amber"}
+                          />
+                        </td>
+                        <td className="p-3 text-center tabular-nums">
+                          <span className="text-[#15803D] font-semibold">{o.green}</span> /{" "}
+                          <span className="text-[#8A5300] font-semibold">{o.amber}</span> /{" "}
+                          <span className="text-[#B42318] font-semibold">{o.red}</span>
+                        </td>
+                        <td className="p-3 text-right tabular-nums">{o.teachersCount}</td>
+                        <td className="p-3 text-right tabular-nums text-[#55536B]">
+                          {formatDateDMY(o.lastDate)}
+                        </td>
+                        {canEdit ? (
+                          <td className="no-print p-3 text-right whitespace-nowrap space-x-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setObserver(o.name);
+                                setTab("charts");
+                              }}
+                              className="rounded-lg border border-[#D4D6E4] px-2.5 py-1 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+                            >
+                              Charts
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteObsRecords(true);
+                                setRemovingObserver(o);
+                              }}
+                              title={`Remove ${o.name} from D1 database`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#F1B7B1] bg-[#FDECEA] px-2.5 py-1 font-semibold text-[#B42318] hover:bg-[#FADBD8]"
+                            >
+                              <Trash2 className="h-3 w-3" strokeWidth={1.75} />
+                              Remove
+                            </button>
+                          </td>
+                        ) : null}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : null}
+
+          {/* Tab 2: By Campus */}
+          {tab === "campus" ? (
+            campusStats.length === 0 ? (
+              <EmptyState
+                title="No campus observations match this filter"
+                description="Widen the date range or clear the observer filter above."
+              />
+            ) : (
+              <div className="overflow-x-auto rounded-2xl border border-[#E4E6F0] bg-white shadow-sm">
+                <table className="w-full text-xs border-collapse">
+                  <thead className="bg-[#EEEDF7] text-[#1B1361]">
+                    <tr>
+                      <th className="p-3 text-left">Campus unit</th>
+                      <th className="p-3 text-right">Lessons observed</th>
+                      <th className="p-3 text-right">Share</th>
+                      <th className="p-3 text-right">Avg score</th>
+                      <th className="p-3 text-center">Bands (G / A / R)</th>
+                      <th className="no-print p-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E4E6F0]">
+                    {campusStats.map((c) => {
+                      const sharePct = Math.round((c.lessons / Math.max(1, totalLessons)) * 100);
+                      return (
+                        <tr key={c.campus} className="hover:bg-[#F6F7FB]">
+                          <td className="p-3 font-semibold text-[#18153A]">{c.campus}</td>
+                          <td className="p-3 text-right font-bold tabular-nums">{c.lessons}</td>
+                          <td className="p-3 text-right tabular-nums text-[#55536B]">{sharePct}%</td>
+                          <td className="p-3 text-right tabular-nums">
+                            <StatusBadge
+                              label={`${c.avgPct}%`}
+                              tone={c.avgPct >= 85 ? "green" : c.avgPct < 50 ? "red" : "amber"}
+                            />
+                          </td>
+                          <td className="p-3 text-center tabular-nums">
+                            <span className="text-[#15803D] font-semibold">{c.green}</span> /{" "}
+                            <span className="text-[#8A5300] font-semibold">{c.amber}</span> /{" "}
+                            <span className="text-[#B42318] font-semibold">{c.red}</span>
+                          </td>
+                          <td className="no-print p-3 text-right whitespace-nowrap space-x-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCampus(c.campus);
+                                setTab("charts");
+                              }}
+                              className="rounded-lg border border-[#CFCDE0] bg-white px-2.5 py-1 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+                            >
+                              Charts
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCampus(c.campus);
+                                setTab("unobserved");
+                              }}
+                              className="rounded-lg border border-[#D4D6E4] bg-white px-2.5 py-1 font-semibold text-[#55536B] hover:bg-[#F6F7FB]"
+                            >
+                              Not observed
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot className="bg-[#FAFBFD] border-t border-[#E4E6F0] font-bold text-[#1B1361]">
+                    <tr>
+                      <td className="p-3">All filtered campuses ({campusStats.length})</td>
+                      <td className="p-3 text-right tabular-nums">{totalLessons}</td>
+                      <td className="p-3 text-right tabular-nums">100%</td>
+                      <td className="p-3 text-right tabular-nums">{weightedAvgPct}%</td>
+                      <td className="p-3 text-center tabular-nums">
+                        {bands.green} / {bands.amber} / {bands.red}
+                      </td>
+                      <td className="no-print p-3" />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )
+          ) : null}
+
+          {/* Tab 3: Graphics & Charts */}
+          {tab === "charts" ? (
+            <div ref={chartExportRef} className="space-y-6">
+              {/* Narrative Explanation Card */}
+              <div className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-serif text-base font-bold text-[#1B1361]">
+                    Chart explanation &amp; figures summary
+                  </h2>
+                  <button
+                    type="button"
+                    disabled={loadingAi}
+                    onClick={() => void generateAiSummary()}
+                    className="no-print inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-[#EEEDF7] px-3 py-1.5 text-xs font-bold text-[#1B1361]"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    {loadingAi ? "Generating AI..." : "Generate AI narrative"}
+                  </button>
+                </div>
+                <p className="text-xs leading-relaxed text-[#18153A]">{instantNarrative}</p>
+                {aiNarrative ? (
+                  <p className="rounded-xl bg-[#F6F7FB] p-3 text-xs leading-relaxed text-[#1B1361]">
+                    <strong>AI Narrative:</strong> {aiNarrative}
+                  </p>
+                ) : null}
+              </div>
+
+              {(() => {
+                const cap1 = campusStats[0]
+                  ? `${totalLessons} lessons observed across ${campusStats.length} units. Leader: ${campusStats[0].campus} (${campusStats[0].lessons}).`
+                  : "No matching observations for the current filter.";
+                const cap2 = campusStats[0]
+                  ? `${campusStats[0].campus} accounts for ${Math.round((campusStats[0].lessons / Math.max(1, totalLessons)) * 100)}% of observations (${campusStats[0].lessons} of ${totalLessons}).`
+                  : "No matching observations for the current filter.";
+                const cap3 = `Band totals: ${bands.green} Green (>= 85%), ${bands.amber} Amber (50–84%), ${bands.red} Red (< 50%).`;
+                const best = [...campusStats].sort((a, b) => b.avgPct - a.avgPct)[0];
+                const cap4 = best
+                  ? `Highest mean score: ${best.campus} (${best.avgPct}%). Green = >= 85%, Amber = 50–84%, Red = < 50%.`
+                  : "No matching observations for the current filter.";
+
+                return (
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    {/* Chart 1 */}
+                    <div className="print-avoid-break rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="font-serif text-sm font-bold text-[#1B1361]">
+                          1. Lessons Observed
+                        </h2>
+                        <div className="no-print flex gap-1.5 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => downloadSinglePng(1, "1. Lessons Observed", cap1)}
+                            className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                          >
+                            PNG
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => printWithTitle(observersPdfName, "landscape")}
+                            className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                          >
+                            PDF
+                          </button>
+                        </div>
+                      </div>
+                      <LessonsObservedHorizontalChart data={campusStats} />
+                      <p className="rounded-lg border-l-4 border-[#1B1361] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
+                        {cap1}
+                      </p>
+                    </div>
+
+                    {/* Chart 2 */}
+                    <div className="print-avoid-break rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="font-serif text-sm font-bold text-[#1B1361]">
+                          2. Share of Observations
+                        </h2>
+                        <div className="no-print flex gap-1.5 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => downloadSinglePng(2, "2. Share of Observations", cap2)}
+                            className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                          >
+                            PNG
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => printWithTitle(observersPdfName, "landscape")}
+                            className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                          >
+                            PDF
+                          </button>
+                        </div>
+                      </div>
+                      <ShareOfObservationsDonutChart data={campusStats} />
+                      <p className="rounded-lg border-l-4 border-[#8BBD42] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
+                        {cap2}
+                      </p>
+                    </div>
+
+                    {/* Chart 3 */}
+                    <div className="print-avoid-break rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="font-serif text-sm font-bold text-[#1B1361]">
+                          3. Score Band Distribution
+                        </h2>
+                        <div className="no-print flex gap-1.5 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadSinglePng(3, "3. Score Band Distribution", cap3)
+                            }
+                            className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                          >
+                            PNG
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => printWithTitle(observersPdfName, "landscape")}
+                            className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                          >
+                            PDF
+                          </button>
+                        </div>
+                      </div>
+                      <ScoreBandsDonutChart
+                        green={bands.green}
+                        amber={bands.amber}
+                        red={bands.red}
+                      />
+                      <p className="rounded-lg border-l-4 border-[#C9A227] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
+                        {cap3}
+                      </p>
+                    </div>
+
+                    {/* Chart 4 */}
+                    <div className="print-avoid-break rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="font-serif text-sm font-bold text-[#1B1361]">
+                          4. Average Score (%)
+                        </h2>
+                        <div className="no-print flex gap-1.5 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => downloadSinglePng(4, "4. Average Score (%)", cap4)}
+                            className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                          >
+                            PNG
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => printWithTitle(observersPdfName, "landscape")}
+                            className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                          >
+                            PDF
+                          </button>
+                        </div>
+                      </div>
+                      <AvgScoreHorizontalChart data={campusStats} />
+                      <p className="rounded-lg border-l-4 border-[#C9A227] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
+                        {cap4}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          ) : null}
+
+          {/* Tab 4: Not Observed Teachers */}
+          {tab === "unobserved" ? (
+            <div className="space-y-4">
+              <div className="no-print rounded-2xl border border-[#E4E6F0] bg-white p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div>
+                  <p className="font-bold text-[#1B1361]">
+                    Active teachers not yet observed ({filteredNotObserved.length})
+                  </p>
+                  <p className="text-[#55536B]">
+                    Teachers with 0 recorded lessons in {campus || "all campuses"} for{" "}
+                    {from ? `${formatDateDMY(from)} – ${formatDateDMY(to)}` : "the selected term filter"}.
+                  </p>
+                </div>
+                <div className="relative min-w-[230px]">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#55536B]"
+                    strokeWidth={1.75}
+                  />
+                  <input
+                    type="text"
+                    value={unobservedQuery}
+                    onChange={(e) => setUnobservedQuery(e.target.value)}
+                    placeholder="Filter teacher or campus..."
+                    className="w-full rounded-xl border border-[#D4D6E4] pl-8 pr-3 py-1.5"
+                  />
+                </div>
+              </div>
+
+              {filteredNotObserved.length === 0 ? (
+                <EmptyState
+                  title="Every active teacher has been observed"
+                  description="No active teachers are missing observations under the current date range and campus filter."
+                />
+              ) : (
+                <div className="overflow-x-auto rounded-2xl border border-[#E4E6F0] bg-white shadow-sm">
+                  <table className="w-full text-xs border-collapse">
+                    <thead className="bg-[#EEEDF7] text-[#1B1361]">
+                      <tr>
+                        <th className="p-3 text-left">Teacher</th>
+                        <th className="p-3 text-left">Campus unit</th>
+                        <th className="p-3 text-left">Section</th>
+                        <th className="no-print p-3 text-right">Follow-up</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E4E6F0]">
+                      {filteredNotObserved.map((t, idx) => (
+                        <tr key={`${t.name}-${idx}`} className="hover:bg-[#F6F7FB]">
+                          <td className="p-3 font-semibold text-[#18153A]">{t.name}</td>
+                          <td className="p-3 text-[#55536B]">{t.campus || "Unassigned"}</td>
+                          <td className="p-3 text-[#55536B]">{t.section || "—"}</td>
+                          <td className="no-print p-3 text-right">
+                            <Link
+                              href="/observations?tab=rubric"
+                              className="inline-flex items-center gap-1 rounded-full border border-[#C9A227] bg-[#FDF8E7] px-3 py-1 font-bold text-[#1B1361] hover:bg-[#FAF0CD]"
+                            >
+                              <Eye className="h-3 w-3" strokeWidth={1.75} />
+                              Observe lesson
+                            </Link>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          ) : null}
+        </>
+      )}
+
+      {/* Tidy Observer Names Modal (Fuzzy suggestions + manual merge) */}
+      {tidyOpen && canEdit ? (
+        <div
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-[#18153A]/55 p-4 backdrop-blur-[2px]"
+          onClick={() => setTidyOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-xl max-h-[85vh] overflow-y-auto rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-2xl space-y-5 text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-[#E4E6F0] pb-3">
+              <div>
+                <h2 className="font-serif text-lg font-bold text-[#1B1361] flex items-center gap-2">
+                  <GitMerge className="h-4 w-4" strokeWidth={1.75} />
+                  Tidy observer names
+                </h2>
+                <p className="text-[#55536B] mt-0.5">
+                  Merge duplicate or misspelled observer names so counts roll up accurately.
+                </p>
+              </div>
               <button
                 type="button"
-                disabled={loadingAi}
-                onClick={() => void generateAiSummary()}
-                className="no-print inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-[#EEEDF7] px-3 py-1.5 text-xs font-bold text-[#1B1361]"
+                onClick={() => setTidyOpen(false)}
+                aria-label="Close"
+                className="rounded-xl border border-[#E4E6F0] p-1.5 text-[#55536B]"
               >
-                <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
-                {loadingAi ? "Generating AI..." : "Generate AI narrative"}
+                <X className="h-4 w-4" strokeWidth={1.75} />
               </button>
             </div>
-            <p className="text-xs leading-relaxed text-[#18153A]">{instantNarrative}</p>
-            {aiNarrative ? (
-              <p className="rounded-xl bg-[#F6F7FB] p-3 text-xs leading-relaxed text-[#1B1361]">
-                <strong>AI Narrative:</strong> {aiNarrative}
+
+            {suggestions.length > 0 ? (
+              <div className="rounded-xl border border-[#F3D9A6] bg-[#FDF9EE] p-4 space-y-2.5">
+                <p className="font-bold text-[#8A5300]">
+                  Suggested spelling matches ({suggestions.length})
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {suggestions.map((s, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      disabled={busyMutation}
+                      onClick={() => void mergeSpelling(s.primary, s.candidate)}
+                      className="rounded-xl border border-[#EBDDA8] bg-white px-3 py-1.5 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+                    >
+                      Merge &ldquo;{s.candidate}&rdquo; → &ldquo;{s.primary}&rdquo;
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className="rounded-xl border border-[#CFE5AE] bg-[#EEF6E2] p-3 text-[#24400A] font-medium">
+                No automatic spelling duplicates detected. Use the manual merge below if two names belong to the same observer.
               </p>
-            ) : null}
-          </div>
+            )}
 
-          {(() => {
-            const cap1 = campusStats[0]
-              ? `${totalLessons} lessons observed across ${campusStats.length} units. Leader: ${campusStats[0].campus} (${campusStats[0].lessons}).`
-              : "No matching observations for the current filter.";
-            const cap2 = campusStats[0]
-              ? `${campusStats[0].campus} accounts for ${Math.round((campusStats[0].lessons / Math.max(1, totalLessons)) * 100)}% of observations (${campusStats[0].lessons} of ${totalLessons}).`
-              : "No matching observations for the current filter.";
-            const cap3 = `Band totals: ${bands.green} Green (>= 85%), ${bands.amber} Amber (50–84%), ${bands.red} Red (< 50%).`;
-            const best = [...campusStats].sort((a, b) => b.avgPct - a.avgPct)[0];
-            const cap4 = best
-              ? `Highest mean score: ${best.campus} (${best.avgPct}%). Green = >= 85%, Amber = 50–84%, Red = < 50%.`
-              : "No matching observations for the current filter.";
-
-            return (
-              <div className="grid gap-4 lg:grid-cols-2">
-                {/* Chart 1: Lessons Observed (Horizontal) */}
-                <div className="print-avoid-break rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-serif text-sm font-bold text-[#1B1361]">
-                      1. Lessons Observed
-                    </h2>
-                    <div className="no-print flex gap-1.5 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => downloadSinglePng(1, "1. Lessons Observed", cap1)}
-                        className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-                      >
-                        PNG
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => printWithTitle(observersPdfName, "landscape")}
-                        className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-                      >
-                        PDF
-                      </button>
-                    </div>
-                  </div>
-                  <LessonsObservedHorizontalChart data={campusStats} />
-                  <p className="rounded-lg border-l-4 border-[#1B1361] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
-                    {cap1}
-                  </p>
-                </div>
-
-                {/* Chart 2: Share of Observations (Donut) */}
-                <div className="print-avoid-break rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-serif text-sm font-bold text-[#1B1361]">
-                      2. Share of Observations
-                    </h2>
-                    <div className="no-print flex gap-1.5 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => downloadSinglePng(2, "2. Share of Observations", cap2)}
-                        className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-                      >
-                        PNG
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => printWithTitle(observersPdfName, "landscape")}
-                        className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-                      >
-                        PDF
-                      </button>
-                    </div>
-                  </div>
-                  <ShareOfObservationsDonutChart data={campusStats} />
-                  <p className="rounded-lg border-l-4 border-[#8BBD42] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
-                    {cap2}
-                  </p>
-                </div>
-
-                {/* Chart 3: Score Band Distribution (Columns) */}
-                <div className="print-avoid-break rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-serif text-sm font-bold text-[#1B1361]">
-                      3. Score Band Distribution
-                    </h2>
-                    <div className="no-print flex gap-1.5 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => downloadSinglePng(3, "3. Score Band Distribution", cap3)}
-                        className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-                      >
-                        PNG
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => printWithTitle(observersPdfName, "landscape")}
-                        className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-                      >
-                        PDF
-                      </button>
-                    </div>
-                  </div>
-                  <ScoreBandsDonutChart green={bands.green} amber={bands.amber} red={bands.red} />
-                  <p className="rounded-lg border-l-4 border-[#C9A227] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
-                    {cap3}
-                  </p>
-                </div>
-
-                {/* Chart 4: Average Score % (Horizontal) */}
-                <div className="print-avoid-break rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-serif text-sm font-bold text-[#1B1361]">
-                      4. Average Score (%)
-                    </h2>
-                    <div className="no-print flex gap-1.5 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => downloadSinglePng(4, "4. Average Score (%)", cap4)}
-                        className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-                      >
-                        PNG
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => printWithTitle(observersPdfName, "landscape")}
-                        className="rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-                      >
-                        PDF
-                      </button>
-                    </div>
-                  </div>
-                  <AvgScoreHorizontalChart data={campusStats} />
-                  <p className="rounded-lg border-l-4 border-[#1B1361] bg-[#FAFAFD] px-3 py-2 text-[11px] leading-relaxed text-[#374151]">
-                    {cap4}
-                  </p>
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* Fuzzy Spelling Merge Suggestions (HOD only) */}
-          {canEdit && suggestions.length > 0 ? (
-            <div className="no-print rounded-2xl border border-[#F3D9A6] bg-[#FDF9EE] p-5 space-y-3 text-xs">
-              <h3 className="font-serif text-sm font-bold text-[#8A5300] flex items-center gap-1.5">
-                <GitMerge className="h-4 w-4" strokeWidth={1.75} />
-                Suggested duplicate observer spellings ({suggestions.length})
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {suggestions.slice(0, 6).map((s, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => void mergeSpelling(s.primary, s.candidate)}
-                    className="rounded-xl border border-[#EBDDA8] bg-white px-3 py-1.5 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+            <div className="space-y-3 border-t border-[#E4E6F0] pt-4">
+              <p className="font-bold text-[#1B1361]">Manual merge</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1 font-semibold">
+                  Keep name
+                  <select
+                    value={manualKeep}
+                    onChange={(e) => setManualKeep(e.target.value)}
+                    className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 font-normal"
                   >
-                    Merge &ldquo;{s.candidate}&rdquo; → &ldquo;{s.primary}&rdquo;
-                  </button>
-                ))}
+                    <option value="">Select observer...</option>
+                    {observerOptions.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1 font-semibold">
+                  Duplicate spelling to merge in
+                  <select
+                    value={manualAlias}
+                    onChange={(e) => setManualAlias(e.target.value)}
+                    className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 font-normal"
+                  >
+                    <option value="">Select duplicate...</option>
+                    {observerOptions
+                      .filter((o) => o !== manualKeep)
+                      .map((o) => (
+                        <option key={o} value={o}>
+                          {o}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTidyOpen(false)}
+                  className="rounded-xl border border-[#D4D6E4] px-4 py-2 font-semibold text-[#55536B]"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  disabled={busyMutation || !manualKeep || !manualAlias}
+                  onClick={() => void mergeSpelling(manualKeep, manualAlias)}
+                  className="rounded-xl bg-[#1B1361] px-4 py-2 font-bold text-white disabled:opacity-50"
+                >
+                  {busyMutation ? "Merging..." : "Merge spellings"}
+                </button>
               </div>
             </div>
-          ) : null}
-
-          {/* Observer Leaderboard Table */}
-          <div className="overflow-x-auto rounded-2xl border border-[#E4E6F0] bg-white shadow-sm">
-            <table className="w-full text-xs border-collapse">
-              <thead className="bg-[#EEEDF7] text-[#1B1361]">
-                <tr>
-                  <th className="p-3 text-left">Observer</th>
-                  <th className="p-3 text-right">Observed</th>
-                  <th className="p-3 text-right">Avg %</th>
-                  <th className="p-3 text-center">Bands (G / A / R)</th>
-                  <th className="p-3 text-right">Teachers</th>
-                  <th className="p-3 text-right">Last observation</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E4E6F0]">
-                {observerStats.map((o) => (
-                  <tr key={o.name} className="hover:bg-[#F6F7FB]">
-                    <td className="p-3">
-                      <p className="font-semibold text-[#18153A]">{o.name}</p>
-                      <p className="text-[11px] text-[#55536B]">{o.title || "Observer"}</p>
-                    </td>
-                    <td className="p-3 text-right font-bold tabular-nums">{o.lessons}</td>
-                    <td className="p-3 text-right tabular-nums">
-                      <StatusBadge
-                        label={`${o.avgPct}%`}
-                        tone={o.avgPct >= 85 ? "green" : o.avgPct < 50 ? "red" : "amber"}
-                      />
-                    </td>
-                    <td className="p-3 text-center tabular-nums">
-                      <span className="text-[#15803D] font-semibold">{o.green}</span> /{" "}
-                      <span className="text-[#8A5300] font-semibold">{o.amber}</span> /{" "}
-                      <span className="text-[#B42318] font-semibold">{o.red}</span>
-                    </td>
-                    <td className="p-3 text-right tabular-nums">{o.teachersCount}</td>
-                    <td className="p-3 text-right tabular-nums text-[#55536B]">
-                      {formatDateDMY(o.lastDate)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           </div>
-
-          {notObserved.length > 0 ? (
-            <div className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-2 text-xs">
-              <h3 className="font-serif text-sm font-bold text-[#1B1361]">
-                Active teachers not yet observed in this filter ({notObserved.length})
-              </h3>
-              <div className="flex flex-wrap gap-1.5">
-                {notObserved.map((t, idx) => (
-                  <span key={idx} className="rounded-full bg-[#F6F7FB] border border-[#E4E6F0] px-2.5 py-1 text-[11px]">
-                    {t.name} ({t.campus || "Unassigned"})
-                  </span>
-                ))}
-              </div>
-            </div>
-          ) : null}
         </div>
-      )}
+      ) : null}
+
+      {/* Remove Unauthorized Observer Confirmation Dialog */}
+      {removingObserver ? (
+        <div
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-[#110C40]/55 p-4 backdrop-blur-[2px]"
+          onClick={() => setRemovingObserver(null)}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            className="w-full max-w-md rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-2xl space-y-4 text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="font-serif text-lg font-bold text-[#B42318]">
+              Remove &ldquo;{removingObserver.name}&rdquo;?
+            </h2>
+            <p className="leading-relaxed text-[#374151]">
+              This observer currently has <strong>{removingObserver.lessons}</strong> recorded lesson observation(s) in D1.
+            </p>
+
+            <label className="flex items-start gap-2.5 rounded-xl border border-[#F1B7B1] bg-[#FDF6F6] p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={deleteObsRecords}
+                onChange={(e) => setDeleteObsRecords(e.target.checked)}
+                className="mt-0.5 rounded border-[#D4D6E4]"
+              />
+              <span className="text-[#18153A] leading-relaxed">
+                <strong>Also delete all {removingObserver.lessons} observation record(s)</strong> submitted under this name from D1 and recalculate totals. (Uncheck to hide only from the Observers directory.)
+              </span>
+            </label>
+
+            <p className="text-[11px] text-[#55536B] leading-relaxed">
+              Note: While the legacy Google Sheet sync runs every 15 minutes until cut-over on 16/12/2026, remove any matching unauthorised rows from the Google Sheet as well so they are not re-imported.
+            </p>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setRemovingObserver(null)}
+                className="rounded-xl border border-[#D4D6E4] bg-white px-4 py-2 font-semibold text-[#55536B]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busyMutation}
+                onClick={() => void confirmRemoveObserver()}
+                className="rounded-xl bg-[#B42318] px-4 py-2 font-bold text-white disabled:opacity-50"
+              >
+                {busyMutation ? "Removing..." : "Remove observer"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

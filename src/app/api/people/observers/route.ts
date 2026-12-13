@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { observations, observers, teachers, users } from "@/db/schema";
@@ -7,6 +7,8 @@ import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { getAllSettings } from "@/lib/settings/store";
+import { formatDateDMY } from "@/lib/qa/date-format";
+import { recomputePeriodRollups } from "@/lib/qa/rollups";
 import {
   damerauEditDistance,
   eachDayIso,
@@ -20,6 +22,25 @@ const MergeObserversSchema = z.object({
   keepName: z.string().trim().min(2),
   mergeAliasName: z.string().trim().min(2),
 });
+
+const RemoveObserverSchema = z.object({
+  observerName: z.string().trim().min(1),
+  deleteObservations: z.boolean().optional().default(true),
+});
+
+function parseAliases(rawVal: string | null | undefined): string[] {
+  if (!rawVal) return [];
+  const raw = rawVal.trim();
+  if (!raw) return [];
+  if (raw.startsWith("[")) {
+    try {
+      return (JSON.parse(raw) as unknown[]).map((x) => String(x || "").trim()).filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
+  return raw.split(/[;,|]+/).map((s) => s.trim()).filter(Boolean);
+}
 
 export async function GET(request: NextRequest) {
   const env = await getEnv();
@@ -41,27 +62,18 @@ export async function GET(request: NextRequest) {
     db.select().from(users),
   ]);
 
-  // Build alias -> canonical observer name map
+  // Build alias -> canonical observer name map & removed observer filter
   const aliasMap = new Map<string, string>();
+  const removedNames = new Set<string>();
   for (const row of obsDirectory) {
     const canon = row.name.trim();
+    const isRemoved = (row.status || "Active").trim().toLowerCase() === "removed";
+    if (isRemoved) removedNames.add(canon.toLowerCase());
     aliasMap.set(canon.toLowerCase(), canon);
-    if (row.alsoWrittenAs) {
-      const raw = row.alsoWrittenAs.trim();
-      let list: string[] = [];
-      if (raw.startsWith("[")) {
-        try {
-          list = JSON.parse(raw) as string[];
-        } catch {
-          list = [];
-        }
-      } else {
-        list = raw.split(/[;,|]+/);
-      }
-      for (const a of list) {
-        const clean = String(a).trim().toLowerCase();
-        if (clean) aliasMap.set(clean, canon);
-      }
+    for (const a of parseAliases(row.alsoWrittenAs)) {
+      const clean = a.toLowerCase();
+      aliasMap.set(clean, canon);
+      if (isRemoved) removedNames.add(clean);
     }
   }
 
@@ -76,7 +88,8 @@ export async function GET(request: NextRequest) {
         canonicalObserver,
         reportingUnit: unit,
       };
-    });
+    })
+    .filter((o) => !removedNames.has(o.canonicalObserver.trim().toLowerCase()));
 
   const campusOptions = Array.from(new Set(mappedObs.map((o) => o.reportingUnit))).sort();
   const observerOptions = Array.from(new Set(mappedObs.map((o) => o.canonicalObserver))).sort();
@@ -207,13 +220,13 @@ export async function GET(request: NextRequest) {
   );
   const notObservedTeachers = rosterTeachers
     .filter((t) => !observedTeacherKeys.has(t.name.trim().toLowerCase()))
-    .filter((t) =>
-      campusFilter
-        ? reportingUnit(t.campus, t.section, settings.campuses, settings.new_hargeisa_units) === campusFilter
-        : true
-    )
-    .slice(0, 40)
-    .map((t) => ({ name: t.name, campus: t.campus, section: t.section }));
+    .map((t) => ({
+      name: t.name,
+      campus: reportingUnit(t.campus, t.section, settings.campuses, settings.new_hargeisa_units),
+      section: t.section || "—",
+    }))
+    .filter((t) => (campusFilter ? t.campus === campusFilter : true))
+    .sort((a, b) => a.campus.localeCompare(b.campus) || a.name.localeCompare(b.name));
 
   return NextResponse.json({
     canEdit: auth.perms.has("observers.edit") || auth.user.role === "HOD",
@@ -269,6 +282,112 @@ export async function PATCH(request: NextRequest) {
 
   return NextResponse.json({
     ok: true,
-    message: `Merged observations written as "${mergeAliasName}" into "${keepName}" (${nowIso.slice(0, 10)}).`,
+    message: `Merged observations written as "${mergeAliasName}" into "${keepName}" (${formatDateDMY(nowIso.slice(0, 10))}).`,
+  });
+}
+
+export async function DELETE(request: NextRequest) {
+  const env = await getEnv();
+  const auth = await requireAuthorizedUser(env.DB, "observers.edit");
+  if ("response" in auth) return auth.response;
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
+  }
+
+  const parsed = RemoveObserverSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Specify the observer name to remove." }, { status: 400 });
+  }
+
+  const { observerName, deleteObservations } = parsed.data;
+  const targetLow = observerName.trim().toLowerCase();
+  const db = getDb(env.DB);
+  const nowIso = new Date().toISOString();
+
+  const [obsDirectory, allObs] = await Promise.all([
+    db.select().from(observers),
+    db.select({ id: observations.id, observerName: observations.observerName }).from(observations),
+  ]);
+
+  const matchingDirRows = obsDirectory.filter((row) => {
+    const canonLow = row.name.trim().toLowerCase();
+    const aliases = parseAliases(row.alsoWrittenAs).map((a) => a.toLowerCase());
+    return canonLow === targetLow || aliases.includes(targetLow);
+  });
+
+  const matchingNamesSet = new Set<string>([targetLow]);
+  for (const row of matchingDirRows) {
+    matchingNamesSet.add(row.name.trim().toLowerCase());
+    for (const a of parseAliases(row.alsoWrittenAs)) matchingNamesSet.add(a.toLowerCase());
+  }
+
+  const matchingObsIds = allObs
+    .filter((o) => matchingNamesSet.has(((o.observerName || "").trim() || "(Not recorded)").toLowerCase()))
+    .map((o) => o.id);
+
+  let deletedObsCount = 0;
+  if (deleteObservations) {
+    if (matchingObsIds.length > 0) {
+      for (let i = 0; i < matchingObsIds.length; i += 80) {
+        const chunk = matchingObsIds.slice(i, i + 80);
+        await db.delete(observations).where(inArray(observations.id, chunk));
+      }
+      deletedObsCount = matchingObsIds.length;
+    }
+    if (matchingDirRows.length > 0) {
+      await db
+        .delete(observers)
+        .where(inArray(observers.id, matchingDirRows.map((r) => r.id)));
+    }
+    await recomputePeriodRollups(env.DB);
+  } else {
+    if (matchingDirRows.length > 0) {
+      await db
+        .update(observers)
+        .set({ status: "Removed", updatedAt: nowIso })
+        .where(inArray(observers.id, matchingDirRows.map((r) => r.id)));
+    } else {
+      const remId = crypto.randomUUID();
+      await db.insert(observers).values({
+        id: remId,
+        name: observerName.trim(),
+        normalizedName: targetLow,
+        status: "Removed",
+        updatedAt: nowIso,
+        rowHash: `app:obs:removed:${remId}:${nowIso}`,
+        sourceSheet: "App",
+        importedAt: nowIso,
+      });
+    }
+  }
+
+  await recordAudit(env.DB, {
+    actorUserId: auth.user.id,
+    actorEmail: auth.user.email,
+    action: "observer_removed",
+    entityType: "observer",
+    entityId: observerName,
+    oldValue: {
+      observerName,
+      matchedDirectoryRows: matchingDirRows.length,
+      matchedObservations: matchingObsIds.length,
+    },
+    newValue: {
+      deleteObservations,
+      deletedObservationsCount: deletedObsCount,
+      status: deleteObservations ? "Deleted" : "Removed",
+    },
+  });
+
+  return NextResponse.json({
+    ok: true,
+    deletedObservationsCount: deletedObsCount,
+    message: deleteObservations
+      ? `Removed "${observerName}" and deleted ${deletedObsCount} observation record(s) from D1.`
+      : `Marked "${observerName}" as Removed from the Observers directory (existing observation scores preserved).`,
   });
 }
