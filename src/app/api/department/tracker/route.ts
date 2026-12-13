@@ -1,7 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { actionItems, analystReports, dailyReports, monthlyReports, users, weeklyReports } from "@/db/schema";
+import {
+  actionItems,
+  analystReports,
+  dailyReports,
+  invitations,
+  monthlyReports,
+  users,
+  weeklyReports,
+} from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { getAllSettings } from "@/lib/settings/store";
@@ -28,19 +36,131 @@ export async function GET(request: NextRequest) {
   const days = eachDayIso(start, end);
 
   const db = getDb(env.DB);
-  const [{ values: settings }, activeUsers, allDaily, allWeekly, allMonthly, allAnalyst, allActions] =
-    await Promise.all([
-      getAllSettings(env.DB),
-      db.select().from(users).where(eq(users.status, "Active")),
-      db.select().from(dailyReports),
-      db.select().from(weeklyReports),
-      db.select().from(monthlyReports),
-      db.select().from(analystReports),
-      db.select().from(actionItems),
-    ]);
+  const [
+    { values: settings },
+    activeUsers,
+    allInvites,
+    allDaily,
+    allWeekly,
+    allMonthly,
+    allAnalyst,
+    allActions,
+  ] = await Promise.all([
+    getAllSettings(env.DB),
+    db.select().from(users).where(eq(users.status, "Active")),
+    db.select().from(invitations),
+    db.select().from(dailyReports),
+    db.select().from(weeklyReports),
+    db.select().from(monthlyReports),
+    db.select().from(analystReports),
+    db.select().from(actionItems),
+  ]);
 
-  const reportingTeam = activeUsers.filter((u) =>
-    ["HOD", "QUASO", "Data Analyst"].includes(u.role)
+  interface TeamRosterEntry {
+    name: string;
+    email: string;
+    role: string;
+    section: string | null;
+  }
+
+  const teamMap = new Map<string, TeamRosterEntry>();
+  const seenNames = new Set<string>();
+
+  const registerMember = (entry: TeamRosterEntry) => {
+    const cleanName = entry.name.trim();
+    const cleanEmail = entry.email.trim().toLowerCase();
+    if (!cleanName && !cleanEmail) return;
+    const nameKey = cleanName.toLowerCase();
+    if (cleanEmail && teamMap.has(cleanEmail)) return;
+    if (nameKey && seenNames.has(nameKey)) {
+      if (cleanEmail) {
+        for (const [k, existing] of teamMap.entries()) {
+          if (existing.name.trim().toLowerCase() === nameKey && !existing.email) {
+            teamMap.delete(k);
+            teamMap.set(cleanEmail, { ...existing, email: cleanEmail });
+            return;
+          }
+        }
+      }
+      return;
+    }
+    const key = cleanEmail || `name:${nameKey}`;
+    teamMap.set(key, {
+      name: cleanName || cleanEmail,
+      email: cleanEmail,
+      role: entry.role,
+      section: entry.section,
+    });
+    if (nameKey) seenNames.add(nameKey);
+  };
+
+  for (const u of activeUsers) {
+    if (["HOD", "QUASO", "Data Analyst"].includes(u.role)) {
+      registerMember({
+        name: u.name,
+        email: u.email,
+        role: u.role,
+        section: u.section,
+      });
+    }
+  }
+
+  for (const inv of allInvites) {
+    if (!inv.acceptedAt && !inv.cancelledAt && ["HOD", "QUASO", "Data Analyst"].includes(inv.role)) {
+      registerMember({
+        name: inv.name,
+        email: inv.email,
+        role: `${inv.role} (Invited)`,
+        section: inv.section,
+      });
+    }
+  }
+
+  for (const r of allDaily) {
+    if (r.officerName || r.officerEmail) {
+      registerMember({
+        name: r.officerName || "",
+        email: r.officerEmail || "",
+        role: "QUASO",
+        section: r.section || null,
+      });
+    }
+  }
+  for (const w of allWeekly) {
+    if (w.officerName || w.officerEmail) {
+      registerMember({
+        name: w.officerName || "",
+        email: w.officerEmail || "",
+        role: "QUASO",
+        section: w.section || null,
+      });
+    }
+  }
+  for (const m of allMonthly) {
+    if (m.officerName || m.officerEmail) {
+      registerMember({
+        name: m.officerName || "",
+        email: m.officerEmail || "",
+        role: "QUASO",
+        section: m.section || null,
+      });
+    }
+  }
+  for (const a of allAnalyst) {
+    if (a.uploadedBy || a.uploaderEmail) {
+      registerMember({
+        name: a.uploadedBy || "Data Analyst",
+        email: a.uploaderEmail || "",
+        role: "Data Analyst",
+        section: "Analytics",
+      });
+    }
+  }
+
+  const roleRank = (role: string) =>
+    role.startsWith("HOD") ? 0 : role.startsWith("Data Analyst") ? 2 : 1;
+  const reportingTeam = Array.from(teamMap.values()).sort(
+    (a, b) => roleRank(a.role) - roleRank(b.role) || a.name.localeCompare(b.name)
   );
 
   const nowIso = new Date().toISOString();
@@ -54,8 +174,8 @@ export async function GET(request: NextRequest) {
     const emailNorm = member.email.trim().toLowerCase();
     const nameNorm = member.name.trim().toLowerCase();
     const isMatch = (rowEmail?: string | null, rowName?: string | null) =>
-      (rowEmail || "").trim().toLowerCase() === emailNorm ||
-      (rowName || "").trim().toLowerCase() === nameNorm;
+      (Boolean(emailNorm) && (rowEmail || "").trim().toLowerCase() === emailNorm) ||
+      (Boolean(nameNorm) && (rowName || "").trim().toLowerCase() === nameNorm);
 
     const dayEntries: Record<string, Array<{ campus: string; pdfUrl: string | null }>> = {};
     for (const d of allDaily) {
@@ -65,7 +185,7 @@ export async function GET(request: NextRequest) {
       dayEntries[d.visitDate].push({ campus: d.campus || "Visited", pdfUrl: d.pdfUrl || null });
     }
 
-    if (member.role === "Data Analyst") {
+    if (member.role.startsWith("Data Analyst")) {
       const aw = allAnalyst.find(
         (a) => a.reportType === "Weekly" && a.periodStart === start && a.periodEnd === end
       );

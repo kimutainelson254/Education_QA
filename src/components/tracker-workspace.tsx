@@ -82,7 +82,7 @@ export function TrackerWorkspace() {
         <div>
           <div className="flex items-center">
             <h1 className="font-serif text-2xl font-bold text-[#1B1361]">Team submission tracker</h1>
-            <InfoTip text="Shows Sat–Wed daily visit submissions alongside Weekly (due Thu 13:00 EAT) and Monthly compliance across reporting staff and Data Analysts." />
+            <InfoTip text="Shows Sat–Wed daily visit submissions alongside Weekly (due Thu 1:30 PM EAT) and Monthly (due 1st at 2:00 PM EAT) compliance across all reporting staff and Data Analysts." />
           </div>
           <p className="text-sm text-[#55536B]">
             Week {formatDateDMY(weekStart)} to {formatDateDMY(weekEnd)} · Month {month}
@@ -176,7 +176,7 @@ export function TrackerWorkspace() {
                 <th className="p-3 text-left">Officer</th>
                 {days.map((d) => (
                   <th key={d} className="p-3 text-center whitespace-nowrap tabular-nums">
-                    {d.slice(5)}
+                    {formatDateDMY(d).slice(0, 5)}
                   </th>
                 ))}
                 <th className="p-3 text-center">Weekly</th>
@@ -185,7 +185,7 @@ export function TrackerWorkspace() {
             </thead>
             <tbody className="divide-y divide-[#E4E6F0]">
               {officers.map((o) => (
-                <tr key={o.email} className="align-top hover:bg-[#F6F7FB]">
+                <tr key={`${o.email || o.name}-${o.role}`} className="align-top hover:bg-[#F6F7FB]">
                   <td className="p-3">
                     <p className="font-semibold text-[#18153A]">{o.name}</p>
                     <p className="text-[11px] text-[#55536B]">
