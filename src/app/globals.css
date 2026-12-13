@@ -4,9 +4,40 @@
   --font-sans: var(--font-public-sans), system-ui, -apple-system, sans-serif;
   --font-serif: var(--font-literata), Georgia, serif;
   --color-elm-navy: #1B1361;
+  --color-elm-navy-deep: #130D4A;
   --color-elm-gold: #C9A227;
+  --color-elm-canvas: #F6F7FB;
+  --color-elm-border: #E4E6F0;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Smooth reduced-motion support across interactive elements */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Clean A4 letterhead print rules for Daily, Weekly, Monthly and Workplan views */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+  body {
+    background: #FFFFFF !important;
+    color: #111827 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
 }

@@ -1,0 +1,251 @@
+import {
+  DEFAULT_CAMPUSES,
+  DEFAULT_NEW_HARGEISA_UNITS,
+  DEFAULT_NO_CAMPUS,
+  type CampusConfig,
+  type NewHargeisaUnitConfig,
+} from "../settings/defaults.ts";
+
+export const APP_B_OBSERVATION_URL =
+  "https://script.google.com/macros/s/AKfycbxYZLrb-e5QCHQQsSNAjOUijVHcUO8UiG43o_mgtq44Lv2IcdN5AQ0Gk6EhOXLOWo8/exec";
+
+export function todayNairobiIso(now = new Date()): string {
+  // Africa/Nairobi is always UTC+3 (no DST)
+  return new Date(now.getTime() + 3 * 3600_000).toISOString().slice(0, 10);
+}
+
+export function addDaysIso(iso: string, days: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+export function dayOfWeekUtc(iso: string): number {
+  return new Date(`${iso}T00:00:00Z`).getUTCDay();
+}
+
+export function daysBetweenIso(a: string, b: string): number {
+  const msA = new Date(`${a}T00:00:00Z`).getTime();
+  const msB = new Date(`${b}T00:00:00Z`).getTime();
+  return Math.round((msB - msA) / 86_400_000);
+}
+
+/** ELM school days run Saturday..Wednesday (Thu=4 and Fri=5 are weekend). */
+export function isSchoolDay(iso: string, holidays: string[] = []): boolean {
+  const dow = dayOfWeekUtc(iso);
+  if (dow === 4 || dow === 5) return false;
+  return !holidays.includes(iso);
+}
+
+/** School week starts on Saturday (offset `(dow + 1) % 7`) and ends on Wednesday. */
+export function weekStartFor(iso: string): string {
+  return addDaysIso(iso, -((dayOfWeekUtc(iso) + 1) % 7));
+}
+
+export function lastWednesday(iso: string): string {
+  let d = addDaysIso(iso, -1);
+  while (dayOfWeekUtc(d) !== 3) {
+    d = addDaysIso(d, -1);
+  }
+  return d;
+}
+
+export function eachDayIso(from: string, to: string, maxDays = 90): string[] {
+  const out: string[] = [];
+  let cur = from;
+  let guard = 0;
+  while (cur <= to && guard++ < maxDays) {
+    out.push(cur);
+    cur = addDaysIso(cur, 1);
+  }
+  return out;
+}
+
+export function normalizeSection(raw: string | null | undefined): string {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  const lower = s.toLowerCase();
+  if (lower.includes("grade 1")) return "Grade 1 (Lower Primary)";
+  if (lower.includes("lower")) return "Lower Primary";
+  if (lower.includes("upper")) return "Upper Primary";
+  if (lower.includes("secondary") || lower === "sec") return "Secondary";
+  if (lower === "kg" || lower.includes("kindergarten")) return "KG";
+  return s;
+}
+
+export function normalizeCampus(
+  rawCampus: string | null | undefined,
+  rawSection: string | null | undefined,
+  campuses: CampusConfig[] = DEFAULT_CAMPUSES
+): string {
+  const c = String(rawCampus || "").trim();
+  const rawSec = String(rawSection || "").trim().toLowerCase();
+  if (!c) return DEFAULT_NO_CAMPUS;
+  const lc = c.toLowerCase();
+  const combined = rawSec ? `${lc}|${rawSec}` : "";
+
+  for (const camp of campuses) {
+    if (camp.name.toLowerCase() === lc) return camp.name;
+    if (camp.aliases) {
+      for (const alias of camp.aliases) {
+        const al = alias.toLowerCase();
+        if (al === lc || (combined && al === combined)) return camp.name;
+        if (al.includes("|")) {
+          const [aCamp, aSec] = al.split("|");
+          if (lc === aCamp && rawSec.includes(aSec)) return camp.name;
+        }
+      }
+    }
+  }
+  return c;
+}
+
+export function reportingUnit(
+  rawCampus: string | null | undefined,
+  rawSection: string | null | undefined,
+  campuses: CampusConfig[] = DEFAULT_CAMPUSES,
+  units: NewHargeisaUnitConfig[] = DEFAULT_NEW_HARGEISA_UNITS
+): string {
+  const campus = normalizeCampus(rawCampus, rawSection, campuses);
+  if (campus !== "New Hargeisa Campus") return campus;
+  const sec = normalizeSection(rawSection);
+  const match = units.find((u) => u.sections.includes(sec));
+  return match ? match.name : campus;
+}
+
+export interface WatchListObsInput {
+  teacherName: string;
+  observedDate: string;
+  percentage: number;
+  campus?: string | null;
+  section?: string | null;
+}
+
+export interface WatchListRow {
+  teacherName: string;
+  campus: string;
+  section: string;
+  observationsCount: number;
+  latestDate: string;
+  averagePct: number;
+  recentWeekAverages: Array<{ weekStart: string; avgPct: number }>;
+  onWatchList: boolean;
+}
+
+/**
+ * Matches Code.js L1267-1268: 3 consecutive school weeks (`daysBetween === 14`)
+ * each averaging strictly below `watchMax` (default 65%).
+ */
+export function computeWatchList(
+  obsList: WatchListObsInput[],
+  watchMax = 65
+): WatchListRow[] {
+  const byTeacher = new Map<
+    string,
+    {
+      teacherName: string;
+      campus: string;
+      section: string;
+      list: WatchListObsInput[];
+    }
+  >();
+
+  for (const o of obsList) {
+    const name = String(o.teacherName || "").trim();
+    if (!name || !o.observedDate || !Number.isFinite(o.percentage)) continue;
+    const key = name.toLowerCase().replace(/\s+/g, " ");
+    const cur = byTeacher.get(key) || {
+      teacherName: name,
+      campus: String(o.campus || "").trim() || DEFAULT_NO_CAMPUS,
+      section: String(o.section || "").trim() || "",
+      list: [],
+    };
+    cur.list.push(o);
+    if (o.campus) cur.campus = String(o.campus).trim();
+    if (o.section) cur.section = String(o.section).trim();
+    byTeacher.set(key, cur);
+  }
+
+  const out: WatchListRow[] = [];
+
+  for (const t of byTeacher.values()) {
+    const weekBuckets = new Map<string, number[]>();
+    let sum = 0;
+    let latest = "";
+    for (const o of t.list) {
+      sum += o.percentage;
+      if (o.observedDate > latest) latest = o.observedDate;
+      const ws = weekStartFor(o.observedDate);
+      const arr = weekBuckets.get(ws) || [];
+      arr.push(o.percentage);
+      weekBuckets.set(ws, arr);
+    }
+
+    const weeksSorted = Array.from(weekBuckets.keys()).sort();
+    const last3 = weeksSorted.slice(-3);
+    const weekAverages = weeksSorted.slice(-4).map((w) => {
+      const vals = weekBuckets.get(w) || [];
+      const avg = vals.reduce((s, v) => s + v, 0) / vals.length;
+      return { weekStart: w, avgPct: Math.round(avg * 10) / 10 };
+    });
+
+    let onWatchList = false;
+    if (last3.length === 3 && daysBetweenIso(last3[0], last3[2]) === 14) {
+      onWatchList = last3.every((w) => {
+        const vals = weekBuckets.get(w) || [];
+        return vals.reduce((s, v) => s + v, 0) / vals.length < watchMax;
+      });
+    }
+
+    out.push({
+      teacherName: t.teacherName,
+      campus: t.campus,
+      section: t.section,
+      observationsCount: t.list.length,
+      latestDate: latest,
+      averagePct: Math.round((sum / t.list.length) * 10) / 10,
+      recentWeekAverages: weekAverages,
+      onWatchList,
+    });
+  }
+
+  return out.sort((a, b) => Number(b.onWatchList) - Number(a.onWatchList) || a.averagePct - b.averagePct);
+}
+
+export function computeActionOverdue(
+  item: {
+    status: string | null;
+    createdAt: string | null;
+    closedOn?: string | null;
+    dueDate?: string | null;
+  },
+  todayIso: string,
+  overdueDays = 14
+): { ageDays: number; overdue: boolean } {
+  const status = item.status || "Open";
+  const createdIso = item.createdAt && /^\d{4}-\d{2}-\d{2}/.test(item.createdAt)
+    ? item.createdAt.slice(0, 10)
+    : null;
+  const closedIso = item.closedOn && /^\d{4}-\d{2}-\d{2}/.test(item.closedOn)
+    ? item.closedOn.slice(0, 10)
+    : null;
+  const dueIso = item.dueDate && /^\d{4}-\d{2}-\d{2}/.test(item.dueDate)
+    ? item.dueDate.slice(0, 10)
+    : null;
+
+  const ageDays = createdIso
+    ? Math.max(0, daysBetweenIso(createdIso, status === "Closed" && closedIso ? closedIso : todayIso))
+    : 0;
+
+  const overdue =
+    status === "Open" && (ageDays > overdueDays || Boolean(dueIso && dueIso < todayIso));
+
+  return { ageDays, overdue };
+}
+
+export function countWords(text: string): number {
+  return String(text || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+}

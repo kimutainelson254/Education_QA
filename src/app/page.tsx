@@ -1,10 +1,10 @@
-import Link from "next/link";
-import { AlertCircle, FileText, Settings, Shield, Users } from "lucide-react";
+import { AlertCircle, Shield } from "lucide-react";
 import { getEnv } from "@/lib/env";
 import { getSessionUser } from "@/lib/auth/session";
 import { getUserPermissions } from "@/lib/auth/permissions";
+import { getHomeOverviewData } from "@/lib/qa/overview";
 import { AppShell } from "@/components/app-shell";
-import { Phase1Console } from "@/components/phase1-console";
+import { HomeOverview } from "@/components/home-overview";
 
 export const dynamic = "force-dynamic";
 
@@ -44,19 +44,20 @@ function renderAuthMessage(authError?: string, email?: string, dateStr?: string)
 export default async function HomePage({
   searchParams,
 }: {
-  searchParams: Promise<{ authError?: string; email?: string; date?: string }>;
+  searchParams: Promise<{ authError?: string; email?: string; date?: string; period?: string }>;
 }) {
   const params = await searchParams;
   let user: Awaited<ReturnType<typeof getSessionUser>> = null;
-  let perms: string[] = [];
+  let perms = new Set<string>();
   let dbWarning = false;
+  let env: Awaited<ReturnType<typeof getEnv>> | null = null;
 
   try {
-    const env = await getEnv();
+    env = await getEnv();
     if (env?.DB) {
       user = await getSessionUser(env.DB);
       if (user) {
-        perms = Array.from(await getUserPermissions(env.DB, user));
+        perms = await getUserPermissions(env.DB, user);
       }
     }
   } catch {
@@ -64,75 +65,12 @@ export default async function HomePage({
   }
 
   const authMessage = renderAuthMessage(params.authError, params.email, params.date);
-  const permSet = new Set(perms);
 
-  if (user) {
+  if (user && env?.DB) {
+    const overview = await getHomeOverviewData(env.DB, user, perms, params.period);
     return (
-      <AppShell user={user} perms={perms}>
-        <div className="space-y-6">
-          {permSet.has("people.manage") || permSet.has("audit.view") ? (
-            <section className="grid gap-4 sm:grid-cols-3">
-              {permSet.has("people.manage") ? (
-                <Link
-                  href="/people"
-                  className="rounded-2xl border border-[#E2E1EC] bg-white p-5 shadow-sm hover:border-[#1B1361] transition-colors flex items-start gap-3"
-                >
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EEEDF7] text-[#1B1361]">
-                    <Users className="h-5 w-5" strokeWidth={1.75} />
-                  </div>
-                  <div>
-                    <h2 className="font-serif text-base font-bold text-[#1B1361]">
-                      People &amp; access
-                    </h2>
-                    <p className="text-xs text-[#55536B] mt-1">
-                      Invite staff, edit roles and scopes, suspend or revoke accounts.
-                    </p>
-                  </div>
-                </Link>
-              ) : null}
-
-              {permSet.has("settings.manage") || permSet.has("people.manage") ? (
-                <Link
-                  href="/settings"
-                  className="rounded-2xl border border-[#E2E1EC] bg-white p-5 shadow-sm hover:border-[#1B1361] transition-colors flex items-start gap-3"
-                >
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EEEDF7] text-[#1B1361]">
-                    <Settings className="h-5 w-5" strokeWidth={1.75} />
-                  </div>
-                  <div>
-                    <h2 className="font-serif text-base font-bold text-[#1B1361]">
-                      Workspace settings
-                    </h2>
-                    <p className="text-xs text-[#55536B] mt-1">
-                      Thresholds, campuses, New Hargeisa heads, scopes, and permissions.
-                    </p>
-                  </div>
-                </Link>
-              ) : null}
-
-              {permSet.has("audit.view") ? (
-                <Link
-                  href="/audit"
-                  className="rounded-2xl border border-[#E2E1EC] bg-white p-5 shadow-sm hover:border-[#1B1361] transition-colors flex items-start gap-3"
-                >
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EEEDF7] text-[#1B1361]">
-                    <FileText className="h-5 w-5" strokeWidth={1.75} />
-                  </div>
-                  <div>
-                    <h2 className="font-serif text-base font-bold text-[#1B1361]">
-                      Audit log
-                    </h2>
-                    <p className="text-xs text-[#55536B] mt-1">
-                      Review sign-ins, blocked attempts, role edits, and settings history.
-                    </p>
-                  </div>
-                </Link>
-              ) : null}
-            </section>
-          ) : null}
-
-          <Phase1Console user={user} />
-        </div>
+      <AppShell user={user} perms={Array.from(perms)}>
+        <HomeOverview userName={user.name} data={overview} />
       </AppShell>
     );
   }

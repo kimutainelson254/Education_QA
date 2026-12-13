@@ -1,6 +1,6 @@
 {
   "name": "quaso-dashboard",
-  "version": "0.3.0",
+  "version": "0.4.0-alpha.1",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -11,7 +11,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/lib/sheets/__tests__/normalize.test.ts src/lib/auth/__tests__/phase3.test.ts",
+    "test": "node --test src/lib/sheets/__tests__/normalize.test.ts src/lib/auth/__tests__/phase3.test.ts src/lib/qa/__tests__/rules.test.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply quaso-dashboard-db-staging --local --env staging",
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts"
@@ -21,9 +21,11 @@
     "drizzle-orm": "^0.45.4",
     "jose": "^6.3.1",
     "lucide-react": "^1.91.0",
+    "motion": "^15.0.2",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "recharts": "^3.11.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
