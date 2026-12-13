@@ -7,7 +7,9 @@ import {
   ClipboardCheck,
   Printer,
   RefreshCw,
+  RotateCcw,
   Save,
+  Sparkles,
   X,
 } from "lucide-react";
 import {
@@ -123,6 +125,13 @@ export function DailyReportsWorkspace() {
   const [errorMsg, setErrorMsg] = useState("");
   const [draftSavedAt, setDraftSavedAt] = useState("");
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [polishing, setPolishing] = useState(false);
+  const [prevAiSnapshot, setPrevAiSnapshot] = useState<{
+    generalNotes: string;
+    redFlags: string;
+    greenFlags: string;
+    nonObsNotes: string;
+  } | null>(null);
 
   useEffect(() => {
     setMode(sp.get("mode") === "nonobs" ? "non_observation" : "observation");
@@ -242,6 +251,59 @@ export function DailyReportsWorkspace() {
     setConfirmClearOpen(false);
     setDraftSavedAt("");
     setNotice("Draft cleared from this device.");
+  }
+
+  async function polishDailyWithAi() {
+    setPolishing(true);
+    setErrorMsg("");
+    setNotice("");
+    const snapshot = { generalNotes, redFlags, greenFlags, nonObsNotes };
+    const fields =
+      mode === "non_observation"
+        ? { nonObsNotes }
+        : { generalNotes, redFlags, greenFlags };
+    try {
+      const res = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "polish",
+          reportType: mode === "non_observation" ? "Daily Non-Observation" : "Daily Report",
+          fields,
+        }),
+      });
+      const json = (await res.json()) as {
+        fields?: Record<string, string>;
+        model?: string;
+        error?: string;
+      };
+      if (!res.ok || !json.fields) {
+        throw new Error(json.error || "Could not polish report notes.");
+      }
+      setPrevAiSnapshot(snapshot);
+      if (mode === "non_observation" && json.fields.nonObsNotes) {
+        setNonObsNotes(json.fields.nonObsNotes);
+      } else {
+        if (json.fields.generalNotes) setGeneralNotes(json.fields.generalNotes);
+        if (json.fields.redFlags) setRedFlags(json.fields.redFlags);
+        if (json.fields.greenFlags) setGreenFlags(json.fields.greenFlags);
+      }
+      setNotice(`Polished with AI (${json.model || "Gemini"}). Review all edits before submitting.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not polish report notes.");
+    } finally {
+      setPolishing(false);
+    }
+  }
+
+  function undoAiPolish() {
+    if (!prevAiSnapshot) return;
+    setGeneralNotes(prevAiSnapshot.generalNotes);
+    setRedFlags(prevAiSnapshot.redFlags);
+    setGreenFlags(prevAiSnapshot.greenFlags);
+    setNonObsNotes(prevAiSnapshot.nonObsNotes);
+    setPrevAiSnapshot(null);
+    setNotice("Restored your text from before the last AI polish.");
   }
 
   function parseLateBuses(): Array<{ bus: string; time: string }> {
@@ -487,6 +549,27 @@ export function DailyReportsWorkspace() {
                 className="w-full rounded-xl border border-[#D4D6E4] p-3 text-sm font-normal"
               />
             </label>
+            <div className="no-print flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={polishing}
+                onClick={() => void polishDailyWithAi()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B1361] px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                {polishing ? "Polishing..." : "Polish Full Report with AI"}
+              </button>
+              {prevAiSnapshot ? (
+                <button
+                  type="button"
+                  onClick={undoAiPolish}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-xs font-semibold text-[#1B1361]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  Undo AI change
+                </button>
+              ) : null}
+            </div>
           </div>
         ) : (
           /* Collapsible Numbered Sections 1..8 matching elm_revamp_preview.html */
@@ -586,15 +669,15 @@ export function DailyReportsWorkspace() {
             {/* 2. Morning Routine */}
             <details className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm">
               <summary className="cursor-pointer font-serif text-sm font-bold text-[#1B1361] flex items-center justify-between gap-2">
-                <span className="flex items-center">
-                  2. Morning Routine
-                  <InfoTip text="Record assembly, morning line-up, or prep times and the exact time active lessons started." />
-                </span>
+                <span>2. Morning Routine</span>
                 <StatusBadge label={routineType} tone="navy" />
               </summary>
               <div className="mt-4 space-y-4">
                 <div className="space-y-1.5 text-xs">
-                  <span className="font-semibold text-[#55536B]">Routine type</span>
+                  <div className="flex items-center font-semibold text-[#55536B]">
+                    <span>Routine type</span>
+                    <InfoTip text="Record assembly, morning line-up, or prep times and the exact time active lessons started." />
+                  </div>
                   <ChipGroup
                     options={["Assembly", "Morning Line-up", "Morning Prep", "Not Recorded"] as const}
                     value={routineType}
@@ -956,16 +1039,17 @@ export function DailyReportsWorkspace() {
             {/* 8. Notes for the Day */}
             <details open className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm">
               <summary className="cursor-pointer font-serif text-sm font-bold text-[#1B1361] flex items-center justify-between gap-2">
-                <span className="flex items-center">
-                  8. Notes for the Day
-                  <InfoTip text="AI Draft & Strict Fact-Lock Polish (LLM_API_KEY) connects in Phase 4B without modifying names, dates, counts, scores, or ratings." />
-                </span>
+                <span>8. Notes for the Day &amp; AI Polish</span>
                 <StatusBadge
                   label={generalNotes.trim() ? "Drafted" : "Pending"}
                   tone={generalNotes.trim() ? "green" : "neutral"}
                 />
               </summary>
-              <div className="mt-4">
+              <div className="mt-4 space-y-3">
+                <div className="flex items-center text-xs text-[#55536B]">
+                  <span>Summary, operational takeaways, and tomorrow&apos;s priorities</span>
+                  <InfoTip text="Strict Fact-Lock Polish fixes grammar and clarity while keeping teacher names, dates, counts, scores, and rating labels unchanged." />
+                </div>
                 <textarea
                   rows={4}
                   value={generalNotes}
@@ -973,6 +1057,27 @@ export function DailyReportsWorkspace() {
                   placeholder="Overall operational summary, key takeaways, and tomorrow's follow-up priorities..."
                   className="w-full rounded-xl border border-[#D4D6E4] p-3 text-sm font-normal"
                 />
+                <div className="no-print flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={polishing}
+                    onClick={() => void polishDailyWithAi()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B1361] px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    {polishing ? "Polishing..." : "Polish Full Report with AI"}
+                  </button>
+                  {prevAiSnapshot ? (
+                    <button
+                      type="button"
+                      onClick={undoAiPolish}
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-xs font-semibold text-[#1B1361]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      Undo last AI change
+                    </button>
+                  ) : null}
+                </div>
               </div>
             </details>
           </div>

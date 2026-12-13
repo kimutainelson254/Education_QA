@@ -1,0 +1,448 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  GitMerge,
+  Plus,
+  Search,
+  Sparkles,
+  UserCheck,
+} from "lucide-react";
+import { EmptyState, InfoTip, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
+
+interface TeacherRow {
+  id: string;
+  name: string;
+  campus: string | null;
+  section: string | null;
+  status: string | null;
+  observationsCount: number;
+  averagePct: number | null;
+  latestDate: string | null;
+  onWatchList: boolean;
+}
+
+export function TeachersWorkspace() {
+  const [canEdit, setCanEdit] = useState(false);
+  const [campuses, setCampuses] = useState<Array<{ name: string; sections: string[] }>>([]);
+  const [sections, setSections] = useState<string[]>([]);
+  const [teachers, setTeachers] = useState<TeacherRow[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [q, setQ] = useState("");
+  const [campusFilter, setCampusFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"Active" | "Left" | "Watch" | "All">("Active");
+
+  // Add / Transfer / Merge controls
+  const [newName, setNewName] = useState("");
+  const [newCampus, setNewCampus] = useState("");
+  const [newSection, setNewSection] = useState("");
+  const [editing, setEditing] = useState<TeacherRow | null>(null);
+  const [mergePrimary, setMergePrimary] = useState("");
+  const [mergeDup, setMergeDup] = useState("");
+
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/people/teachers");
+      const json = (await res.json()) as {
+        canEdit?: boolean;
+        campuses?: Array<{ name: string; sections: string[] }>;
+        sections?: string[];
+        teachers?: TeacherRow[];
+        error?: string;
+      };
+      if (!res.ok) throw new Error(json.error || "Could not load teacher roster.");
+      setCanEdit(Boolean(json.canEdit));
+      setCampuses(json.campuses || []);
+      setSections(json.sections || []);
+      setTeachers(json.teachers || []);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not load teacher roster.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function mutate(payload: Record<string, unknown>) {
+    setBusy(true);
+    setNotice("");
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/people/teachers", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json()) as { message?: string; error?: string };
+      if (!res.ok) throw new Error(json.error || "Action failed.");
+      setNotice(json.message || "Updated roster.");
+      setEditing(null);
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Roster update failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const filtered = teachers.filter((t) => {
+    if (statusFilter === "Active" && t.status !== "Active") return false;
+    if (statusFilter === "Left" && t.status === "Active") return false;
+    if (statusFilter === "Watch" && !t.onWatchList) return false;
+    if (campusFilter && t.campus !== campusFilter) return false;
+    if (q.trim()) {
+      const needle = q.trim().toLowerCase();
+      if (
+        !t.name.toLowerCase().includes(needle) &&
+        !(t.campus || "").toLowerCase().includes(needle)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center">
+            <h1 className="font-serif text-2xl font-bold text-[#1B1361]">
+              Teachers &amp; Watch List
+            </h1>
+            <InfoTip text="Maintains active and past teachers across campuses, flags consecutive Watch List scores below 65%, and merges duplicate roster spellings cleanly." />
+          </div>
+          <p className="text-sm text-[#55536B]">
+            {teachers.filter((t) => t.status === "Active").length} active teachers ·{" "}
+            {teachers.filter((t) => t.onWatchList).length} on Watch List
+          </p>
+        </div>
+
+        {canEdit ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void mutate({ action: "auto_assign_campuses" })}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+          >
+            <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+            Auto-assign missing campuses
+          </button>
+        ) : null}
+      </div>
+
+      {notice ? (
+        <div className="flex items-center gap-2 rounded-2xl border border-[#CFE5AE] bg-[#EEF6E2] px-4 py-3 text-sm font-medium text-[#24400A]">
+          <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+          <span>{notice}</span>
+        </div>
+      ) : null}
+
+      {errorMsg ? <UxErrorBanner title="Could not update teacher roster." reason={errorMsg} /> : null}
+
+      {/* Add & Merge tools (HOD only) */}
+      {canEdit ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void mutate({ action: "add", name: newName, campus: newCampus, section: newSection });
+              setNewName("");
+            }}
+            className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3"
+          >
+            <h2 className="font-serif text-sm font-bold text-[#1B1361] flex items-center gap-1.5">
+              <Plus className="h-4 w-4" strokeWidth={1.75} />
+              Add new teacher
+            </h2>
+            <div className="grid gap-2.5 sm:grid-cols-4 text-xs">
+              <input
+                type="text"
+                required
+                placeholder="Full name *"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                className="rounded-xl border border-[#D4D6E4] px-3 py-2 sm:col-span-2"
+              />
+              <select
+                required
+                value={newCampus}
+                onChange={(e) => setNewCampus(e.target.value)}
+                className="rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-2"
+              >
+                <option value="">Campus *</option>
+                {campuses.map((c) => (
+                  <option key={c.name} value={c.name}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                required
+                value={newSection}
+                onChange={(e) => setNewSection(e.target.value)}
+                className="rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-2"
+              >
+                <option value="">Section *</option>
+                {sections.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="submit"
+              disabled={busy}
+              className="rounded-xl bg-[#1B1361] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+            >
+              Add to roster
+            </button>
+          </form>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void mutate({ action: "merge", primaryId: mergePrimary, duplicateId: mergeDup });
+            }}
+            className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3"
+          >
+            <h2 className="font-serif text-sm font-bold text-[#1B1361] flex items-center gap-1.5">
+              <GitMerge className="h-4 w-4" strokeWidth={1.75} />
+              Merge duplicate teacher spellings
+            </h2>
+            <div className="grid gap-2.5 sm:grid-cols-2 text-xs">
+              <select
+                required
+                value={mergePrimary}
+                onChange={(e) => setMergePrimary(e.target.value)}
+                className="rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-2"
+              >
+                <option value="">Keep primary teacher *</option>
+                {teachers.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} ({t.campus || "Unassigned"})
+                  </option>
+                ))}
+              </select>
+              <select
+                required
+                value={mergeDup}
+                onChange={(e) => setMergeDup(e.target.value)}
+                className="rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-2"
+              >
+                <option value="">Remove duplicate *</option>
+                {teachers.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} ({t.campus || "Unassigned"})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="submit"
+              disabled={busy}
+              className="rounded-xl border border-[#CFCDE0] bg-[#EEEDF7] px-4 py-2 text-xs font-bold text-[#1B1361] disabled:opacity-50"
+            >
+              Merge observations into primary
+            </button>
+          </form>
+        </div>
+      ) : null}
+
+      {/* Inline edit drawer */}
+      {editing ? (
+        <div className="rounded-2xl border-2 border-[#1B1361] bg-white p-5 shadow-sm space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <h3 className="font-serif text-sm font-bold text-[#1B1361]">Edit {editing.name}</h3>
+            <button type="button" onClick={() => setEditing(null)} className="text-[#55536B]">
+              Close
+            </button>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-4">
+            <input
+              type="text"
+              value={editing.name}
+              onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+              className="rounded-xl border border-[#D4D6E4] px-3 py-2"
+            />
+            <select
+              value={editing.campus || ""}
+              onChange={(e) => setEditing({ ...editing, campus: e.target.value })}
+              className="rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-2"
+            >
+              {campuses.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={editing.section || ""}
+              onChange={(e) => setEditing({ ...editing, section: e.target.value })}
+              className="rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-2"
+            >
+              {sections.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void mutate({
+                    action: "transfer",
+                    id: editing.id,
+                    campus: editing.campus || "Campus not set",
+                    section: editing.section || "KG",
+                  })
+                }
+                className="flex-1 rounded-xl bg-[#1B1361] px-3 py-2 font-semibold text-white"
+              >
+                Save transfer
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void mutate({ action: "rename", id: editing.id, name: editing.name })}
+                className="rounded-xl border border-[#CFCDE0] px-3 py-2 font-semibold text-[#1B1361]"
+              >
+                Rename
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Filter bar */}
+      <div className="rounded-2xl border border-[#E4E6F0] bg-white p-4 shadow-sm flex flex-wrap items-center gap-3 text-xs">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#55536B]" strokeWidth={1.75} />
+          <input
+            type="text"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search teacher or campus..."
+            className="w-full rounded-xl border border-[#D4D6E4] pl-9 pr-3 py-2"
+          />
+        </div>
+        <select
+          value={campusFilter}
+          onChange={(e) => setCampusFilter(e.target.value)}
+          className="rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 font-medium"
+        >
+          <option value="">All campuses</option>
+          {Array.from(new Set(teachers.map((t) => t.campus).filter(Boolean))).map((c) => (
+            <option key={c!} value={c!}>
+              {c}
+            </option>
+          ))}
+        </select>
+        <div className="inline-flex rounded-xl border border-[#E4E6F0] bg-[#F6F7FB] p-1 font-semibold">
+          {(["Active", "Watch", "Left", "All"] as const).map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setStatusFilter(s)}
+              className={`rounded-lg px-3 py-1 ${
+                statusFilter === s ? "bg-[#1B1361] text-white" : "text-[#55536B]"
+              }`}
+            >
+              {s === "Watch" ? "Watch List" : s}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {loading ? (
+        <SkeletonCard rows={5} />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          title="No teachers match this filter"
+          description="Clear the search box or switch the roster filter above."
+          icon={UserCheck}
+        />
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border border-[#E4E6F0] bg-white shadow-sm">
+          <table className="w-full text-xs border-collapse">
+            <thead className="bg-[#EEEDF7] text-[#1B1361]">
+              <tr>
+                <th className="p-3 text-left">Teacher</th>
+                <th className="p-3 text-left">Campus &amp; section</th>
+                <th className="p-3 text-right">Obs</th>
+                <th className="p-3 text-right">Avg %</th>
+                <th className="p-3 text-center">Status</th>
+                {canEdit ? <th className="p-3 text-right">Actions</th> : null}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E4E6F0]">
+              {filtered.slice(0, 120).map((t) => (
+                <tr key={t.id} className="hover:bg-[#F6F7FB]">
+                  <td className="p-3 font-semibold text-[#18153A]">
+                    <span>{t.name}</span>
+                    {t.onWatchList ? (
+                      <span className="ml-2">
+                        <StatusBadge label="Watch List" tone="amber" />
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="p-3 text-[#55536B]">
+                    {t.campus || "Campus not set"} · {t.section || "—"}
+                  </td>
+                  <td className="p-3 text-right tabular-nums">{t.observationsCount}</td>
+                  <td className="p-3 text-right tabular-nums">
+                    {t.averagePct !== null ? `${t.averagePct}%` : "—"}
+                  </td>
+                  <td className="p-3 text-center">
+                    <StatusBadge
+                      label={t.status || "Active"}
+                      tone={t.status === "Active" ? "green" : "neutral"}
+                    />
+                  </td>
+                  {canEdit ? (
+                    <td className="p-3 text-right whitespace-nowrap space-x-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setEditing(t)}
+                        className="rounded-lg border border-[#CFCDE0] px-2.5 py-1 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void mutate({
+                            action: "set_status",
+                            id: t.id,
+                            status: t.status === "Active" ? "Left" : "Active",
+                          })
+                        }
+                        className="rounded-lg border border-[#D4D6E4] px-2.5 py-1 font-semibold text-[#55536B]"
+                      >
+                        {t.status === "Active" ? "Mark left" : "Restore"}
+                      </button>
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

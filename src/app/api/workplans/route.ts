@@ -1,0 +1,469 @@
+import { NextRequest, NextResponse } from "next/server";
+import { and, desc, eq } from "drizzle-orm";
+import { z } from "zod";
+import { getDb } from "@/db";
+import { actionItems, storedFileChunks, storedFiles, workplanMonthActivities, workplans } from "@/db/schema";
+import { getEnv } from "@/lib/env";
+import { recordAudit } from "@/lib/audit";
+import { requireAuthorizedUser } from "@/lib/auth/permissions";
+import { getAllSettings, saveSettingValue } from "@/lib/settings/store";
+import { DOCX_MIME, extractDocxText, isZipMagic } from "@/lib/workplans/docx";
+import {
+  addDaysIso,
+  dayOfWeekUtc,
+  eachDayIso,
+  todayNairobiIso,
+  weekStartFor,
+} from "@/lib/qa/rules";
+
+const WP_LOCATIONS = [
+  {
+    loc: "Badacas",
+    slots: [
+      { campus: "Badacas Upper Primary", section: "Upper Primary" },
+      { campus: "Badacas Secondary Boys Section", section: "Secondary" },
+      { campus: "Badacas Secondary Girls Section", section: "Secondary" },
+    ],
+  },
+  {
+    loc: "200 Street",
+    slots: [
+      { campus: "200 Street", section: "KG" },
+      { campus: "200 Street", section: "Lower Primary" },
+      { campus: "200 Street", section: "Upper Primary" },
+    ],
+  },
+  {
+    loc: "New Hargeisa",
+    slots: [
+      { campus: "New Hargeisa Campus", section: "KG" },
+      { campus: "New Hargeisa Campus", section: "Lower Primary" },
+      { campus: "New Hargeisa Campus", section: "Upper Primary" },
+      { campus: "New Hargeisa Campus", section: "Secondary" },
+    ],
+  },
+  {
+    loc: "Masalaha",
+    slots: [
+      { campus: "Masalaha KG", section: "KG" },
+      { campus: "Masalaha Primary", section: "Lower Primary" },
+      { campus: "Masalaha Primary", section: "Upper Primary" },
+      { campus: "Masalaha Secondary", section: "Secondary" },
+    ],
+  },
+];
+
+const WP_ALT = [
+  { loc: "Town", campus: "Main KG", section: "KG" },
+  { loc: "Sacadadiin", campus: "Sacadadiin Campus", section: "Lower Primary" },
+];
+
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+const UpdateSlotSchema = z.object({
+  action: z.literal("update_slot"),
+  workDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  location: z.string().trim().min(1),
+  campus: z.string().trim().min(1),
+  sectionVisited: z.string().trim().optional().default(""),
+  focusNotes: z.string().trim().optional().default(""),
+});
+
+const GenerateMonthSchema = z.object({
+  action: z.literal("generate_month"),
+  month: z.string().regex(/^\d{4}-\d{2}$/),
+  activities: z
+    .array(
+      z.object({
+        startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        activityType: z.enum(["revision", "mid_exams", "end_exams", "closed", "office", "other"]),
+        label: z.string().trim().min(1).max(120),
+      })
+    )
+    .optional()
+    .default([]),
+});
+
+export async function GET(request: NextRequest) {
+  const env = await getEnv();
+  const auth = await requireAuthorizedUser(env.DB, "workplan");
+  if ("response" in auth) return auth.response;
+
+  const today = todayNairobiIso();
+  const sp = request.nextUrl.searchParams;
+  const reqWs = sp.get("weekStart");
+  const ws = weekStartFor(reqWs && /^\d{4}-\d{2}-\d{2}$/.test(reqWs) ? reqWs : today);
+  const thu = addDaysIso(ws, 5);
+  const days = eachDayIso(ws, thu);
+  const month = ws.slice(0, 7);
+
+  const db = getDb(env.DB);
+  const [{ values: settings }, allRows, activities] = await Promise.all([
+    getAllSettings(env.DB),
+    db.select().from(workplans).orderBy(desc(workplans.workDate)),
+    db.select().from(workplanMonthActivities).where(eq(workplanMonthActivities.month, month)),
+  ]);
+
+  const canAll = auth.perms.has("workplan.all") || auth.user.role === "HOD" || auth.user.role === "Education Manager";
+  const scopeList = new Set(
+    (settings.report_scope[auth.user.name] || [auth.user.name]).map((n) => n.trim().toLowerCase())
+  );
+
+  const weekRows = allRows.filter((r) => {
+    if (!r.workDate || r.workDate < ws || r.workDate > thu) return false;
+    if (canAll) return true;
+    return (
+      scopeList.has((r.officerName || "").trim().toLowerCase()) ||
+      (r.officerEmail || "").trim().toLowerCase() === auth.user.email.toLowerCase()
+    );
+  });
+
+  return NextResponse.json({
+    weekStart: ws,
+    weekEnd: thu,
+    today,
+    month,
+    days,
+    canBuild: auth.perms.has("workplan.build") || auth.user.role === "HOD",
+    campuses: settings.campuses,
+    calendar: settings.academic_calendar,
+    activities,
+    rows: weekRows,
+  });
+}
+
+export async function POST(request: NextRequest) {
+  const env = await getEnv();
+  const auth = await requireAuthorizedUser(env.DB, "workplan");
+  if ("response" in auth) return auth.response;
+
+  const db = getDb(env.DB);
+  const nowIso = new Date().toISOString();
+  const ct = request.headers.get("content-type") || "";
+
+  if (ct.includes("multipart/form-data")) {
+    const form = await request.formData();
+    const file = form.get("file");
+    const workDate = String(form.get("workDate") || todayNairobiIso()).trim();
+    const campus = String(form.get("campus") || "Department").trim() || "Department";
+
+    if (!(file instanceof File)) {
+      return NextResponse.json({ error: "Select a .docx workplan file to upload." }, { status: 400 });
+    }
+    if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
+      return NextResponse.json(
+        { error: "Word workplan (.docx) must be between 1 byte and 5 MB." },
+        { status: 400 }
+      );
+    }
+
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!isZipMagic(bytes)) {
+      return NextResponse.json(
+        { error: "The selected file is not a valid Word (.docx) document." },
+        { status: 400 }
+      );
+    }
+
+    const extracted = await extractDocxText(bytes);
+    if (!extracted.ok) {
+      return NextResponse.json(
+        { error: extracted.error || "Could not parse .docx workplan contents." },
+        { status: 400 }
+      );
+    }
+
+    const fileId = crypto.randomUUID();
+    await db.insert(storedFiles).values({
+      id: fileId,
+      fileName: file.name.slice(0, 120),
+      mimeType: DOCX_MIME,
+      sizeBytes: bytes.length,
+      uploadedByEmail: auth.user.email,
+      createdAt: nowIso,
+    });
+
+    let binary = "";
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    const b64 = btoa(binary);
+    const CHUNK_SIZE = 48000;
+    for (let offset = 0, idx = 0; offset < b64.length; offset += CHUNK_SIZE, idx++) {
+      await db.insert(storedFileChunks).values({
+        id: `${fileId}:${idx}`,
+        fileId,
+        chunkIndex: idx,
+        dataBase64: b64.slice(offset, offset + CHUNK_SIZE),
+      });
+    }
+
+    const validDate = /^\d{4}-\d{2}-\d{2}$/.test(workDate) ? workDate : todayNairobiIso();
+    const dow = dayOfWeekUtc(validDate);
+    const fileUrl = `/api/files/${fileId}`;
+    const excerpt = extracted.text.slice(0, 600);
+    const wpId = crypto.randomUUID();
+    await db.insert(workplans).values({
+      id: wpId,
+      officerName: auth.user.name,
+      officerEmail: auth.user.email,
+      section: auth.user.section || "Department",
+      workDate: validDate,
+      dayName: DAY_NAMES[dow] || "",
+      location: campus,
+      campus,
+      sectionVisited: "Uploaded .docx",
+      focusNotes: excerpt || `Uploaded ${file.name}`,
+      source: "DocxUpload",
+      fileUrl,
+      fileId,
+      updatedAt: nowIso,
+      rowHash: `app:wp:docx:${wpId}:${nowIso}`,
+      sourceSheet: "App",
+      importedAt: nowIso,
+    });
+
+    await recordAudit(env.DB, {
+      actorUserId: auth.user.id,
+      actorEmail: auth.user.email,
+      action: "workplan_docx_uploaded",
+      entityType: "workplan",
+      entityId: wpId,
+      newValue: { fileName: file.name, workDate: validDate, chars: extracted.text.length },
+    });
+
+    return NextResponse.json({
+      ok: true,
+      fileUrl,
+      extractedText: extracted.text,
+      message: `Uploaded ${file.name} and extracted ${extracted.text.length} characters of text.`,
+    });
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
+  }
+
+  const action = (body as { action?: string })?.action;
+
+  if (action === "update_slot") {
+    const parsed = UpdateSlotSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Invalid slot details." }, { status: 400 });
+    }
+    const d = parsed.data;
+    const dow = dayOfWeekUtc(d.workDate);
+    const existing = await db
+      .select({ id: workplans.id })
+      .from(workplans)
+      .where(and(eq(workplans.officerEmail, auth.user.email), eq(workplans.workDate, d.workDate)))
+      .limit(1);
+
+    const id = existing[0]?.id || crypto.randomUUID();
+    const rowHash = `app:wp:${id}:${nowIso}`;
+    const values = {
+      officerName: auth.user.name,
+      officerEmail: auth.user.email,
+      section: auth.user.section || "Department",
+      workDate: d.workDate,
+      dayName: DAY_NAMES[dow] || "",
+      location: d.location,
+      campus: d.campus,
+      sectionVisited: d.sectionVisited || null,
+      focusNotes: d.focusNotes || null,
+      source: "App",
+      updatedAt: nowIso,
+      rowHash,
+      sourceSheet: "App",
+      importedAt: nowIso,
+    };
+
+    if (existing[0]) {
+      await db.update(workplans).set(values).where(eq(workplans.id, id));
+    } else {
+      await db.insert(workplans).values({ id, ...values });
+    }
+    return NextResponse.json({ ok: true, message: `Updated ${d.workDate} (${d.campus}).` });
+  }
+
+  if (action === "generate_month") {
+    if (!auth.perms.has("workplan.build") && auth.user.role !== "HOD") {
+      return NextResponse.json(
+        { error: "Only the Head of QA can generate a monthly schedule." },
+        { status: 403 }
+      );
+    }
+
+    const parsed = GenerateMonthSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Choose a valid YYYY-MM month." }, { status: 400 });
+    }
+    const { month, activities } = parsed.data;
+    const [{ values: settings }, openActs] = await Promise.all([
+      getAllSettings(env.DB),
+      db.select().from(actionItems),
+    ]);
+
+    // Save month activities
+    await db
+      .delete(workplanMonthActivities)
+      .where(eq(workplanMonthActivities.month, month));
+    for (const act of activities) {
+      await db.insert(workplanMonthActivities).values({
+        id: crypto.randomUUID(),
+        month,
+        activityType: act.activityType,
+        label: act.label,
+        startDate: act.startDate,
+        endDate: act.endDate,
+        updatedAt: nowIso,
+      });
+    }
+
+    const cal = settings.academic_calendar;
+    const isClosedByCalendar = (iso: string) => {
+      if (cal.holidays.includes(iso)) return true;
+      const inSem1 = cal.term1Start && cal.term1End && iso >= cal.term1Start && iso <= cal.term1End;
+      const inSem2 = cal.term2Start && cal.term2End && iso >= cal.term2Start && iso <= cal.term2End;
+      if ((cal.term1Start && cal.term1End) || (cal.term2Start && cal.term2End)) {
+        return !inSem1 && !inSem2;
+      }
+      return false;
+    };
+
+    const openActCounts = new Map<string, number>();
+    for (const a of openActs) {
+      if ((a.status || "Open") === "Open" && a.campus) {
+        openActCounts.set(a.campus, (openActCounts.get(a.campus) || 0) + 1);
+      }
+    }
+
+    const [y, m] = month.split("-").map(Number);
+    const nextYm = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+    const lastDay = addDaysIso(`${nextYm}-01`, -1);
+    const monthDays = eachDayIso(`${month}-01`, lastDay, 35);
+
+    const weeks: Array<{ ws: string; days: Array<{ date: string; dow: number; dayName: string }> }> = [];
+    for (const iso of monthDays) {
+      const dow = dayOfWeekUtc(iso);
+      if (dow === 5) continue; // Friday weekend
+      const ws = weekStartFor(iso);
+      let w = weeks.find((x) => x.ws === ws);
+      if (!w) {
+        w = { ws, days: [] };
+        weeks.push(w);
+      }
+      w.days.push({ date: iso, dow, dayName: DAY_NAMES[dow] });
+    }
+
+    const generatedRows: Array<{
+      workDate: string;
+      dayName: string;
+      location: string;
+      campus: string;
+      sectionVisited: string;
+      focusNotes: string;
+    }> = [];
+
+    let prevLastLoc = "";
+    weeks.forEach((w, wi) => {
+      const altPick = WP_ALT[wi % 2];
+      const pool = WP_LOCATIONS.map((L) => {
+        const slot = L.slots[wi % L.slots.length];
+        return { loc: L.loc, campus: slot.campus, section: slot.section };
+      });
+      pool.push({ loc: altPick.loc, campus: altPick.campus, section: altPick.section });
+      if (prevLastLoc && pool.length > 1 && pool[0].loc === prevLastLoc) {
+        [pool[0], pool[1]] = [pool[1], pool[0]];
+      }
+
+      let vi = 0;
+      for (const d of w.days) {
+        const act = activities.find((a) => d.date >= a.startDate && d.date <= a.endDate);
+        if ((act && act.activityType === "closed") || isClosedByCalendar(d.date)) {
+          continue;
+        }
+        if ((act && act.activityType === "office") || d.dow === 4) {
+          generatedRows.push({
+            workDate: d.date,
+            dayName: d.dayName,
+            location: "Main Office",
+            campus: "Main Office",
+            sectionVisited: "Office / Admin",
+            focusNotes: act
+              ? `${act.label} — Office work, report compilation, and meetings.`
+              : "Office work, report compilation, and meetings.",
+          });
+          continue;
+        }
+        const pick = pool[vi % pool.length];
+        vi++;
+        prevLastLoc = pick.loc;
+        const openN = openActCounts.get(pick.campus) || 0;
+        generatedRows.push({
+          workDate: d.date,
+          dayName: d.dayName,
+          location: pick.loc,
+          campus: pick.campus,
+          sectionVisited: pick.section,
+          focusNotes: act
+            ? `${act.label}: campus monitoring & QA support.`
+            : openN > 0
+              ? `Observe 3 lessons; follow up on ${openN} open action item(s).`
+              : "Observe 3 lessons; routine QA checks.",
+        });
+      }
+    });
+
+    // Save generated schedule for current officer cleanly
+    for (const g of generatedRows) {
+      const existing = await db
+        .select({ id: workplans.id })
+        .from(workplans)
+        .where(and(eq(workplans.officerEmail, auth.user.email), eq(workplans.workDate, g.workDate)))
+        .limit(1);
+      const id = existing[0]?.id || crypto.randomUUID();
+      const values = {
+        officerName: auth.user.name,
+        officerEmail: auth.user.email,
+        section: auth.user.section || "Department",
+        workDate: g.workDate,
+        dayName: g.dayName,
+        location: g.location,
+        campus: g.campus,
+        sectionVisited: g.sectionVisited,
+        focusNotes: g.focusNotes,
+        source: "Builder",
+        updatedAt: nowIso,
+        rowHash: `app:wp:${id}:${nowIso}`,
+        sourceSheet: "App",
+        importedAt: nowIso,
+      };
+      if (existing[0]) {
+        await db.update(workplans).set(values).where(eq(workplans.id, id));
+      } else {
+        await db.insert(workplans).values({ id, ...values });
+      }
+    }
+
+    await saveSettingValue(env.DB, "academic_calendar", cal, auth.user);
+    await recordAudit(env.DB, {
+      actorUserId: auth.user.id,
+      actorEmail: auth.user.email,
+      action: "workplan_month_generated",
+      entityType: "workplan",
+      entityId: month,
+      newValue: { generatedDays: generatedRows.length },
+    });
+
+    return NextResponse.json({
+      ok: true,
+      generatedDays: generatedRows.length,
+      message: `Generated ${generatedRows.length} scheduled school days for ${month}.`,
+    });
+  }
+
+  return NextResponse.json({ error: "Unsupported workplan action." }, { status: 400 });
+}

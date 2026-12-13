@@ -5,21 +5,30 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import {
+  Activity,
+  BarChart3,
+  Briefcase,
   CalendarCheck,
+  CalendarDays,
   CheckSquare,
   ClipboardCheck,
   Eye,
+  FileCheck2,
   FileSpreadsheet,
+  FileStack,
   FileText,
+  GraduationCap,
   LayoutDashboard,
   LogOut,
   Menu,
   Palette,
+  PieChart,
   Plus,
   Search,
   Settings,
   ShieldAlert,
   Sparkles,
+  Upload,
   Users,
   X,
 } from "lucide-react";
@@ -78,6 +87,22 @@ export function AppShell({
   const permSet = new Set(perms);
   const canReports = permSet.has("reports") || user.role === "HOD";
   const canObserve = permSet.has("lesson.observation") || permSet.has("all.observations") || user.role === "HOD";
+  const canMonthly = canReports || permSet.has("tracker");
+  const canTeachers = permSet.has("teachers") || user.role === "HOD";
+  const canObservers = permSet.has("observers") || user.role === "HOD";
+  const canWorkplan = permSet.has("workplan") || user.role === "HOD";
+  const canTracker = permSet.has("tracker") || user.role === "HOD";
+  const canCompiler = permSet.has("compile") || user.role === "HOD";
+  const canAnalyst =
+    permSet.has("analyst") ||
+    permSet.has("analyst.upload") ||
+    permSet.has("tracker") ||
+    user.role === "HOD";
+  const canEmReport =
+    user.role === "HOD" ||
+    user.role === "Education Manager" ||
+    permSet.has("compile");
+  const canVerify = user.role === "HOD" && permSet.has("verify");
 
   const navGroups = [
     {
@@ -87,12 +112,31 @@ export function AppShell({
         { href: "/observations", label: "Lesson observations", icon: Eye, show: canObserve },
         { href: "/reports/daily", label: "Daily reports", icon: ClipboardCheck, show: canReports },
         { href: "/reports/weekly", label: "Weekly reports", icon: CalendarCheck, show: canReports },
-        { href: "/actions", label: "Action items", icon: CheckSquare, show: canReports || permSet.has("tracker") },
+        { href: "/reports/monthly", label: "Monthly reports", icon: CalendarDays, show: canMonthly },
+        { href: "/actions", label: "Action items", icon: CheckSquare, show: canReports || canTracker },
+      ],
+    },
+    {
+      heading: "People & Planning",
+      items: [
+        { href: "/people/teachers", label: "Teachers & Watch List", icon: GraduationCap, show: canTeachers },
+        { href: "/people/observers", label: "Observers & Charts", icon: PieChart, show: canObservers },
+        { href: "/workplans", label: "Workplans", icon: Briefcase, show: canWorkplan },
+      ],
+    },
+    {
+      heading: "Department",
+      items: [
+        { href: "/department/tracker", label: "Team tracker", icon: Activity, show: canTracker },
+        { href: "/department/compiler", label: "Department compiler", icon: FileStack, show: canCompiler },
+        { href: "/department/analyst", label: "Data Analyst", icon: Upload, show: canAnalyst },
+        { href: "/department/em-report", label: "EM Report", icon: BarChart3, show: canEmReport },
       ],
     },
     {
       heading: "Administration",
       items: [
+        { href: "/tools/verify", label: "Verify document", icon: FileCheck2, show: canVerify },
         { href: "/people", label: "People & access", icon: Users, show: permSet.has("people.manage") },
         {
           href: "/settings",
