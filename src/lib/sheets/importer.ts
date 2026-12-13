@@ -86,15 +86,49 @@ async function existingHashMap(
   d1: D1Database,
   tableName: string,
   pkCol = "id"
-): Promise<Map<string, string>> {
+): Promise<Map<string, { hash: string; sourceSheet: string | null }>> {
   const res = await d1
-    .prepare(`SELECT ${pkCol} AS k, row_hash AS h FROM ${tableName}`)
-    .all<{ k: string; h: string }>();
-  const map = new Map<string, string>();
+    .prepare(`SELECT ${pkCol} AS k, row_hash AS h, source_sheet AS s FROM ${tableName}`)
+    .all<{ k: string; h: string; s: string | null }>();
+  const map = new Map<string, { hash: string; sourceSheet: string | null }>();
   for (const r of res.results || []) {
-    map.set(r.k, r.h);
+    map.set(r.k, { hash: r.h, sourceSheet: r.s ?? null });
   }
   return map;
+}
+
+async function pruneStaleSheetRows(
+  d1: D1Database,
+  tableName: string,
+  pkCol: string,
+  tabName: string,
+  existing: Map<string, { hash: string; sourceSheet: string | null }>,
+  seenIdsInTab: Set<string>
+): Promise<number> {
+  if (seenIdsInTab.size === 0) return 0;
+  const sheetOriginIds: string[] = [];
+  for (const [id, meta] of existing.entries()) {
+    if (meta.sourceSheet === tabName) {
+      sheetOriginIds.push(id);
+    }
+  }
+  if (sheetOriginIds.length === 0) return 0;
+  // Sanity guard against partial/glitched Sheets reads wiping half a table
+  if (seenIdsInTab.size < Math.floor(sheetOriginIds.length * 0.5)) return 0;
+
+  const staleIds = sheetOriginIds.filter((id) => !seenIdsInTab.has(id));
+  if (staleIds.length === 0) return 0;
+
+  const CHUNK = 80;
+  for (let i = 0; i < staleIds.length; i += CHUNK) {
+    const slice = staleIds.slice(i, i + CHUNK);
+    const placeholders = slice.map(() => "?").join(",");
+    await d1
+      .prepare(`DELETE FROM ${tableName} WHERE ${pkCol} IN (${placeholders}) AND source_sheet = ?`)
+      .bind(...slice, tabName)
+      .run();
+  }
+  return staleIds.length;
 }
 
 async function execBatched(d1: D1Database, stmts: D1PreparedStatement[]): Promise<void> {
@@ -519,7 +553,7 @@ export async function runSheetImport(
           stmt = env.DB.prepare(
             `INSERT INTO observers (id, name, normalized_name, title, campus, status, also_written_as, lessons_observed, last_observation, updated_at, row_hash, source_sheet, source_row, imported_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(id) DO UPDATE SET name=excluded.name, normalized_name=excluded.normalized_name, title=excluded.title, campus=excluded.campus, status=excluded.status, also_written_as=excluded.also_written_as, lessons_observed=excluded.lessons_observed, last_observation=excluded.last_observation, updated_at=excluded.updated_at, row_hash=excluded.row_hash, source_sheet=excluded.source_sheet, source_row=excluded.source_row, imported_at=excluded.imported_at`
+             ON CONFLICT(id) DO UPDATE SET name=excluded.name, normalized_name=excluded.normalized_name, title=excluded.title, campus=excluded.campus, status=CASE WHEN lower(coalesce(observers.status,''))='removed' THEN observers.status ELSE excluded.status END, also_written_as=excluded.also_written_as, lessons_observed=excluded.lessons_observed, last_observation=excluded.last_observation, updated_at=excluded.updated_at, row_hash=excluded.row_hash, source_sheet=excluded.source_sheet, source_row=excluded.source_row, imported_at=excluded.imported_at`
           ).bind(
             recordId,
             name,
@@ -701,11 +735,11 @@ export async function runSheetImport(
         continue;
       }
 
-      const prevHash = existing.get(recordId);
-      if (!prevHash) {
+      const prev = existing.get(recordId);
+      if (!prev) {
         stats.newCount++;
         if (!dryRun) stmts.push(stmt);
-      } else if (prevHash !== rowHash) {
+      } else if (prev.hash !== rowHash) {
         stats.changedCount++;
         if (!dryRun) stmts.push(stmt);
       } else {
@@ -715,6 +749,10 @@ export async function runSheetImport(
 
     if (!dryRun && stmts.length > 0) {
       await execBatched(env.DB, stmts);
+    }
+
+    if (!dryRun && (tabName === "Observations" || tabName === "Observers")) {
+      await pruneStaleSheetRows(env.DB, tableName, pkCol, tabName, existing, seenIdsInTab);
     }
 
     sheetCounts.set(tabName, stats.totalSheetRows);
