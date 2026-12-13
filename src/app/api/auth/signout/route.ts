@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
-import { getSessionUser, revokeCurrentSession, SESSION_COOKIE_NAME } from "@/lib/auth/session";
+import {
+  getSessionUser,
+  revokeCurrentSession,
+  ROLE_PREVIEW_COOKIE,
+  SESSION_COOKIE_NAME,
+} from "@/lib/auth/session";
 
 export async function POST() {
   const env = await getEnv();
@@ -18,5 +23,6 @@ export async function POST() {
   }
   const res = NextResponse.json({ ok: true });
   res.cookies.delete(SESSION_COOKIE_NAME);
+  res.cookies.delete(ROLE_PREVIEW_COOKIE);
   return res;
 }

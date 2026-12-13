@@ -44,6 +44,9 @@ export interface AppShellUser {
   name: string;
   email: string;
   role: string;
+  realRole?: string;
+  previewKey?: string | null;
+  previewLabel?: string | null;
   section: string | null;
   sectionHead: boolean;
 }
@@ -85,6 +88,7 @@ export function AppShell({
   const prefersReduced = useReducedMotion();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [busySignOut, setBusySignOut] = useState<"" | "one" | "all">("");
+  const [busyPreview, setBusyPreview] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [bellItems, setBellItems] = useState<
@@ -277,6 +281,24 @@ export function AppShell({
     window.location.href = "/";
   }
 
+  async function switchRolePreview(mode: string) {
+    setBusyPreview(true);
+    try {
+      const res = await fetch("/api/auth/role-preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
+      if (res.ok) {
+        window.location.href = mode === "off" ? "/" : window.location.pathname;
+      }
+    } finally {
+      setBusyPreview(false);
+    }
+  }
+
+  const isRealHod = (user.realRole || user.role) === "HOD";
+
   const initials = user.name
     .split(/\s+/)
     .filter(Boolean)
@@ -406,11 +428,29 @@ export function AppShell({
           <div className="min-w-0">
             <p className="truncate text-xs font-bold text-white">{user.name}</p>
             <p className="truncate text-[11px] text-[#CFCBF2]">
-              {user.role}
-              {user.sectionHead ? " · Section Head" : ""}
+              {user.previewLabel ? `Preview: ${user.previewLabel}` : user.role}
+              {!user.previewLabel && user.sectionHead ? " · Section Head" : ""}
             </p>
           </div>
         </div>
+        {isRealHod ? (
+          <label className="block space-y-1 px-0.5 text-[10px] font-semibold text-[#F6E4A7]">
+            <span>Preview role (Read-Only)</span>
+            <select
+              aria-label="Preview role read-only"
+              disabled={busyPreview}
+              value={user.previewKey || "off"}
+              onChange={(e) => void switchRolePreview(e.target.value)}
+              className="w-full rounded-xl border border-white/20 bg-[#140E49] px-2.5 py-1.5 text-[11px] font-semibold text-white focus:outline-none disabled:opacity-60"
+            >
+              <option value="off">HOD (Your own view)</option>
+              <option value="quaso">QUASO Officer</option>
+              <option value="quaso_head">QUASO · Section Head</option>
+              <option value="data_analyst">Data Analyst</option>
+              <option value="education_manager">Education Manager</option>
+            </select>
+          </label>
+        ) : null}
         <div className="grid grid-cols-2 gap-1.5 pt-1">
           <button
             type="button"
@@ -617,6 +657,25 @@ export function AppShell({
           tabIndex={-1}
           className="mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 pt-6 pb-20 lg:py-8 focus:outline-none"
         >
+          {user.previewLabel ? (
+            <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#C9A227] bg-[#FDF8E8] px-4 py-2.5 text-xs shadow-sm">
+              <div className="flex items-center gap-2 text-[#1B1361]">
+                <Eye className="h-4 w-4 shrink-0 text-[#8A5300]" strokeWidth={2} />
+                <span>
+                  <strong>Read-Only Role Preview:</strong> viewing dashboard as{" "}
+                  <strong>{user.previewLabel}</strong>. Saving, editing, and submitting are locked.
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={busyPreview}
+                onClick={() => void switchRolePreview("off")}
+                className="rounded-xl bg-[#1B1361] px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-95 disabled:opacity-50"
+              >
+                {busyPreview ? "Exiting..." : "Exit preview"}
+              </button>
+            </div>
+          ) : null}
           <PwaController />
           {children}
         </main>

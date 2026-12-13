@@ -4,8 +4,17 @@ import { getDb } from "@/db";
 import { sessions, users } from "@/db/schema";
 
 export const SESSION_COOKIE_NAME = "quaso_session";
+export const ROLE_PREVIEW_COOKIE = "quaso_role_preview";
 const SESSION_DAYS = 30;
 const IDLE_TIMEOUT_DAYS = 7;
+
+export const PREVIEW_ROLES = {
+  quaso: { label: "QUASO Officer", role: "QUASO", sectionHead: false },
+  quaso_head: { label: "QUASO · Section Head", role: "QUASO", sectionHead: true },
+  data_analyst: { label: "Data Analyst", role: "Data Analyst", sectionHead: false },
+  education_manager: { label: "Education Manager", role: "Education Manager", sectionHead: false },
+} as const;
+export type PreviewRoleKey = keyof typeof PREVIEW_ROLES;
 
 export async function sha256Hex(input: string): Promise<string> {
   const bytes = new TextEncoder().encode(input);
@@ -28,6 +37,9 @@ export interface SessionUser {
   email: string;
   name: string;
   role: string;
+  realRole?: string;
+  previewKey?: string | null;
+  previewLabel?: string | null;
   section: string | null;
   sectionHead: boolean;
   campusScope: string | null;
@@ -117,13 +129,22 @@ export async function getSessionUser(d1: D1Database): Promise<SessionUser | null
       .where(eq(sessions.id, row.sessionId));
   }
 
+  const previewRaw = row.role === "HOD" ? cookieStore.get(ROLE_PREVIEW_COOKIE)?.value || "" : "";
+  const previewConfig =
+    previewRaw && previewRaw in PREVIEW_ROLES
+      ? PREVIEW_ROLES[previewRaw as PreviewRoleKey]
+      : null;
+
   return {
     id: row.userId,
     email: row.email,
     name: row.name,
-    role: row.role,
+    role: previewConfig ? previewConfig.role : row.role,
+    realRole: row.role,
+    previewKey: previewConfig ? previewRaw : null,
+    previewLabel: previewConfig ? previewConfig.label : null,
     section: row.section,
-    sectionHead: row.sectionHead,
+    sectionHead: previewConfig ? previewConfig.sectionHead : row.sectionHead,
     campusScope: row.campusScope,
     dailyTarget: row.dailyTarget,
     status: row.status,

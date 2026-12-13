@@ -27,6 +27,33 @@ const worker = {
       });
     }
 
+    // Enforce strictly read-only mode when an HOD has Read-Only Role Preview active
+    const cookieHeader = request.headers.get("cookie") || "";
+    const isMutating = !["GET", "HEAD", "OPTIONS"].includes(request.method.toUpperCase());
+    const previewAllowedMutation =
+      reqUrl.pathname === "/api/auth/role-preview" ||
+      reqUrl.pathname === "/api/auth/signout" ||
+      reqUrl.pathname === "/api/auth/signout-all";
+    if (
+      isMutating &&
+      !previewAllowedMutation &&
+      /\bquaso_role_preview=(quaso|quaso_head|data_analyst|education_manager)\b/.test(cookieHeader)
+    ) {
+      return new Response(
+        JSON.stringify({
+          error:
+            "Read-Only Role Preview is active. Exit Role Preview from the top bar before saving or modifying data.",
+        }),
+        {
+          status: 403,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "X-Content-Type-Options": "nosniff",
+          },
+        }
+      );
+    }
+
     const res = await openNextHandler.fetch(request as never, env, ctx);
     const headers = new Headers(res.headers);
     headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
