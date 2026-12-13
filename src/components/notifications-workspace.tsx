@@ -290,6 +290,22 @@ export function NotificationsWorkspace({ isHod }: { isHod: boolean }) {
 
       {errorMsg ? <UxErrorBanner title="Notification service error." reason={errorMsg} /> : null}
 
+      <section className="rounded-2xl border border-[#E9D796] bg-[#FDF8E8] px-4 py-3 text-xs text-[#7A5D0B] flex flex-wrap items-center justify-between gap-2">
+        <div className="space-y-0.5">
+          <p className="font-bold text-[#1B1361]">
+            QA Report Submission Deadlines (East Africa Time)
+          </p>
+          <p>
+            <strong>Daily:</strong> 8:30 PM (school days) ·{" "}
+            <strong>Weekly:</strong> Thursday 1:30 PM ·{" "}
+            <strong>Monthly:</strong> 1st of month at 2:00 PM
+          </p>
+        </div>
+        <span className="rounded-full border border-[#E9D796] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1B1361]">
+          Bell &amp; Email alert 30 min before deadline
+        </span>
+      </section>
+
       {loading ? (
         <SkeletonCard rows={5} />
       ) : tab === "inbox" ? (

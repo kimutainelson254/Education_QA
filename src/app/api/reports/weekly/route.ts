@@ -16,6 +16,7 @@ import {
   normalizeCampus,
   todayNairobiIso,
   weekStartFor,
+  weeklyDeadlineIso,
 } from "@/lib/qa/rules";
 
 const WeeklySubmitSchema = z.object({
@@ -153,7 +154,7 @@ export async function GET(request: NextRequest) {
       .filter((u) => scopeSet.has((u.name || "").trim().toLowerCase()))
       .reduce((sum, u) => sum + Number(u.dailyTarget ?? perDayTarget), 0) || perDayTarget;
   const lessonsTarget = Math.max(perDayTarget, schoolDays * scopedDailyTarget);
-  const deadlineIso = `${addDaysIso(weekEnd, auth.user.role === "HOD" ? 2 : 1)}T13:00:00+03:00`;
+  const deadlineIso = weeklyDeadlineIso(weekEnd);
   const owners = Array.from(
     new Set([auth.user.name, ...activeUsers.map((u) => u.name).filter(Boolean)])
   ).sort();

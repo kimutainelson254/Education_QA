@@ -356,3 +356,29 @@ export function scrubNamesForAi(text: string, names: string[] = []): string {
   }
   return out;
 }
+
+export const REPORT_DEADLINES_EAT = {
+  dailyTime: "20:30",
+  dailyLabel: "8:30 PM EAT (school days)",
+  dailyReminderMin: 30,
+  weeklyDayLabel: "Thursday",
+  weeklyTime: "13:30",
+  weeklyLabel: "Thursday 1:30 PM EAT",
+  monthlyDayLabel: "1st of the following month",
+  monthlyTime: "14:00",
+  monthlyLabel: "1st of month, 2:00 PM EAT",
+} as const;
+
+export function dailyDeadlineIso(eatDate: string): string {
+  return `${eatDate}T20:30:00+03:00`;
+}
+
+export function weeklyDeadlineIso(weekEndIso: string): string {
+  return `${addDaysIso(weekEndIso, 1)}T13:30:00+03:00`;
+}
+
+export function monthlyDeadlineIso(monthYm: string): string {
+  const [y, m] = monthYm.split("-").map(Number);
+  const nextMonth = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+  return `${nextMonth}-01T14:00:00+03:00`;
+}

@@ -21,7 +21,8 @@ export type ReminderType =
   | "action_escalated"
   | "workplan_missing"
   | "invite_pending"
-  | "hod_late_digest";
+  | "hod_late_digest"
+  | "analyst_upload";
 
 export interface ReminderCandidate {
   dedupeItemKey: string;
@@ -106,18 +107,14 @@ export function evaluateDueReminders(
   const now = input.now ?? new Date();
   const eatDate = todayNairobiIso(now);
   const eatHour = eatHourFor(now);
+  const eatMinute = eatMinuteFor(now);
+  const eatMins = eatHour * 60 + eatMinute;
   const holidays = input.holidays ?? [];
-
-  if (!forceRun && !isSchoolDay(eatDate, holidays)) {
-    return {
-      eatDate,
-      eatHour,
-      skippedReason: "Non-school day (weekend or holiday in academic calendar).",
-      candidates: [],
-    };
-  }
+  const schoolDay = isSchoolDay(eatDate, holidays);
+  const isHoliday = holidays.includes(eatDate);
 
   const dow = dayOfWeekUtc(eatDate); // 0=Sun..6=Sat
+  const dayOfMonth = Number(eatDate.slice(8, 10));
   const curWeekStart = weekStartFor(eatDate);
   const prevWed = lastWednesday(eatDate);
   const prevWeekStart = weekStartFor(prevWed);
@@ -125,6 +122,20 @@ export function evaluateDueReminders(
   const prevMonth = previousMonthKey(eatDate);
   const r = input.reminders;
   const candidates: ReminderCandidate[] = [];
+
+  // Weekly deadline is Thursday 13:30 EAT (30-min reminder at 13:00 EAT) and
+  // Monthly deadline is 1st at 14:00 EAT (30-min reminder at 13:30 EAT), so allow
+  // deadline evaluations on non-holiday Thursdays and the 1st of each month too.
+  const runWeeklyDeadlineDay = !isHoliday && dow === 4;
+  const runMonthlyDeadlineDay = !isHoliday && dayOfMonth === 1;
+  if (!forceRun && !schoolDay && !runWeeklyDeadlineDay && !runMonthlyDeadlineDay) {
+    return {
+      eatDate,
+      eatHour,
+      skippedReason: "Non-school day (weekend or holiday in academic calendar).",
+      candidates: [],
+    };
+  }
 
   const activeTeam = input.users.filter((u) => u.status === "Active");
   const hods = activeTeam.filter((u) => u.role === "HOD");
@@ -137,46 +148,78 @@ export function evaluateDueReminders(
   const missingDailyNames: string[] = [];
   const missingWeeklyNames: string[] = [];
 
-  // 1. Daily report not submitted (Sat..Wed at/after configured hour)
-  if (r.dailyMissingEnabled && (forceRun || eatHour >= r.dailyMissingHourEat)) {
+  // 1. Daily report reminder (Sat..Wed, 30 min before 20:30 EAT deadline => 20:00 EAT)
+  const dailyTriggerMins =
+    r.dailyMissingHourEat && r.dailyMissingHourEat !== 15 ? r.dailyMissingHourEat * 60 : 20 * 60;
+  if (r.dailyMissingEnabled && (forceRun || (schoolDay && eatMins >= dailyTriggerMins))) {
+    const beforeDeadline = eatMins >= 20 * 60 && eatMins < 20 * 60 + 30;
     for (const u of quasoStaff) {
       if (u.role === "HOD") continue;
       const email = u.email.trim().toLowerCase();
       if (!input.dailyTodayEmails.has(email)) {
         missingDailyNames.push(u.name);
         candidates.push({
-          dedupeItemKey: `daily_missing:${eatDate}`,
+          dedupeItemKey: beforeDeadline ? `daily_30m:${eatDate}` : `daily_missing:${eatDate}`,
           recipientEmail: email,
           recipientName: u.name,
           recipientId: u.id,
           type: "daily_missing",
-          title: "Daily QA report not submitted yet",
-          body: `No daily visit or non-observation report has been logged under your account for ${eatDate}.`,
+          title: beforeDeadline
+            ? "Daily QA report due in 30 minutes (8:30 PM EAT)"
+            : "Daily QA report missing (deadline 8:30 PM EAT)",
+          body: beforeDeadline
+            ? `30 minutes left to file your daily visit or non-observation report for ${formatDateDMY(eatDate)} before 8:30 PM EAT.`
+            : `No daily visit or non-observation report has been logged under your account for ${formatDateDMY(eatDate)}.`,
           link: "/reports/daily",
-          priority: 2,
+          priority: beforeDeadline ? 1 : 2,
         });
       }
     }
   }
 
-  // 2. Weekly report due (Wed) & overdue (Sat..Tue for previous week)
-  if (r.weeklyReminderEnabled && (forceRun || eatHour >= r.weeklyReminderHourEat)) {
+  // 2. Weekly report due (Wed heads-up, Thu 13:00 EAT 30-min reminder, Thu 13:30+ / Sat..Tue overdue)
+  if (r.weeklyReminderEnabled) {
     for (const u of quasoStaff) {
       const email = u.email.trim().toLowerCase();
-      if (dow === 3 && !input.weeklyPeriodKeys.has(`${email}:${curWeekStart}`)) {
+      if (
+        (forceRun || (schoolDay && eatHour >= (r.weeklyReminderHourEat || 9))) &&
+        dow === 3 &&
+        !input.weeklyPeriodKeys.has(`${email}:${curWeekStart}`)
+      ) {
         candidates.push({
           dedupeItemKey: `weekly_due:${curWeekStart}`,
           recipientEmail: email,
           recipientName: u.name,
           recipientId: u.id,
           type: "weekly_due",
-          title: "Weekly QA report due tomorrow (Thu 13:00 EAT)",
-          body: `Week ${formatDateDMY(curWeekStart)} ends today (Wednesday). Compile and submit your weekly report before 13:00 EAT on Thursday.`,
+          title: "Weekly QA report due tomorrow (Thu 1:30 PM EAT)",
+          body: `Week ${formatDateDMY(curWeekStart)} ends today (Wednesday). Compile and submit your weekly report before 1:30 PM EAT on Thursday.`,
           link: "/reports/weekly",
           priority: 2,
         });
       }
-      if (dow !== 3 && !input.weeklyPeriodKeys.has(`${email}:${prevWeekStart}`)) {
+
+      if (
+        (forceRun || (dow === 4 && !isHoliday && eatMins >= 13 * 60 && eatMins < 13 * 60 + 30)) &&
+        !input.weeklyPeriodKeys.has(`${email}:${prevWeekStart}`)
+      ) {
+        candidates.push({
+          dedupeItemKey: `weekly_30m:${prevWeekStart}`,
+          recipientEmail: email,
+          recipientName: u.name,
+          recipientId: u.id,
+          type: "weekly_due",
+          title: "Weekly QA report due in 30 minutes (1:30 PM EAT)",
+          body: `30 minutes remaining to submit your weekly QA report for week starting ${formatDateDMY(prevWeekStart)} before the 1:30 PM EAT deadline.`,
+          link: "/reports/weekly",
+          priority: 1,
+        });
+      }
+
+      const weeklyPastDueWindow =
+        (dow === 4 && !isHoliday && eatMins >= 13 * 60 + 30) ||
+        (schoolDay && dow !== 3 && eatHour >= (r.weeklyReminderHourEat || 9));
+      if ((forceRun || weeklyPastDueWindow) && !input.weeklyPeriodKeys.has(`${email}:${prevWeekStart}`)) {
         if (u.role === "QUASO") missingWeeklyNames.push(u.name);
         candidates.push({
           dedupeItemKey: `weekly_overdue:${prevWeekStart}`,
@@ -185,7 +228,7 @@ export function evaluateDueReminders(
           recipientId: u.id,
           type: "weekly_overdue",
           title: `Overdue weekly report (${formatDateDMY(prevWeekStart)})`,
-          body: `Your weekly QA report for week starting ${formatDateDMY(prevWeekStart)} has not been submitted yet.`,
+          body: `Your weekly QA report for week starting ${formatDateDMY(prevWeekStart)} passed the Thursday 1:30 PM EAT deadline.`,
           link: "/reports/weekly",
           priority: 1,
         });
@@ -193,25 +236,49 @@ export function evaluateDueReminders(
     }
   }
 
-  // 3. Monthly report due (end of month) & overdue (first 5 days of month)
-  if (r.monthlyReminderEnabled && (forceRun || eatHour >= r.monthlyReminderHourEat)) {
-    const dayOfMonth = Number(eatDate.slice(8, 10));
+  // 3. Monthly report due (end of month) + 30-min reminder on 1st at 13:30 EAT (deadline 14:00 EAT) + overdue
+  if (r.monthlyReminderEnabled) {
     for (const u of quasoStaff) {
       const email = u.email.trim().toLowerCase();
-      if (isEndOfMonthWindow(eatDate) && !input.monthlyPeriodKeys.has(`${email}:${curMonth}`)) {
+      if (
+        (forceRun || (schoolDay && eatHour >= (r.monthlyReminderHourEat || 9))) &&
+        isEndOfMonthWindow(eatDate) &&
+        !input.monthlyPeriodKeys.has(`${email}:${curMonth}`)
+      ) {
         candidates.push({
           dedupeItemKey: `monthly_due:${curMonth}`,
           recipientEmail: email,
           recipientName: u.name,
           recipientId: u.id,
           type: "monthly_due",
-          title: `Monthly QA report due for ${curMonth}`,
-          body: `Please review monthly campus trends and file your ${curMonth} Monthly QA report.`,
+          title: `Monthly QA report due 1st at 2:00 PM EAT (${curMonth})`,
+          body: `Please review monthly campus trends and file your ${curMonth} Monthly QA report by 2:00 PM EAT on the 1st of next month.`,
           link: "/reports/monthly",
           priority: 2,
         });
       }
-      if (dayOfMonth <= 5 && !input.monthlyPeriodKeys.has(`${email}:${prevMonth}`)) {
+
+      if (
+        (forceRun || (dayOfMonth === 1 && !isHoliday && eatMins >= 13 * 60 + 30 && eatMins < 14 * 60)) &&
+        !input.monthlyPeriodKeys.has(`${email}:${prevMonth}`)
+      ) {
+        candidates.push({
+          dedupeItemKey: `monthly_30m:${prevMonth}`,
+          recipientEmail: email,
+          recipientName: u.name,
+          recipientId: u.id,
+          type: "monthly_due",
+          title: `Monthly QA report due in 30 minutes (2:00 PM EAT)`,
+          body: `30 minutes left to file your ${prevMonth} Monthly QA report before today's 2:00 PM EAT deadline.`,
+          link: "/reports/monthly",
+          priority: 1,
+        });
+      }
+
+      const monthlyPastDueWindow =
+        (dayOfMonth === 1 && !isHoliday && eatMins >= 14 * 60) ||
+        (schoolDay && dayOfMonth >= 2 && dayOfMonth <= 5 && eatHour >= (r.monthlyReminderHourEat || 9));
+      if ((forceRun || monthlyPastDueWindow) && !input.monthlyPeriodKeys.has(`${email}:${prevMonth}`)) {
         candidates.push({
           dedupeItemKey: `monthly_overdue:${prevMonth}`,
           recipientEmail: email,
@@ -219,7 +286,7 @@ export function evaluateDueReminders(
           recipientId: u.id,
           type: "monthly_overdue",
           title: `Overdue monthly report (${prevMonth})`,
-          body: `Your monthly QA report for ${prevMonth} is overdue. Submit it as soon as possible.`,
+          body: `Your monthly QA report for ${prevMonth} passed the 1st-of-month 2:00 PM EAT deadline. Submit it as soon as possible.`,
           link: "/reports/monthly",
           priority: 1,
         });
@@ -228,7 +295,7 @@ export function evaluateDueReminders(
   }
 
   // 4. Action items due soon (11–13d), overdue (>=14d), and escalated to HOD
-  if (r.actionOverdueEnabled && (forceRun || eatHour >= 9)) {
+  if (r.actionOverdueEnabled && (forceRun || (schoolDay && eatHour >= 9))) {
     let escalatedCount = 0;
     for (const a of input.openActions) {
       if ((a.status || "Open") === "Closed") continue;
@@ -291,7 +358,7 @@ export function evaluateDueReminders(
   }
 
   // 5. Next week's workplan missing (Tue/Wed check)
-  if (r.workplanMissingEnabled && (dow === 2 || dow === 3 || forceRun)) {
+  if (r.workplanMissingEnabled && (forceRun || (schoolDay && (dow === 2 || dow === 3)))) {
     const nextWeekStart = addDaysIso(curWeekStart, 7);
     for (const u of quasoStaff) {
       if (u.role === "HOD") continue;
@@ -313,7 +380,7 @@ export function evaluateDueReminders(
   }
 
   // 6. Pending invitations older than 2 days -> alert HOD
-  if (r.invitePendingEnabled && (forceRun || eatHour >= 9)) {
+  if (r.invitePendingEnabled && (forceRun || (schoolDay && eatHour >= 9))) {
     const stale = input.pendingInvites.filter((inv) => {
       const createdDate = inv.createdAt.slice(0, 10);
       return addDaysIso(createdDate, 2) <= eatDate && inv.expiresAt > now.toISOString();
@@ -336,7 +403,7 @@ export function evaluateDueReminders(
   }
 
   // 7. Consolidated HOD late submission alert
-  if (r.hodLateAlertEnabled && (missingDailyNames.length > 0 || missingWeeklyNames.length > 0)) {
+  if (r.hodLateAlertEnabled && (schoolDay || runWeeklyDeadlineDay) && (missingDailyNames.length > 0 || missingWeeklyNames.length > 0)) {
     const parts: string[] = [];
     if (missingDailyNames.length > 0) {
       parts.push(`Daily pending (${formatDateDMY(eatDate)}): ${missingDailyNames.join(", ")}`);

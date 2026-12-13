@@ -178,9 +178,15 @@ function formatDeadlineBanner(deadlineIso: string): { text: string; overdue: boo
     .join(" ");
 
   if (diffMs >= 0) {
-    return { text: `Weekly report due in ${parts || "less than a minute"}`, overdue: false };
+    return {
+      text: `Weekly report due in ${parts || "less than a minute"} (Deadline: Thursday 1:30 PM EAT)`,
+      overdue: false,
+    };
   }
-  return { text: `Weekly report overdue by ${parts || "1m"}`, overdue: true };
+  return {
+    text: `Weekly report overdue by ${parts || "1m"} (Deadline: Thursday 1:30 PM EAT)`,
+    overdue: true,
+  };
 }
 
 export function WeeklyReportsWorkspace() {

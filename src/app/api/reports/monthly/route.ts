@@ -7,7 +7,13 @@ import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { getAllSettings } from "@/lib/settings/store";
-import { clusterIssues, computeActionOverdue, todayNairobiIso, weekStartFor } from "@/lib/qa/rules";
+import {
+  clusterIssues,
+  computeActionOverdue,
+  monthlyDeadlineIso,
+  todayNairobiIso,
+  weekStartFor,
+} from "@/lib/qa/rules";
 
 const MonthlySubmitSchema = z.object({
   month: z.string().regex(/^\d{4}-\d{2}$/, "Choose a valid month (YYYY-MM)."),
@@ -168,6 +174,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     month,
     prevMonth,
+    deadlineIso: monthlyDeadlineIso(month),
     computed: {
       lessonsObserved: curObs.length,
       prevLessonsObserved: prevObs.length,

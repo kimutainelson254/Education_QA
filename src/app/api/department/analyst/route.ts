@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { analystReports, storedFileChunks, storedFiles } from "@/db/schema";
+import {
+  analystReports,
+  notifications,
+  storedFileChunks,
+  storedFiles,
+  users,
+} from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
@@ -125,6 +131,37 @@ export async function POST(request: NextRequest) {
     entityId: reportId,
     newValue: { fileName: file.name, reportType, periodStart, month },
   });
+
+  // Notify HOD, Education Manager, and team reviewers via the Notification Bell
+  const activeUsers = await db
+    .select({ id: users.id, email: users.email, role: users.role, status: users.status })
+    .from(users)
+    .where(eq(users.status, "Active"));
+  const periodLabel =
+    reportType === "Weekly" && periodStart
+      ? `${periodStart}${periodEnd ? ` to ${periodEnd}` : ""}`
+      : month || "current period";
+  const recipientTargets = activeUsers.filter(
+    (u) => u.role === "HOD" || u.role === "Education Manager" || u.role === "QUASO"
+  );
+  const seenEmails = new Set<string>();
+  for (const recipient of recipientTargets) {
+    const emailLow = recipient.email.trim().toLowerCase();
+    if (!emailLow || seenEmails.has(emailLow)) continue;
+    seenEmails.add(emailLow);
+    await db.insert(notifications).values({
+      id: crypto.randomUUID(),
+      userEmail: emailLow,
+      userId: recipient.id,
+      type: "analyst_upload",
+      title: `Data Analyst uploaded a ${reportType} report`,
+      body: `${auth.user.name} uploaded ${file.name.slice(0, 80)} (${periodLabel}).${note ? ` Note: ${note.slice(0, 100)}` : ""}`,
+      link: "/department/analyst",
+      priority: 2,
+      channelsJson: JSON.stringify(["in_app"]),
+      createdAt: nowIso,
+    });
+  }
 
   return NextResponse.json({
     ok: true,

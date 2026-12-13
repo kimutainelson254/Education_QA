@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
@@ -27,13 +28,17 @@ import {
 import { formatDateDMY, formatDateTimeDMY } from "@/lib/qa/date-format";
 import { printWithTitle } from "@/lib/qa/print";
 import {
+  DailyPrintReport,
+  isMainOfficeLocation,
+  type DailyPrintData,
+} from "./daily-print-report";
+import {
   AiActionStatus,
   ChipGroup,
   ConfirmDialog,
   EmptyState,
   InfoTip,
   PdfLink,
-  PrintLetterhead,
   PrintOrientation,
   SkeletonCard,
   StatusBadge,
@@ -57,12 +62,41 @@ interface PulledObs {
 
 interface DailyReportRow {
   id: string;
+  submittedAt?: string | null;
   visitDate: string | null;
+  reportingTime?: string | null;
   campus: string | null;
   sectionVisited: string | null;
   officerName: string | null;
   lessonsObserved: number | null;
+  lateBusesText?: string | null;
+  arrivalComments?: string | null;
+  routineType?: string | null;
+  routineStart?: string | null;
+  routineEnd?: string | null;
+  lessonsBegan?: string | null;
+  routineComments?: string | null;
   cleanliness: string | null;
+  environmentComments?: string | null;
+  snackSupervised?: string | null;
+  lunchSupervised?: string | null;
+  homeTimeSupervised?: string | null;
+  breaksComments?: string | null;
+  schoolActivity?: string | null;
+  activityDetails?: string | null;
+  fewerLessonsReason?: string | null;
+  teachersObservedText?: string | null;
+  bookScrutiny?: string | null;
+  bookScrutinyNotes?: string | null;
+  lessonPlansRating?: string | null;
+  lessonPlansNotes?: string | null;
+  schemesOfWorkRating?: string | null;
+  schemesOfWorkNotes?: string | null;
+  syllabusCoverage?: string | null;
+  syllabusNotes?: string | null;
+  followUpRating?: string | null;
+  followUpNotes?: string | null;
+  teachersAbsentText?: string | null;
   generalNotes: string | null;
   redFlags: string | null;
   greenFlags: string | null;
@@ -90,6 +124,8 @@ export function DailyReportsWorkspace() {
   const [campuses, setCampuses] = useState<CampusOption[]>([]);
   const [sections, setSections] = useState<string[]>([]);
   const [dailyTarget, setDailyTarget] = useState(3);
+  const [currentUser, setCurrentUser] = useState<{ name: string; role: string } | null>(null);
+  const [printingRow, setPrintingRow] = useState<DailyReportRow | null>(null);
   const [reports, setReports] = useState<DailyReportRow[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -212,6 +248,7 @@ export function DailyReportsWorkspace() {
       const res = await fetch("/api/reports/daily");
       const json = (await res.json()) as {
         today?: string;
+        currentUser?: { name: string; role: string };
         dailyTarget?: number;
         campuses?: CampusOption[];
         sections?: string[];
@@ -220,6 +257,7 @@ export function DailyReportsWorkspace() {
       };
       if (!res.ok) throw new Error(json.error || "Could not load daily reports.");
       if (json.today && !visitDate) setVisitDate(json.today);
+      if (json.currentUser) setCurrentUser(json.currentUser);
       if (json.dailyTarget) setDailyTarget(json.dailyTarget);
       if (json.campuses) setCampuses(json.campuses);
       if (json.sections) setSections(json.sections);
@@ -515,12 +553,20 @@ export function DailyReportsWorkspace() {
 
           <button
             type="button"
-            onClick={() =>
+            onClick={() => {
+              flushSync(() => setPrintingRow(null));
+              const activeCampuses =
+                mode === "non_observation"
+                  ? nonObsCampuses.join(", ") || "Main Office"
+                  : campus || "Campus";
+              const prefix = isMainOfficeLocation(activeCampuses)
+                ? "Daily_Report"
+                : "Daily_Campus_Report";
               printWithTitle(
-                `ELM_QA_Daily_Report_${(visitDate ? formatDateDMY(visitDate) : "Today").replace(/\//g, "-")}`,
+                `ELM_QA_${prefix}_${(visitDate ? formatDateDMY(visitDate) : "Today").replace(/\//g, "-")}`,
                 "portrait"
-              )
-            }
+              );
+            }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
           >
             <Printer className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -535,6 +581,11 @@ export function DailyReportsWorkspace() {
           <span>{notice}</span>
         </div>
       ) : null}
+
+      <div className="no-print flex items-center justify-between gap-2 rounded-xl border border-[#E9D796] bg-[#FDF8E8] px-4 py-2 text-xs font-semibold text-[#7A5D0B]">
+        <span>Daily submission deadline: 8:30 PM EAT (school days, Sat–Wed)</span>
+        <span className="text-[11px]">Reminder sent 30 min prior (8:00 PM EAT) via Bell &amp; Email</span>
+      </div>
 
       {errorMsg ? (
         <UxErrorBanner
@@ -590,21 +641,144 @@ export function DailyReportsWorkspace() {
         </div>
       ) : null}
 
-      <form onSubmit={submitForm} className="space-y-4">
-        {/* Print Letterhead Header (visible on print) */}
-        <PrintLetterhead
-          title="QUASO Daily Visit Report"
-          subtitle={
-            mode === "non_observation" ? "Non-Observation Visit" : "Observation Visit"
+      {/* Formatted A4 Print-Only Sheet (either selected submitted row or current form) */}
+      <DailyPrintReport
+        data={(() => {
+          if (printingRow) {
+            const rowObs = (printingRow.teachersObservedText || "")
+              .split(";")
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .map((entry) => {
+                const m = entry.match(/^(.+?)\s*\((\d+(?:\.\d+)?)%\)$/);
+                return m
+                  ? { teacherName: m[1].trim(), percentage: Number(m[2]) }
+                  : { teacherName: entry };
+              });
+            const rowPrint: DailyPrintData = {
+              isNonObservation: Boolean(printingRow.isNonObservation),
+              officerName: printingRow.officerName || "QUASO Officer",
+              campusLabel: printingRow.campus || "Not specified",
+              sectionVisited: printingRow.sectionVisited || "",
+              visitDate: printingRow.visitDate || "",
+              reportingTime: printingRow.reportingTime || "—",
+              notesText: printingRow.generalNotes || "",
+              lateBusesText: printingRow.lateBusesText || "",
+              arrivalComments: printingRow.arrivalComments || "",
+              routineType: printingRow.routineType || "",
+              routineStart: printingRow.routineStart || "",
+              routineEnd: printingRow.routineEnd || "",
+              lessonsBegan: printingRow.lessonsBegan || "",
+              routineComments: printingRow.routineComments || "",
+              cleanliness: printingRow.cleanliness || "",
+              envComments: printingRow.environmentComments || "",
+              snackBreak: printingRow.snackSupervised || "",
+              lunchBreak: printingRow.lunchSupervised || "",
+              homeTime: printingRow.homeTimeSupervised || "",
+              breaksComments: printingRow.breaksComments || "",
+              schoolActivity: printingRow.schoolActivity || "",
+              activityDetails: printingRow.activityDetails || "",
+              lessonsObservedCount: printingRow.lessonsObserved ?? rowObs.length,
+              lessonReason: printingRow.fewerLessonsReason || "",
+              observedTeachers: rowObs,
+              teachersAbsent: printingRow.teachersAbsentText || "",
+              domains: [
+                {
+                  label: "Book scrutiny",
+                  rating: printingRow.bookScrutiny || "Not Checked",
+                  note: printingRow.bookScrutinyNotes || "",
+                },
+                {
+                  label: "Lesson plans",
+                  rating: printingRow.lessonPlansRating || "Not Checked",
+                  note: printingRow.lessonPlansNotes || "",
+                },
+                {
+                  label: "Schemes of work",
+                  rating: printingRow.schemesOfWorkRating || "Not Checked",
+                  note: printingRow.schemesOfWorkNotes || "",
+                },
+                {
+                  label: "Syllabus coverage",
+                  rating: printingRow.syllabusCoverage || "Not Checked",
+                  note: printingRow.syllabusNotes || "",
+                },
+                {
+                  label: "Follow-up on previous recommendations",
+                  rating: printingRow.followUpRating || "Not Checked",
+                  note: printingRow.followUpNotes || "",
+                },
+              ],
+              redFlags: printingRow.redFlags || "",
+              greenFlags: printingRow.greenFlags || "",
+              submittedAtLabel: printingRow.submittedAt
+                ? `Filed ${formatDateTimeDMY(printingRow.submittedAt)}`
+                : undefined,
+            };
+            return rowPrint;
           }
-          meta={`Visit Date: ${formatDateDMY(visitDate)}`}
-        />
 
+          const draftCampuses =
+            mode === "non_observation"
+              ? nonObsCampuses.join(", ") || "Main Office"
+              : campus || "Not selected";
+          const draftPrint: DailyPrintData = {
+            isNonObservation: mode === "non_observation",
+            officerName: currentUser?.name || "QUASO Officer",
+            officerRole: currentUser?.role || undefined,
+            campusLabel: draftCampuses,
+            sectionVisited: mode === "observation" ? sectionVisited : "",
+            visitDate,
+            reportingTime,
+            notesText: mode === "non_observation" ? nonObsNotes : generalNotes,
+            lateBusesText: lateBusesRaw,
+            arrivalComments,
+            routineType,
+            routineStart,
+            routineEnd,
+            lessonsBegan,
+            routineComments,
+            cleanliness,
+            envComments,
+            snackBreak,
+            lunchBreak,
+            homeTime,
+            breaksComments,
+            schoolActivity,
+            activityDetails,
+            lessonsObservedCount: pulledObs.length,
+            dailyTarget,
+            lessonReason,
+            observedTeachers: pulledObs.map((o) => ({
+              teacherName: o.teacherName || "Teacher",
+              detail: o.subject || o.className || "",
+              percentage: o.percentage,
+            })),
+            teachersAbsent: absentChips.join(", "),
+            domains: [
+              { label: "Book scrutiny", rating: bookRating, note: bookNote },
+              { label: "Lesson plans", rating: plansRating, note: plansNote },
+              { label: "Schemes of work", rating: schemesRating, note: schemesNote },
+              { label: "Syllabus coverage", rating: syllabusRating, note: syllabusNote },
+              {
+                label: "Follow-up on previous recommendations",
+                rating: followRating,
+                note: followNote,
+              },
+            ],
+            redFlags,
+            greenFlags,
+          };
+          return draftPrint;
+        })()}
+      />
+
+      <form onSubmit={submitForm} className="no-print space-y-4">
         {mode === "non_observation" ? (
           <div className="rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-5">
             <div className="flex items-center">
               <h2 className="font-serif text-base font-bold text-[#1B1361]">
-                Non-Observation Visit (Campus / Office Report)
+                Non-Observation Visit
               </h2>
               <InfoTip text="Select one or more campuses or Main Office. Weekly compilation turns non-observation days into an executive summary without recording 0% observation scores." />
             </div>
@@ -1378,12 +1552,28 @@ export function DailyReportsWorkspace() {
                       <td className="p-3 text-right tabular-nums">
                         {r.isNonObservation ? "—" : (r.lessonsObserved ?? 0)}
                       </td>
-                      <td className="p-3 text-right whitespace-nowrap">
-                        {r.pdfUrl ? (
-                          <PdfLink href={r.pdfUrl} label="PDF" />
-                        ) : (
-                          <span className="text-[#55536B]">D1 saved</span>
-                        )}
+                      <td className="p-3 text-right whitespace-nowrap space-x-2">
+                        {r.pdfUrl ? <PdfLink href={r.pdfUrl} label="Drive PDF" /> : null}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            flushSync(() => setPrintingRow(r));
+                            const prefix = isMainOfficeLocation(r.campus)
+                              ? "Daily_Report"
+                              : "Daily_Campus_Report";
+                            const reset = () => setPrintingRow(null);
+                            window.addEventListener("afterprint", reset, { once: true });
+                            printWithTitle(
+                              `ELM_QA_${prefix}_${(formatDateDMY(r.visitDate) || "Report").replace(/\//g, "-")}`,
+                              "portrait"
+                            );
+                            window.setTimeout(reset, 4500);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-full border border-[#D4D6E4] bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                        >
+                          <Printer className="h-3 w-3" strokeWidth={1.75} />
+                          PDF
+                        </button>
                       </td>
                     </tr>
                   ))}

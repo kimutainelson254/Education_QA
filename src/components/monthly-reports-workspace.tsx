@@ -527,6 +527,11 @@ export function MonthlyReportsWorkspace() {
         </div>
       ) : null}
 
+      <div className="no-print flex items-center justify-between gap-2 rounded-xl border border-[#E9D796] bg-[#FDF8E8] px-4 py-2 text-xs font-semibold text-[#7A5D0B]">
+        <span>Monthly submission deadline: 1st of the following month at 2:00 PM EAT</span>
+        <span className="text-[11px]">Reminder sent 30 min prior via Bell &amp; Email</span>
+      </div>
+
       {errorMsg ? (
         <UxErrorBanner
           title="Monthly report needs attention."

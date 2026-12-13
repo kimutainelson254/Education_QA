@@ -163,11 +163,11 @@ export const DEFAULT_NEW_HARGEISA_UNITS: NewHargeisaUnitConfig[] = [
 
 export const DEFAULT_REMINDERS: ReminderSettings = {
   dailyMissingEnabled: true,
-  dailyMissingHourEat: 15,
+  dailyMissingHourEat: 20,
   weeklyReminderEnabled: true,
-  weeklyReminderHourEat: 9,
+  weeklyReminderHourEat: 13,
   monthlyReminderEnabled: true,
-  monthlyReminderHourEat: 9,
+  monthlyReminderHourEat: 13,
   actionOverdueEnabled: true,
   workplanMissingEnabled: true,
   invitePendingEnabled: true,

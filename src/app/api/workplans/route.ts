@@ -380,6 +380,7 @@ export async function POST(request: NextRequest) {
 
     const id = existing[0]?.id || crypto.randomUUID();
     const rowHash = `app:wp:${id}:${nowIso}`;
+    const isMainOffice = d.campus.trim().toLowerCase() === "main office";
     const values = {
       officerName: targetName,
       officerEmail: targetEmail,
@@ -388,7 +389,7 @@ export async function POST(request: NextRequest) {
       dayName: DAY_NAMES[dow] || "",
       location: d.location,
       campus: d.campus,
-      sectionVisited: d.sectionVisited || null,
+      sectionVisited: isMainOffice ? null : d.sectionVisited || null,
       focusNotes: d.focusNotes || null,
       source: "App",
       updatedAt: nowIso,

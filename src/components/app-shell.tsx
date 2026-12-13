@@ -516,7 +516,7 @@ export function AppShell({
                   <div
                     role="region"
                     aria-label="Notifications"
-                    className="absolute right-0 top-10 z-40 w-80 rounded-2xl border border-[#E4E6F0] bg-white p-4 shadow-xl text-xs space-y-2.5"
+                    className="absolute right-0 top-10 z-40 w-96 max-w-[92vw] rounded-2xl border border-[#E4E6F0] bg-white p-4 shadow-xl text-xs space-y-2.5"
                   >
                     <div className="flex items-center justify-between">
                       <p className="font-serif font-bold text-[#1B1361]">
@@ -529,6 +529,10 @@ export function AppShell({
                       >
                         Close
                       </button>
+                    </div>
+                    <div className="rounded-xl border border-[#E9D796] bg-[#FDF8E8] px-2.5 py-2 text-[11px] text-[#7A5D0B] space-y-0.5">
+                      <p className="font-bold text-[#1B1361]">Report Deadlines (EAT · Email 30m prior)</p>
+                      <p>Daily: 8:30 PM · Weekly: Thu 1:30 PM · Monthly: 1st, 2:00 PM</p>
                     </div>
                     {bellItems.length === 0 ? (
                       <p className="text-[#55536B] leading-relaxed">

@@ -5,15 +5,18 @@ import {
   computeActionOverdue,
   computeWatchList,
   countWords,
+  dailyDeadlineIso,
   damerauEditDistance,
   formatVerNo,
   isSchoolDay,
   isValidLuhn12,
   lastWednesday,
+  monthlyDeadlineIso,
   normalizeCampus,
   reportingUnit,
   scrubNamesForAi,
   weekStartFor,
+  weeklyDeadlineIso,
 } from "../rules.ts";
 import {
   detectWorkplanFileType,
@@ -188,9 +191,9 @@ test("Phase 6 reminder rules respect holidays/weekends, prioritise under quota, 
   assert.equal(weekendRes.candidates.length, 0);
   assert.ok(weekendRes.skippedReason);
 
-  // 2026-12-12 is Saturday 12:00 UTC = 15:00 EAT (school day) with overdue action + missing daily
+  // 2026-12-12 is Saturday 17:05 UTC = 20:05 EAT (30-min daily reminder window before 20:30 EAT)
   const satRes = evaluateDueReminders({
-    now: new Date("2026-12-12T12:00:00Z"),
+    now: new Date("2026-12-12T17:05:00Z"),
     reminders: DEFAULT_REMINDERS,
     actionOverdueDays: 14,
     users: [
@@ -218,9 +221,57 @@ test("Phase 6 reminder rules respect holidays/weekends, prioritise under quota, 
     ],
     pendingInvites: [],
   });
-  assert.ok(satRes.candidates.some((c) => c.type === "daily_missing"));
+  const daily30m = satRes.candidates.find((c) => c.type === "daily_missing");
+  assert.ok(daily30m);
+  assert.ok(daily30m.title.includes("30 minutes (8:30 PM EAT)"));
   assert.ok(satRes.candidates.some((c) => c.type === "action_overdue"));
   assert.ok(satRes.candidates.some((c) => c.type === "hod_late_digest"));
+
+  // Weekly 30-min reminder on Thursday at 13:05 EAT (10:05 UTC)
+  const thuWeekly = evaluateDueReminders({
+    now: new Date("2026-12-10T10:05:00Z"),
+    reminders: DEFAULT_REMINDERS,
+    actionOverdueDays: 14,
+    users: [
+      { id: "u1", email: "demo.quaso@example.org", name: "DEMO TEST Officer", role: "QUASO", status: "Active" },
+    ],
+    dailyTodayEmails: new Set(),
+    weeklyPeriodKeys: new Set(),
+    monthlyPeriodKeys: new Set(),
+    nextWeekWorkplanEmails: new Set(),
+    openActions: [],
+    pendingInvites: [],
+  });
+  assert.ok(
+    thuWeekly.candidates.some(
+      (c) => c.type === "weekly_due" && c.title.includes("30 minutes (1:30 PM EAT)")
+    )
+  );
+
+  // Monthly 30-min reminder on 1st of month at 13:35 EAT (10:35 UTC)
+  const firstMonthly = evaluateDueReminders({
+    now: new Date("2027-01-01T10:35:00Z"),
+    reminders: DEFAULT_REMINDERS,
+    actionOverdueDays: 14,
+    users: [
+      { id: "u1", email: "demo.quaso@example.org", name: "DEMO TEST Officer", role: "QUASO", status: "Active" },
+    ],
+    dailyTodayEmails: new Set(),
+    weeklyPeriodKeys: new Set(["demo.quaso@example.org:2026-12-26"]),
+    monthlyPeriodKeys: new Set(),
+    nextWeekWorkplanEmails: new Set(),
+    openActions: [],
+    pendingInvites: [],
+  });
+  assert.ok(
+    firstMonthly.candidates.some(
+      (c) => c.type === "monthly_due" && c.title.includes("30 minutes (2:00 PM EAT)")
+    )
+  );
+
+  assert.equal(dailyDeadlineIso("2026-12-13"), "2026-12-13T20:30:00+03:00");
+  assert.equal(weeklyDeadlineIso("2026-12-09"), "2026-12-10T13:30:00+03:00");
+  assert.equal(monthlyDeadlineIso("2026-12"), "2027-01-01T14:00:00+03:00");
 
   // Quota check: limit 1 email left -> Priority 1 recipient sent, Priority 3 skipped for quota
   const dispatches = buildEmailDispatches({

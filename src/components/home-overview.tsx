@@ -231,6 +231,7 @@ export function HomeOverview({
                   ? `Draft saved (${draftCampus})`
                   : `${data.myWork.dailyDays} / ${data.myWork.schoolDays} days filed`}
               </p>
+              <p className="mt-1 text-[11px] text-[#55536B]">Deadline: 8:30 PM EAT (school days)</p>
             </div>
             <Link
               href="/reports/daily"
@@ -248,7 +249,7 @@ export function HomeOverview({
               </p>
               <div className="mt-1">
                 <StatusBadge
-                  label={data.myWork.weeklyFiled ? "Submitted" : "Due Thu 13:00 EAT"}
+                  label={data.myWork.weeklyFiled ? "Submitted" : "Due Thu 1:30 PM EAT"}
                   tone={data.myWork.weeklyFiled ? "green" : "amber"}
                 />
               </div>
@@ -263,19 +264,19 @@ export function HomeOverview({
 
           <div className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-3.5 flex flex-col justify-between gap-2.5">
             <div>
-              <p className="font-bold text-[#55536B]">Monthly cycle ({data.myWork.month})</p>
+              <p className="font-bold text-[#55536B]">Monthly report ({data.myWork.month})</p>
               <div className="mt-1">
                 <StatusBadge
-                  label={data.myWork.monthlyFiled ? "Submitted" : "Active month"}
+                  label={data.myWork.monthlyFiled ? "Submitted" : "Due 1st, 2:00 PM EAT"}
                   tone={data.myWork.monthlyFiled ? "green" : "navy"}
                 />
               </div>
             </div>
             <Link
-              href="/observations"
+              href="/reports/monthly"
               className="self-start inline-flex items-center gap-1 rounded-full border border-[#D4D6E4] bg-white px-3 py-1 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
             >
-              Observations <ArrowRight className="h-3 w-3" strokeWidth={2} />
+              Open <ArrowRight className="h-3 w-3" strokeWidth={2} />
             </Link>
           </div>
         </div>

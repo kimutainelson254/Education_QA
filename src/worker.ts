@@ -68,7 +68,7 @@ const worker = {
         createdAt: new Date().toISOString(),
       });
     }
-    if (controller.cron === "0 * * * *" || controller.cron === "0 6 * * *") {
+    if (controller.cron === "*/15 * * * *" || controller.cron === "0 * * * *" || controller.cron === "0 6 * * *") {
       await env.JOBS.send({
         type: "evaluate_reminders",
         triggeredBy: `cron:${controller.cron}`,

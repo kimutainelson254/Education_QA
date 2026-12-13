@@ -5,7 +5,15 @@ import { actionItems, analystReports, dailyReports, monthlyReports, users, weekl
 import { getEnv } from "@/lib/env";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { getAllSettings } from "@/lib/settings/store";
-import { addDaysIso, computeActionOverdue, eachDayIso, todayNairobiIso, weekStartFor } from "@/lib/qa/rules";
+import {
+  addDaysIso,
+  computeActionOverdue,
+  eachDayIso,
+  monthlyDeadlineIso,
+  todayNairobiIso,
+  weekStartFor,
+  weeklyDeadlineIso,
+} from "@/lib/qa/rules";
 
 export async function GET(request: NextRequest) {
   const env = await getEnv();
@@ -36,10 +44,8 @@ export async function GET(request: NextRequest) {
   );
 
   const nowIso = new Date().toISOString();
-  const weeklyDeadline = `${addDaysIso(end, 1)}T13:00:00+03:00`;
-  const [ny, nm] = month.split("-").map(Number);
-  const nextMonth = nm === 12 ? `${ny + 1}-01` : `${ny}-${String(nm + 1).padStart(2, "0")}`;
-  const monthlyDeadline = `${nextMonth}-01T00:00:00+03:00`;
+  const weeklyDeadline = weeklyDeadlineIso(end);
+  const monthlyDeadline = monthlyDeadlineIso(month);
 
   const wOver = nowIso > weeklyDeadline;
   const mOver = nowIso > monthlyDeadline;

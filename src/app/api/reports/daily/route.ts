@@ -7,7 +7,7 @@ import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { getAllSettings } from "@/lib/settings/store";
-import { todayNairobiIso } from "@/lib/qa/rules";
+import { dailyDeadlineIso, todayNairobiIso } from "@/lib/qa/rules";
 
 const RATING_OPTIONS = ["Good", "Fair", "Poor"] as const;
 const YN_OPTIONS = ["Yes", "No", "N/A"] as const;
@@ -130,8 +130,14 @@ export async function GET(request: NextRequest) {
           (r.officerName || "").trim().toLowerCase() === myNameLower
       );
 
+  const today = todayNairobiIso();
   return NextResponse.json({
-    today: todayNairobiIso(),
+    today,
+    deadlineIso: dailyDeadlineIso(today),
+    currentUser: {
+      name: auth.user.name,
+      role: auth.user.role,
+    },
     dailyTarget: auth.user.dailyTarget || settings.thresholds.lessonsPerDay || 3,
     campuses: settings.campuses,
     sections: settings.sections,

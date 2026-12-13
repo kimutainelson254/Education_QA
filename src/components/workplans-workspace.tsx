@@ -205,21 +205,26 @@ export function WorkplansWorkspace() {
     return byOfficerDay;
   }, [officers, rows]);
 
+  const isMainOffice = editCampus.trim().toLowerCase() === "main office";
+
   const selectedCampusSections = useMemo(() => {
-    if (editCampus === "Main Office") return ["Office / Admin", "Departmental Meeting"];
+    if (isMainOffice) return [];
     const found = campuses.find((c) => c.name === editCampus);
     return found?.sections || ["KG", "Lower Primary", "Upper Primary", "Secondary"];
-  }, [editCampus, campuses]);
+  }, [editCampus, isMainOffice, campuses]);
 
   function openCellEditor(officer: DepartmentOfficer, dayIso: string, existing?: WorkplanRow) {
     setActiveTab("edit");
     setEditOfficerEmail(officer.email || currentUser?.email || "");
     setEditDate(dayIso);
     const campusVal = existing?.campus || existing?.location || "New Hargeisa Campus";
+    const mainOffice = campusVal.trim().toLowerCase() === "main office";
     setEditCampus(campusVal);
     setEditLocation(campusVal);
-    setEditSection(existing?.sectionVisited || "");
-    setEditFocus(existing?.focusNotes || "");
+    setEditSection(mainOffice ? "" : existing?.sectionVisited || "");
+    setEditFocus(
+      existing?.focusNotes || (mainOffice ? "Office Work" : "")
+    );
     setErrorMsg("");
     setPrepareOpen(true);
   }
@@ -793,8 +798,18 @@ export function WorkplansWorkspace() {
                       <select
                         value={editCampus}
                         onChange={(e) => {
-                          setEditCampus(e.target.value);
-                          setEditLocation(e.target.value);
+                          const next = e.target.value;
+                          setEditCampus(next);
+                          setEditLocation(next);
+                          if (next.trim().toLowerCase() === "main office") {
+                            setEditSection("");
+                            if (
+                              editFocus !== "Office Work" &&
+                              editFocus !== "Departmental Meetings"
+                            ) {
+                              setEditFocus("Office Work");
+                            }
+                          }
                         }}
                         className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 font-normal"
                       >
@@ -812,10 +827,15 @@ export function WorkplansWorkspace() {
                       <input
                         type="text"
                         list="workplan-section-suggestions"
-                        placeholder="e.g. Lower Primary / Office"
-                        value={editSection}
+                        disabled={isMainOffice}
+                        placeholder={
+                          isMainOffice
+                            ? "Disabled (no sections at Main Office)"
+                            : "e.g. Lower Primary / Secondary"
+                        }
+                        value={isMainOffice ? "" : editSection}
                         onChange={(e) => setEditSection(e.target.value)}
-                        className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 font-normal"
+                        className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 font-normal disabled:cursor-not-allowed disabled:bg-[#F3F4F8] disabled:text-[#6B7280]"
                       />
                       <datalist id="workplan-section-suggestions">
                         {selectedCampusSections.map((s) => (
@@ -825,16 +845,38 @@ export function WorkplansWorkspace() {
                     </label>
                   </div>
 
-                  <label className="block space-y-1 font-semibold">
-                    Focus / notes
-                    <textarea
-                      rows={3}
-                      placeholder="e.g. Observe 3 lessons; follow up on open action items; review lesson plans."
-                      value={editFocus}
-                      onChange={(e) => setEditFocus(e.target.value)}
-                      className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 font-normal"
-                    />
-                  </label>
+                  {isMainOffice ? (
+                    <div className="space-y-1.5">
+                      <span className="block font-semibold">Focus / notes (Main Office)</span>
+                      <div className="flex flex-wrap gap-2">
+                        {(["Office Work", "Departmental Meetings"] as const).map((option) => (
+                          <button
+                            key={option}
+                            type="button"
+                            onClick={() => setEditFocus(option)}
+                            className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors ${
+                              editFocus === option
+                                ? "border-[#1B1361] bg-[#1B1361] text-white"
+                                : "border-[#D4D6E4] bg-white text-[#18153A] hover:bg-[#EEEDF7]"
+                            }`}
+                          >
+                            {option}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <label className="block space-y-1 font-semibold">
+                      Focus / notes
+                      <textarea
+                        rows={3}
+                        placeholder="e.g. Observe 3 lessons; follow up on open action items; review lesson plans."
+                        value={editFocus}
+                        onChange={(e) => setEditFocus(e.target.value)}
+                        className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 font-normal"
+                      />
+                    </label>
+                  )}
 
                   <div className="flex justify-end gap-2 pt-2">
                     <button
