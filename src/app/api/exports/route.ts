@@ -27,6 +27,16 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuthorizedUser(env.DB);
   if ("response" in auth) return auth.response;
 
+  if (env.AUTH_LIMITER) {
+    const { success } = await env.AUTH_LIMITER.limit({ key: `export:${auth.user.id}` });
+    if (!success) {
+      return NextResponse.json(
+        { error: "Too many export downloads requested. Wait a moment and try again." },
+        { status: 429 }
+      );
+    }
+  }
+
   const type = (request.nextUrl.searchParams.get("type") || "").toLowerCase();
   const db = getDb(env.DB);
   const dateStamp = new Date().toISOString().slice(0, 10);

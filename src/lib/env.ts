@@ -1,7 +1,13 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export interface QuasoQueueJob {
-  type: "phase1_probe" | "sync_sheets" | "evaluate_reminders" | "deliver_email" | "deliver_push";
+  type:
+    | "phase1_probe"
+    | "sync_sheets"
+    | "evaluate_reminders"
+    | "deliver_email"
+    | "deliver_push"
+    | "weekly_backup";
   probeId?: string;
   deliveryLogId?: string;
   recipientEmail?: string;

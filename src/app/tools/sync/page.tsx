@@ -5,6 +5,7 @@ import { getSessionUser } from "@/lib/auth/session";
 import { getUserPermissions } from "@/lib/auth/permissions";
 import { AppShell } from "@/components/app-shell";
 import { Phase1Console } from "@/components/phase1-console";
+import { BackupPanel } from "@/components/backup-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,7 @@ export default async function SyncToolsPage() {
             </p>
           </div>
           <Phase1Console user={user} />
+          <BackupPanel />
         </div>
       ) : (
         <div className="rounded-2xl border border-[#F1B7B1] bg-[#FDECEA] p-6 text-sm text-[#B42318] flex items-center gap-3">

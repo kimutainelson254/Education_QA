@@ -106,7 +106,11 @@ export async function GET(request: NextRequest) {
     };
   });
 
-  const openActions = allActions.filter((a) => (a.status || "Open") !== "Closed");
+  const canSeeSafeguarding =
+    auth.user.role === "HOD" || auth.user.role === "Education Manager";
+  const openActions = allActions.filter(
+    (a) => (a.status || "Open") !== "Closed" && (canSeeSafeguarding || a.safeguarding !== "Yes")
+  );
   const overdueDaysLimit = settings.thresholds.actionOverdueDays;
   const overdueActions = openActions
     .map((a) => {

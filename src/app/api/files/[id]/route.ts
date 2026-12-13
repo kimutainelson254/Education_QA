@@ -3,6 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { storedFileChunks, storedFiles } from "@/db/schema";
 import { getEnv } from "@/lib/env";
+import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 
 export async function GET(
@@ -21,6 +22,13 @@ export async function GET(
     return NextResponse.json({ error: "File not found." }, { status: 404 });
   }
 
+  if (file.fileName.startsWith("quaso-backup-") && auth.user.role !== "HOD") {
+    return NextResponse.json(
+      { error: "Database backup files are restricted to the Head of QA." },
+      { status: 403 }
+    );
+  }
+
   const chunks = await db
     .select()
     .from(storedFileChunks)
@@ -31,6 +39,15 @@ export async function GET(
   const binaryStr = atob(fullB64);
   const bytes = new Uint8Array(binaryStr.length);
   for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i);
+
+  await recordAudit(env.DB, {
+    actorUserId: auth.user.id,
+    actorEmail: auth.user.email,
+    action: "file_downloaded",
+    entityType: "stored_file",
+    entityId: file.id,
+    newValue: { fileName: file.fileName, sizeBytes: file.sizeBytes },
+  });
 
   return new NextResponse(bytes, {
     status: 200,

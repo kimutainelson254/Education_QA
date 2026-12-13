@@ -18,6 +18,7 @@ import {
 import { extractDocxText, isZipMagic } from "../../workplans/docx.ts";
 import { buildEmailDispatches, evaluateDueReminders } from "../../notifications/rules.ts";
 import { DEFAULT_REMINDERS } from "../../settings/defaults.ts";
+import { isSafeMutationRequest } from "../../security/origin.ts";
 
 test("school week starts Saturday, ends Wednesday, and treats Thu/Fri as weekend", () => {
   // 2026-12-12 is Saturday
@@ -255,4 +256,58 @@ test("Phase 6 reminder rules respect holidays/weekends, prioritise under quota, 
   assert.equal(dispatches[0].skipReason, undefined);
   assert.ok(dispatches[0].subject.includes("Daily Digest (2 items)"));
   assert.equal(dispatches[1].skipReason, "quota");
+});
+
+test("Phase 7 same-origin guard protects browser /api/* mutations while allowing /api/v1/* API-key callers", () => {
+  const base = "https://quaso-dashboard-staging.kimutainelson254.workers.dev/api/actions";
+  assert.equal(
+    isSafeMutationRequest({
+      method: "GET",
+      pathname: "/api/actions",
+      originHeader: null,
+      refererHeader: null,
+      requestUrl: base,
+    }).ok,
+    true
+  );
+  assert.equal(
+    isSafeMutationRequest({
+      method: "PATCH",
+      pathname: "/api/actions",
+      originHeader: "https://quaso-dashboard-staging.kimutainelson254.workers.dev",
+      refererHeader: null,
+      requestUrl: base,
+    }).ok,
+    true
+  );
+  assert.equal(
+    isSafeMutationRequest({
+      method: "PATCH",
+      pathname: "/api/actions",
+      originHeader: "https://evil.example.net",
+      refererHeader: null,
+      requestUrl: base,
+    }).ok,
+    false
+  );
+  assert.equal(
+    isSafeMutationRequest({
+      method: "POST",
+      pathname: "/api/actions",
+      originHeader: null,
+      refererHeader: null,
+      requestUrl: base,
+    }).ok,
+    false
+  );
+  assert.equal(
+    isSafeMutationRequest({
+      method: "POST",
+      pathname: "/api/v1/dashboard-payload",
+      originHeader: null,
+      refererHeader: null,
+      requestUrl: "https://quaso-dashboard-staging.kimutainelson254.workers.dev/api/v1/dashboard-payload",
+    }).ok,
+    true
+  );
 });

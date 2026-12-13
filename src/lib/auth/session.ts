@@ -5,6 +5,7 @@ import { sessions, users } from "@/db/schema";
 
 export const SESSION_COOKIE_NAME = "quaso_session";
 const SESSION_DAYS = 30;
+const IDLE_TIMEOUT_DAYS = 7;
 
 export async function sha256Hex(input: string): Promise<string> {
   const bytes = new TextEncoder().encode(input);
@@ -98,8 +99,17 @@ export async function getSessionUser(d1: D1Database): Promise<SessionUser | null
   const row = rows[0];
   if (!row || row.status !== "Active") return null;
 
-  // Refresh session lastSeenAt at most every 5 minutes to avoid extra writes on burst reads
+  // Enforce 7-day idle session timeout alongside 30-day absolute expiry
   const lastSeenMs = Date.parse(row.lastSeenAt || "");
+  if (Number.isFinite(lastSeenMs) && Date.now() - lastSeenMs > IDLE_TIMEOUT_DAYS * 86_400_000) {
+    await db
+      .update(sessions)
+      .set({ revokedAt: nowIso })
+      .where(eq(sessions.id, row.sessionId));
+    return null;
+  }
+
+  // Refresh session lastSeenAt at most every 5 minutes to avoid extra writes on burst reads
   if (!Number.isFinite(lastSeenMs) || Date.now() - lastSeenMs > 5 * 60 * 1000) {
     await db
       .update(sessions)
