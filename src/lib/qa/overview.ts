@@ -21,6 +21,7 @@ import {
   todayNairobiIso,
   weekStartFor,
 } from "./rules";
+import { formatDateDMY } from "./date-format";
 
 export type OverviewPeriod = "week" | "month" | "term" | "all";
 
@@ -261,7 +262,7 @@ export async function getHomeOverviewData(
   const weeklyTrend = sortedWeeks.map((ws) => {
     const b = weekBuckets.get(ws)!;
     return {
-      label: ws.slice(5),
+      label: formatDateDMY(ws),
       avgPct: b.lessons ? Math.round((b.sum / b.lessons) * 10) / 10 : 0,
       lessons: b.lessons,
     };

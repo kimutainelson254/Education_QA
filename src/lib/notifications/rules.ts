@@ -8,6 +8,7 @@ import {
   todayNairobiIso,
   weekStartFor,
 } from "../qa/rules.ts";
+import { formatDateDMY } from "../qa/date-format.ts";
 
 export type ReminderType =
   | "daily_missing"
@@ -170,7 +171,7 @@ export function evaluateDueReminders(
           recipientId: u.id,
           type: "weekly_due",
           title: "Weekly QA report due tomorrow (Thu 13:00 EAT)",
-          body: `Week ${curWeekStart} ends today (Wednesday). Compile and submit your weekly report before 13:00 EAT on Thursday.`,
+          body: `Week ${formatDateDMY(curWeekStart)} ends today (Wednesday). Compile and submit your weekly report before 13:00 EAT on Thursday.`,
           link: "/reports/weekly",
           priority: 2,
         });
@@ -183,8 +184,8 @@ export function evaluateDueReminders(
           recipientName: u.name,
           recipientId: u.id,
           type: "weekly_overdue",
-          title: `Overdue weekly report (${prevWeekStart})`,
-          body: `Your weekly QA report for week starting ${prevWeekStart} has not been submitted yet.`,
+          title: `Overdue weekly report (${formatDateDMY(prevWeekStart)})`,
+          body: `Your weekly QA report for week starting ${formatDateDMY(prevWeekStart)} has not been submitted yet.`,
           link: "/reports/weekly",
           priority: 1,
         });
@@ -302,8 +303,8 @@ export function evaluateDueReminders(
           recipientName: u.name,
           recipientId: u.id,
           type: "workplan_missing",
-          title: `Next week workplan missing (${nextWeekStart})`,
-          body: `No campus schedule entries found for the week starting ${nextWeekStart}. Add your slots or upload your .docx workplan.`,
+          title: `Next week workplan missing (${formatDateDMY(nextWeekStart)})`,
+          body: `No campus schedule entries found for the week starting ${formatDateDMY(nextWeekStart)}. Add your slots or upload your workplan.`,
           link: "/workplans",
           priority: 3,
         });
@@ -338,10 +339,10 @@ export function evaluateDueReminders(
   if (r.hodLateAlertEnabled && (missingDailyNames.length > 0 || missingWeeklyNames.length > 0)) {
     const parts: string[] = [];
     if (missingDailyNames.length > 0) {
-      parts.push(`Daily pending (${eatDate}): ${missingDailyNames.join(", ")}`);
+      parts.push(`Daily pending (${formatDateDMY(eatDate)}): ${missingDailyNames.join(", ")}`);
     }
     if (missingWeeklyNames.length > 0) {
-      parts.push(`Weekly overdue (${prevWeekStart}): ${missingWeeklyNames.join(", ")}`);
+      parts.push(`Weekly overdue (${formatDateDMY(prevWeekStart)}): ${missingWeeklyNames.join(", ")}`);
     }
     for (const hod of hods) {
       candidates.push({

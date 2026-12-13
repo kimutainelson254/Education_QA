@@ -4,6 +4,7 @@ import { getEnv } from "@/lib/env";
 import { getSessionUser, type SessionUser } from "@/lib/auth/session";
 import { getUserPermissions } from "@/lib/auth/permissions";
 import { getHomeOverviewData } from "@/lib/qa/overview";
+import { formatDateDMY } from "@/lib/qa/date-format";
 import { AppShell } from "@/components/app-shell";
 import { HomeOverview } from "@/components/home-overview";
 import { SkeletonCard } from "@/components/ui/feedback";
@@ -32,7 +33,7 @@ function renderAuthMessage(authError?: string, email?: string, dateStr?: string)
     case "not_invited":
       return `This Google account (${safeEmail}) has not been invited. Ask the Head of QA to invite this address, or sign in with the account your invitation was sent to.`;
     case "access_revoked":
-      return `Your access was removed${dateStr ? ` on ${dateStr}` : ""}. Ask the Head of QA if you think this is wrong.`;
+      return `Your access was removed${dateStr ? ` on ${formatDateDMY(dateStr)}` : ""}. Ask the Head of QA if you think this is wrong.`;
     case "access_suspended":
       return `Your account (${safeEmail}) is currently suspended. Contact the Head of QA.`;
     case "invite_expired":

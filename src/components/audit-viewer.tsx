@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { formatDateTimeDMY } from "@/lib/qa/date-format";
 import { FileText, RefreshCw } from "lucide-react";
 
 interface AuditEntry {
@@ -15,15 +16,7 @@ interface AuditEntry {
 }
 
 function formatNairobi(iso: string): string {
-  try {
-    return new Intl.DateTimeFormat("en-GB", {
-      timeZone: "Africa/Nairobi",
-      dateStyle: "medium",
-      timeStyle: "medium",
-    }).format(new Date(iso));
-  } catch {
-    return iso;
-  }
+  return formatDateTimeDMY(iso, iso);
 }
 
 export function AuditViewer() {

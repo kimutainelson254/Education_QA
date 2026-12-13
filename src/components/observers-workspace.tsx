@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { formatDateDMY } from "@/lib/qa/date-format";
 import {
   CheckCircle2,
   Download,
@@ -678,7 +679,9 @@ export function ObserversWorkspace() {
                       <span className="text-[#B42318] font-semibold">{o.red}</span>
                     </td>
                     <td className="p-3 text-right tabular-nums">{o.teachersCount}</td>
-                    <td className="p-3 text-right tabular-nums text-[#55536B]">{o.lastDate}</td>
+                    <td className="p-3 text-right tabular-nums text-[#55536B]">
+                      {formatDateDMY(o.lastDate)}
+                    </td>
                   </tr>
                 ))}
               </tbody>

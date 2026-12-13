@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { formatDateTimeDMY } from "@/lib/qa/date-format";
 import {
   CheckCircle2,
   Copy,
@@ -446,7 +447,7 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
                 <p className="text-xs text-[#6B7280] mt-0.5">
                   Compatible with <code className="text-[#1B1361]">dashboard-autofill/autofill.js --hod --month={month}</code> and{" "}
                   <code className="text-[#1B1361]">/api/v1/em-report-payload</code>.
-                  {storedUpdatedAt ? ` Last saved ${storedUpdatedAt.slice(0, 16).replace("T", " ")} by ${storedUpdatedBy || "staff"}.` : ""}
+                  {storedUpdatedAt ? ` Last saved ${formatDateTimeDMY(storedUpdatedAt)} by ${storedUpdatedBy || "staff"}.` : ""}
                 </p>
               </div>
 

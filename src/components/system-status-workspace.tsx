@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { formatDateTimeDMY } from "@/lib/qa/date-format";
 import {
   Activity,
   Database,
@@ -144,7 +145,7 @@ export function SystemStatusWorkspace() {
                 Last Sheet Import
               </p>
               <p className="mt-1 text-lg font-bold text-[#1B1361] tabular-nums">
-                {data.imports[0]?.finishedAt.slice(0, 16).replace("T", " ") || "None yet"}
+                {data.imports[0]?.finishedAt ? formatDateTimeDMY(data.imports[0].finishedAt) : "None yet"}
               </p>
               <p className="text-[11px] text-[#55536B]">
                 Mode: {data.imports[0]?.mode || "—"} ({data.imports[0]?.status || "—"})
@@ -160,7 +161,10 @@ export function SystemStatusWorkspace() {
                 {data.rollups.count}
               </p>
               <p className="text-[11px] text-[#55536B]">
-                Updated: {data.rollups.latestComputedAt?.slice(0, 16).replace("T", " ") || "Pending"}
+                Updated:{" "}
+                {data.rollups.latestComputedAt
+                  ? formatDateTimeDMY(data.rollups.latestComputedAt)
+                  : "Pending"}
               </p>
             </div>
 
@@ -213,7 +217,7 @@ export function SystemStatusWorkspace() {
                 <tbody className="divide-y divide-[#E4E6F0]">
                   {data.imports.map((r) => (
                     <tr key={r.id}>
-                      <td className="p-2.5 tabular-nums">{r.startedAt.slice(0, 16).replace("T", " ")}</td>
+                      <td className="p-2.5 tabular-nums">{formatDateTimeDMY(r.startedAt)}</td>
                       <td className="p-2.5 font-semibold">{r.mode}</td>
                       <td className="p-2.5 text-[#55536B] truncate max-w-[140px]">{r.triggeredBy}</td>
                       <td className="p-2.5">

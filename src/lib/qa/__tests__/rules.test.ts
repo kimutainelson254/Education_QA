@@ -15,7 +15,16 @@ import {
   scrubNamesForAi,
   weekStartFor,
 } from "../rules.ts";
-import { extractDocxText, isZipMagic } from "../../workplans/docx.ts";
+import {
+  detectWorkplanFileType,
+  extractDocxText,
+  isZipMagic,
+} from "../../workplans/docx.ts";
+import {
+  formatDateDMY,
+  formatDateTimeDMY,
+  formatPeriodTextDMY,
+} from "../date-format.ts";
 import { buildEmailDispatches, evaluateDueReminders } from "../../notifications/rules.ts";
 import { DEFAULT_REMINDERS } from "../../settings/defaults.ts";
 import { isSafeMutationRequest } from "../../security/origin.ts";
@@ -310,4 +319,30 @@ test("Phase 7 same-origin guard protects browser /api/* mutations while allowing
     }).ok,
     true
   );
+});
+
+test("DD/MM/YYYY date formatting and multi-format workplan file detection work accurately", () => {
+  assert.equal(formatDateDMY("2026-12-13"), "13/12/2026");
+  assert.equal(formatDateDMY("2026-01-05T14:22:00Z"), "05/01/2026");
+  assert.equal(formatDateDMY("13/12/2026"), "13/12/2026");
+  assert.equal(formatDateDMY(null), "—");
+  assert.equal(formatDateTimeDMY("2026-12-13T06:30:00Z"), "13/12/2026, 09:30 EAT");
+  assert.equal(
+    formatPeriodTextDMY("2026-12-12 to 2026-12-16"),
+    "12/12/2026 to 16/12/2026"
+  );
+
+  const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]);
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const jpgBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+  const webpBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+  const zipBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04]);
+  const badBytes = new Uint8Array([0x00, 0x01, 0x02, 0x03]);
+
+  assert.equal(detectWorkplanFileType(pdfBytes)?.mime, "application/pdf");
+  assert.equal(detectWorkplanFileType(pngBytes)?.mime, "image/png");
+  assert.equal(detectWorkplanFileType(jpgBytes)?.mime, "image/jpeg");
+  assert.equal(detectWorkplanFileType(webpBytes)?.mime, "image/webp");
+  assert.equal(detectWorkplanFileType(zipBytes)?.kind, "docx");
+  assert.equal(detectWorkplanFileType(badBytes), null);
 });

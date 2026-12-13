@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { formatDateDMY } from "@/lib/qa/date-format";
 import {
   CalendarCheck,
   CheckCircle2,
@@ -278,7 +279,7 @@ export function WeeklyReportsWorkspace() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4E6F0] pb-4">
             <div>
               <h2 className="font-serif text-base font-bold text-[#1B1361]">
-                Period: {weekStart} to {weekEnd}
+                Period: {formatDateDMY(weekStart)} to {formatDateDMY(weekEnd)}
               </h2>
               <p className="text-xs text-[#55536B]">
                 {reportMode === "non_obs"
@@ -616,7 +617,7 @@ export function WeeklyReportsWorkspace() {
                 {reports.map((r) => (
                   <tr key={r.id} className="hover:bg-[#F6F7FB]">
                     <td className="p-3 tabular-nums whitespace-nowrap text-[#55536B]">
-                      {r.weekStart} to {r.weekEnd}
+                      {formatDateDMY(r.weekStart)} to {formatDateDMY(r.weekEnd)}
                     </td>
                     <td className="p-3 font-semibold text-[#18153A]">{r.officerName}</td>
                     <td className="p-3 text-right tabular-nums">{r.daysReported ?? "—"}</td>

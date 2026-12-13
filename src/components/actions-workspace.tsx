@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, CheckSquare, Download, ShieldAlert } from "lucide-react";
 import { countWords } from "@/lib/qa/rules";
+import { formatDateDMY } from "@/lib/qa/date-format";
 import { EmptyState, SkeletonCard, StatusBadge, ToastBanner, UxErrorBanner } from "./ui/feedback";
 
 interface ActionItemRow {
@@ -411,7 +412,10 @@ export function ActionsWorkspace() {
                     </td>
                     <td className="p-3">
                       {isClosed ? (
-                        <StatusBadge label={`Closed ${it.closedOn || ""}`} tone="green" />
+                        <StatusBadge
+                          label={`Closed ${it.closedOn ? formatDateDMY(it.closedOn) : ""}`}
+                          tone="green"
+                        />
                       ) : it.overdue ? (
                         <StatusBadge label={`Overdue · ${it.ageDays}d`} tone="red" />
                       ) : (

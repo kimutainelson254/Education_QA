@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { formatDateDMY } from "@/lib/qa/date-format";
 import { CheckCircle2, Trash2, Upload } from "lucide-react";
 import { EmptyState, InfoTip, PdfLink, SkeletonCard, UxErrorBanner } from "./ui/feedback";
 
@@ -237,7 +238,8 @@ export function AnalystWorkspace() {
                 <tr key={r.id}>
                   <td className="p-3 font-semibold">
                     {r.reportType}:{" "}
-                    {r.month || `${r.periodStart || ""} – ${r.periodEnd || ""}`}
+                    {r.month ||
+                      `${formatDateDMY(r.periodStart, "")} – ${formatDateDMY(r.periodEnd, "")}`}
                   </td>
                   <td className="p-3">{r.fileName}</td>
                   <td className="p-3 text-[#55536B]">{r.uploadedBy}</td>

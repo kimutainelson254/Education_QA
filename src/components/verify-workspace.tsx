@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { formatDateDMY, formatDateTimeDMY } from "@/lib/qa/date-format";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -337,10 +338,10 @@ export function VerifyWorkspace() {
                 <div>
                   <dt className="text-xs text-[#6B7280]">Observation / Issue Date</dt>
                   <dd className="font-medium text-[#1B1361] tabular-nums">
-                    {result.record.observationDate || "—"}
+                    {formatDateDMY(result.record.observationDate)}
                   </dd>
                   <dd className="text-xs text-[#6B7280] tabular-nums">
-                    Issued: {result.record.dateIssued || "—"}
+                    Issued: {formatDateDMY(result.record.dateIssued)}
                   </dd>
                 </div>
                 <div>
@@ -432,7 +433,7 @@ export function VerifyWorkspace() {
                   recentLogs.map((log) => (
                     <tr key={log.id} className="hover:bg-[#FAFBFD]">
                       <td className="px-4 py-2.5 text-xs text-[#6B7280] tabular-nums">
-                        {log.timestamp ? log.timestamp.slice(0, 16).replace("T", " ") : "—"}
+                        {log.timestamp ? formatDateTimeDMY(log.timestamp) : "—"}
                       </td>
                       <td className="px-4 py-2.5 font-mono text-xs text-[#1B1361]">
                         {log.normalizedNo || log.inputEntered || "—"}

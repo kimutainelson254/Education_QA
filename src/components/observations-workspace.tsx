@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { APP_B_OBSERVATION_URL } from "@/lib/qa/rules";
+import { formatDateDMY } from "@/lib/qa/date-format";
 import { EmptyState, PdfLink, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
 
 interface ObservationRow {
@@ -291,7 +292,7 @@ export function ObservationsWorkspace() {
                       return (
                         <tr key={r.id} className="hover:bg-[#F6F7FB]/80">
                           <td className="p-3 tabular-nums whitespace-nowrap text-[#55536B]">
-                            {r.observedDate}
+                            {formatDateDMY(r.observedDate)}
                           </td>
                           <td className="p-3 font-semibold text-[#18153A]">
                             {r.teacherName}
@@ -383,7 +384,7 @@ export function ObservationsWorkspace() {
                   {selectedObs.teacherName}
                 </h2>
                 <p className="text-xs text-[#55536B] mt-1">
-                  {selectedObs.observedDate} · {selectedObs.reportingUnit} ({selectedObs.section}) · Observed by{" "}
+                  {formatDateDMY(selectedObs.observedDate)} · {selectedObs.reportingUnit} ({selectedObs.section}) · Observed by{" "}
                   {selectedObs.observerName}
                 </p>
               </div>

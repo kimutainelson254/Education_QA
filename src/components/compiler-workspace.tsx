@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { formatPeriodTextDMY } from "@/lib/qa/date-format";
 import { CheckCircle2, FileStack, Printer, Sparkles } from "lucide-react";
 import { InfoTip, PdfLink, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
 
@@ -165,7 +166,7 @@ export function CompilerWorkspace() {
             </h1>
             <InfoTip text="Consolidates QUASO team reports without double-counting covered officers, tracks Draft -> Reviewed -> Sent versions, and prints on A4 letterhead." />
           </div>
-          <p className="text-sm text-[#55536B]">Period: {period}</p>
+          <p className="text-sm text-[#55536B]">Period: {formatPeriodTextDMY(period)}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -314,7 +315,7 @@ export function CompilerWorkspace() {
               {compiled.map((c) => (
                 <tr key={c.id}>
                   <td className="p-3 font-semibold">
-                    {c.period} · {c.reportType}
+                    {formatPeriodTextDMY(c.period)} · {c.reportType}
                   </td>
                   <td className="p-3 tabular-nums">v{c.version ?? 1}</td>
                   <td className="p-3 text-[#55536B]">{c.generatedBy}</td>

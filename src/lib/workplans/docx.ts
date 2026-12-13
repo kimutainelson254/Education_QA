@@ -67,6 +67,62 @@ export function isZipMagic(bytes: Uint8Array): boolean {
   );
 }
 
+export function detectWorkplanFileType(bytes: Uint8Array): {
+  kind: "pdf" | "image" | "docx";
+  mime: string;
+  label: string;
+} | null {
+  // %PDF-
+  if (
+    bytes.length >= 5 &&
+    bytes[0] === 0x25 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x44 &&
+    bytes[3] === 0x46 &&
+    bytes[4] === 0x2d
+  ) {
+    return { kind: "pdf", mime: "application/pdf", label: "Uploaded PDF" };
+  }
+  // PNG (89 50 4E 47)
+  if (
+    bytes.length >= 4 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  ) {
+    return { kind: "image", mime: "image/png", label: "Uploaded Image" };
+  }
+  // JPEG (FF D8 FF)
+  if (
+    bytes.length >= 3 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff
+  ) {
+    return { kind: "image", mime: "image/jpeg", label: "Uploaded Image" };
+  }
+  // WEBP (RIFF....WEBP)
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return { kind: "image", mime: "image/webp", label: "Uploaded Image" };
+  }
+  // DOCX (ZIP archive)
+  if (isZipMagic(bytes)) {
+    return { kind: "docx", mime: DOCX_MIME, label: "Uploaded Document" };
+  }
+  return null;
+}
+
 export async function extractDocxText(bytes: Uint8Array): Promise<{
   ok: boolean;
   text: string;

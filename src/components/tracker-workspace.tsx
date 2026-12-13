@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { formatDateDMY } from "@/lib/qa/date-format";
 import { AlertTriangle, RefreshCw, Users } from "lucide-react";
 import { InfoTip, PdfLink, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
 
@@ -84,7 +85,7 @@ export function TrackerWorkspace() {
             <InfoTip text="Shows Sat–Wed daily visit submissions alongside Weekly (due Thu 13:00 EAT) and Monthly compliance across reporting staff and Data Analysts." />
           </div>
           <p className="text-sm text-[#55536B]">
-            Week {weekStart} to {weekEnd} · Month {month}
+            Week {formatDateDMY(weekStart)} to {formatDateDMY(weekEnd)} · Month {month}
           </p>
         </div>
 

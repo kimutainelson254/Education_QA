@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { formatDateTimeDMY } from "@/lib/qa/date-format";
 import {
   CheckCircle2,
   Copy,
@@ -55,15 +56,7 @@ interface InvitationRecord {
 
 function formatNairobi(iso: string | null): string {
   if (!iso) return "Never";
-  try {
-    return new Intl.DateTimeFormat("en-GB", {
-      timeZone: "Africa/Nairobi",
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(new Date(iso));
-  } catch {
-    return iso;
-  }
+  return formatDateTimeDMY(iso, iso);
 }
 
 function statusPillClass(status: string): string {

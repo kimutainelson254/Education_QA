@@ -12,6 +12,7 @@ import {
   Flag,
 } from "lucide-react";
 import type { HomeOverviewData, OverviewPeriod } from "@/lib/qa/overview";
+import { formatDateDMY } from "@/lib/qa/date-format";
 import {
   EmptyState,
   InfoTip,
@@ -208,7 +209,7 @@ export function HomeOverview({
             <InfoTip text="Track daily visits this week, resume an unsaved daily draft on this device, and check weekly and monthly deadlines." />
           </div>
           <span className="text-xs text-[#55536B]">
-            Week {data.myWork.weekStart} to {data.myWork.weekEnd} · {data.myWork.lessonsThisWeek} /{" "}
+            Week {formatDateDMY(data.myWork.weekStart)} to {formatDateDMY(data.myWork.weekEnd)} · {data.myWork.lessonsThisWeek} /{" "}
             {data.myWork.lessonTarget} lessons this week
           </span>
         </div>
@@ -242,7 +243,9 @@ export function HomeOverview({
 
           <div className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-3.5 flex flex-col justify-between gap-2.5">
             <div>
-              <p className="font-bold text-[#55536B]">Weekly report ({data.myWork.weekStart})</p>
+              <p className="font-bold text-[#55536B]">
+                Weekly report ({formatDateDMY(data.myWork.weekStart)})
+              </p>
               <div className="mt-1">
                 <StatusBadge
                   label={data.myWork.weeklyFiled ? "Submitted" : "Due Thu 13:00 EAT"}
@@ -573,7 +576,7 @@ export function HomeOverview({
                   {visibleRecent.map((o) => (
                     <tr key={o.id} className="hover:bg-[#F6F7FB]/70">
                       <td className="py-2.5 pr-3 tabular-nums text-[#55536B] whitespace-nowrap">
-                        {o.observedDate}
+                        {formatDateDMY(o.observedDate)}
                       </td>
                       <td className="py-2.5 pr-3 font-semibold text-[#18153A]">{o.teacherName}</td>
                       <td className="py-2.5 pr-3 text-[#55536B]">{o.campus}</td>

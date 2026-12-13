@@ -22,6 +22,7 @@ import {
   removeOfflineOutboxItem,
   type OfflineOutboxItem,
 } from "@/lib/offline/draft-queue";
+import { formatDateDMY, formatDateTimeDMY } from "@/lib/qa/date-format";
 import {
   ChipGroup,
   ConfirmDialog,
@@ -393,7 +394,7 @@ export function DailyReportsWorkspace() {
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         await enqueueOfflineReport({
           kind: mode === "non_observation" ? "daily_non_obs" : "daily_observation",
-          title: `${visitDate} · ${mode === "non_observation" ? nonObsCampuses.join(", ") || "Non-Observation" : campus || "Daily Visit"}`,
+          title: `${formatDateDMY(visitDate)} · ${mode === "non_observation" ? nonObsCampuses.join(", ") || "Non-Observation" : campus || "Daily Visit"}`,
           payload,
         });
         setNotice(
@@ -418,7 +419,7 @@ export function DailyReportsWorkspace() {
         if (networkErr instanceof TypeError) {
           await enqueueOfflineReport({
             kind: mode === "non_observation" ? "daily_non_obs" : "daily_observation",
-            title: `${visitDate} · ${mode === "non_observation" ? nonObsCampuses.join(", ") || "Non-Observation" : campus || "Daily Visit"}`,
+            title: `${formatDateDMY(visitDate)} · ${mode === "non_observation" ? nonObsCampuses.join(", ") || "Non-Observation" : campus || "Daily Visit"}`,
             payload,
           });
           setNotice(
@@ -544,7 +545,7 @@ export function DailyReportsWorkspace() {
                 className="flex items-center justify-between gap-2 rounded-xl bg-white border border-[#EBDDA8] px-3 py-1.5"
               >
                 <span className="font-medium text-[#18153A] truncate">
-                  {it.title} ({it.queuedAt.slice(0, 16).replace("T", " ")})
+                  {it.title} ({formatDateTimeDMY(it.queuedAt)})
                 </span>
                 <button
                   type="button"
@@ -567,7 +568,7 @@ export function DailyReportsWorkspace() {
             ELM INTERNATIONAL SCHOOLS — QUASO DAILY REPORT
           </p>
           <p className="text-xs text-[#55536B]">
-            Date: {visitDate} · Mode:{" "}
+            Date: {formatDateDMY(visitDate)} · Mode:{" "}
             {mode === "non_observation" ? "Non-Observation Visit" : "Observation Visit"}
           </p>
         </div>
@@ -921,7 +922,7 @@ export function DailyReportsWorkspace() {
               <div className="mt-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs text-[#55536B]">
-                    Pulled automatically from Lesson Observations (App B) for {visitDate || "today"}.
+                    Pulled automatically from Lesson Observations (App B) for {visitDate ? formatDateDMY(visitDate) : "today"}.
                   </p>
                   <button
                     type="button"
@@ -1182,7 +1183,7 @@ export function DailyReportsWorkspace() {
             <div>
               <strong className="text-[#1B1361]">Latest Daily Report:</strong>{" "}
               <span className="text-[#55536B]">
-                {latestReport.campus} · {latestReport.visitDate} · {latestReport.officerName}
+                {latestReport.campus} · {formatDateDMY(latestReport.visitDate)} · {latestReport.officerName}
               </span>
             </div>
             {latestReport.pdfUrl ? (
@@ -1262,7 +1263,7 @@ export function DailyReportsWorkspace() {
                 {reports.slice(0, 30).map((r) => (
                   <tr key={r.id} className="hover:bg-[#F6F7FB]">
                     <td className="p-3 tabular-nums whitespace-nowrap text-[#55536B]">
-                      {r.visitDate}
+                      {formatDateDMY(r.visitDate)}
                     </td>
                     <td className="p-3 font-semibold text-[#18153A]">{r.officerName}</td>
                     <td className="p-3">

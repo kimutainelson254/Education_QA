@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { formatDateTimeDMY } from "@/lib/qa/date-format";
 import {
   Activity,
   Bell,
@@ -333,7 +334,7 @@ export function NotificationsWorkspace({ isHod }: { isHod: boolean }) {
                         />
                         {unread ? <StatusBadge label="Unread" tone="green" /> : null}
                         <span className="text-[11px] text-[#55536B] tabular-nums">
-                          {n.createdAt.slice(0, 16).replace("T", " ")} UTC
+                          {formatDateTimeDMY(n.createdAt)}
                         </span>
                       </div>
                       <h2 className="font-serif text-base font-bold text-[#1B1361]">{n.title}</h2>

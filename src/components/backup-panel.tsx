@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { formatDateTimeDMY } from "@/lib/qa/date-format";
 import { Database, Download, HardDriveDownload, ShieldCheck } from "lucide-react";
 import { SkeletonCard, ToastBanner, UxErrorBanner } from "./ui/feedback";
 
@@ -115,7 +116,7 @@ export function BackupPanel() {
                 <tr key={s.id} className="hover:bg-[#F6F7FB]">
                   <td className="p-2.5 font-mono font-semibold text-[#1B1361]">{s.fileName}</td>
                   <td className="p-2.5 tabular-nums text-[#55536B]">
-                    {s.createdAt.slice(0, 16).replace("T", " ")}
+                    {formatDateTimeDMY(s.createdAt)}
                   </td>
                   <td className="p-2.5 text-[#55536B]">{s.uploadedByEmail}</td>
                   <td className="p-2.5 text-right tabular-nums">

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { formatDateDMY } from "@/lib/qa/date-format";
 import { motion, useReducedMotion } from "motion/react";
 import {
   Activity,
@@ -730,7 +731,7 @@ export function AppShell({
                           className="flex items-center justify-between rounded-xl px-3 py-2 hover:bg-[#F6F7FB]"
                         >
                           <span>
-                            <strong>{o.teacherName}</strong> · {o.campus} ({o.observedDate})
+                            <strong>{o.teacherName}</strong> · {o.campus} ({formatDateDMY(o.observedDate)})
                           </span>
                           <span className="font-bold text-[#1B1361] tabular-nums">
                             {o.percentage ?? 0}%
@@ -776,7 +777,7 @@ export function AppShell({
                           onClick={() => setSearchOpen(false)}
                           className="block rounded-xl px-3 py-2 hover:bg-[#F6F7FB]"
                         >
-                          <strong>{r.visitDate}</strong> · {r.campus} ({r.officerName})
+                          <strong>{formatDateDMY(r.visitDate)}</strong> · {r.campus} ({r.officerName})
                         </Link>
                       ))}
                     </div>

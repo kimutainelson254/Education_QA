@@ -2,12 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { actionItems, storedFileChunks, storedFiles, workplanMonthActivities, workplans } from "@/db/schema";
+import { actionItems, storedFileChunks, storedFiles, users, workplanMonthActivities, workplans } from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { getAllSettings, saveSettingValue } from "@/lib/settings/store";
-import { DOCX_MIME, extractDocxText, isZipMagic } from "@/lib/workplans/docx";
+import { detectWorkplanFileType, extractDocxText } from "@/lib/workplans/docx";
+import { formatDateDMY } from "@/lib/qa/date-format";
 import {
   addDaysIso,
   dayOfWeekUtc,
@@ -67,6 +68,7 @@ const UpdateSlotSchema = z.object({
   campus: z.string().trim().min(1),
   sectionVisited: z.string().trim().optional().default(""),
   focusNotes: z.string().trim().optional().default(""),
+  officerEmail: z.string().trim().email().optional(),
 });
 
 const GenerateMonthSchema = z.object({
@@ -99,25 +101,74 @@ export async function GET(request: NextRequest) {
   const month = ws.slice(0, 7);
 
   const db = getDb(env.DB);
-  const [{ values: settings }, allRows, activities] = await Promise.all([
+  const [{ values: settings }, allRows, activities, activeUsers] = await Promise.all([
     getAllSettings(env.DB),
     db.select().from(workplans).orderBy(desc(workplans.workDate)),
     db.select().from(workplanMonthActivities).where(eq(workplanMonthActivities.month, month)),
+    db
+      .select({
+        name: users.name,
+        email: users.email,
+        role: users.role,
+        section: users.section,
+        status: users.status,
+      })
+      .from(users)
+      .where(eq(users.status, "Active")),
   ]);
 
-  const canAll = auth.perms.has("workplan.all") || auth.user.role === "HOD" || auth.user.role === "Education Manager";
-  const scopeList = new Set(
-    (settings.report_scope[auth.user.name] || [auth.user.name]).map((n) => n.trim().toLowerCase())
-  );
+  const weekRows = allRows.filter((r) => Boolean(r.workDate && r.workDate >= ws && r.workDate <= thu));
 
-  const weekRows = allRows.filter((r) => {
-    if (!r.workDate || r.workDate < ws || r.workDate > thu) return false;
-    if (canAll) return true;
-    return (
-      scopeList.has((r.officerName || "").trim().toLowerCase()) ||
-      (r.officerEmail || "").trim().toLowerCase() === auth.user.email.toLowerCase()
-    );
+  const myEmailLow = auth.user.email.trim().toLowerCase();
+  const officerMap = new Map<
+    string,
+    { name: string; email: string; role: string; section: string; isMe: boolean }
+  >();
+
+  // Put signed-in user first in the roster
+  officerMap.set(myEmailLow, {
+    name: auth.user.name,
+    email: auth.user.email,
+    role: auth.user.role,
+    section: auth.user.section || "",
+    isMe: true,
   });
+
+  const deptUsers = activeUsers
+    .filter((u) => (u.role === "HOD" || u.role === "QUASO") && u.email.trim().toLowerCase() !== myEmailLow)
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  for (const u of deptUsers) {
+    const key = u.email.trim().toLowerCase();
+    if (!officerMap.has(key)) {
+      officerMap.set(key, {
+        name: u.name,
+        email: u.email,
+        role: u.role,
+        section: u.section || "",
+        isMe: false,
+      });
+    }
+  }
+
+  for (const r of weekRows) {
+    const emailLow = (r.officerEmail || "").trim().toLowerCase();
+    const nameKey = (r.officerName || "").trim();
+    if (!nameKey) continue;
+    const matchedByEmail = emailLow && officerMap.has(emailLow);
+    const matchedByName = Array.from(officerMap.values()).some(
+      (o) => o.name.trim().toLowerCase() === nameKey.toLowerCase()
+    );
+    if (!matchedByEmail && !matchedByName) {
+      officerMap.set(emailLow || `name:${nameKey.toLowerCase()}`, {
+        name: nameKey,
+        email: r.officerEmail || "",
+        role: "QUASO",
+        section: r.section || "",
+        isMe: false,
+      });
+    }
+  }
 
   return NextResponse.json({
     weekStart: ws,
@@ -125,7 +176,14 @@ export async function GET(request: NextRequest) {
     today,
     month,
     days,
+    currentUser: {
+      name: auth.user.name,
+      email: auth.user.email,
+      role: auth.user.role,
+    },
+    officers: Array.from(officerMap.values()),
     canBuild: auth.perms.has("workplan.build") || auth.user.role === "HOD",
+    canEditAll: auth.user.role === "HOD",
     campuses: settings.campuses,
     calendar: settings.academic_calendar,
     activities,
@@ -149,36 +207,44 @@ export async function POST(request: NextRequest) {
     const campus = String(form.get("campus") || "Department").trim() || "Department";
 
     if (!(file instanceof File)) {
-      return NextResponse.json({ error: "Select a .docx workplan file to upload." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Select a PDF, image, or document workplan file to upload." },
+        { status: 400 }
+      );
     }
     if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
       return NextResponse.json(
-        { error: "Word workplan (.docx) must be between 1 byte and 5 MB." },
+        { error: "Uploaded workplan file must be between 1 byte and 5 MB." },
         { status: 400 }
       );
     }
 
     const bytes = new Uint8Array(await file.arrayBuffer());
-    if (!isZipMagic(bytes)) {
+    const detected = detectWorkplanFileType(bytes);
+    if (!detected) {
       return NextResponse.json(
-        { error: "The selected file is not a valid Word (.docx) document." },
+        { error: "Unsupported file format. Upload a valid PDF, PNG/JPG/WEBP image, or .docx document." },
         { status: 400 }
       );
     }
 
-    const extracted = await extractDocxText(bytes);
-    if (!extracted.ok) {
-      return NextResponse.json(
-        { error: extracted.error || "Could not parse .docx workplan contents." },
-        { status: 400 }
-      );
+    let extractedText = "";
+    if (detected.kind === "docx") {
+      const extracted = await extractDocxText(bytes);
+      if (!extracted.ok) {
+        return NextResponse.json(
+          { error: extracted.error || "Could not read the uploaded document contents." },
+          { status: 400 }
+        );
+      }
+      extractedText = extracted.text;
     }
 
     const fileId = crypto.randomUUID();
     await db.insert(storedFiles).values({
       id: fileId,
       fileName: file.name.slice(0, 120),
-      mimeType: DOCX_MIME,
+      mimeType: detected.mime,
       sizeBytes: bytes.length,
       uploadedByEmail: auth.user.email,
       createdAt: nowIso,
@@ -200,42 +266,69 @@ export async function POST(request: NextRequest) {
     const validDate = /^\d{4}-\d{2}-\d{2}$/.test(workDate) ? workDate : todayNairobiIso();
     const dow = dayOfWeekUtc(validDate);
     const fileUrl = `/api/files/${fileId}`;
-    const excerpt = extracted.text.slice(0, 600);
-    const wpId = crypto.randomUUID();
-    await db.insert(workplans).values({
-      id: wpId,
-      officerName: auth.user.name,
-      officerEmail: auth.user.email,
-      section: auth.user.section || "Department",
-      workDate: validDate,
-      dayName: DAY_NAMES[dow] || "",
-      location: campus,
-      campus,
-      sectionVisited: "Uploaded .docx",
-      focusNotes: excerpt || `Uploaded ${file.name}`,
-      source: "DocxUpload",
-      fileUrl,
-      fileId,
-      updatedAt: nowIso,
-      rowHash: `app:wp:docx:${wpId}:${nowIso}`,
-      sourceSheet: "App",
-      importedAt: nowIso,
-    });
+    const excerpt = extractedText.slice(0, 600);
+
+    const existing = await db
+      .select()
+      .from(workplans)
+      .where(and(eq(workplans.officerEmail, auth.user.email), eq(workplans.workDate, validDate)))
+      .limit(1);
+
+    const wpId = existing[0]?.id || crypto.randomUUID();
+    if (existing[0]) {
+      await db
+        .update(workplans)
+        .set({
+          fileUrl,
+          fileId,
+          focusNotes: existing[0].focusNotes || excerpt || `Attached workplan (${file.name})`,
+          updatedAt: nowIso,
+        })
+        .where(eq(workplans.id, wpId));
+    } else {
+      await db.insert(workplans).values({
+        id: wpId,
+        officerName: auth.user.name,
+        officerEmail: auth.user.email,
+        section: auth.user.section || "Department",
+        workDate: validDate,
+        dayName: DAY_NAMES[dow] || "",
+        location: campus,
+        campus,
+        sectionVisited: detected.label,
+        focusNotes: excerpt || `Attached workplan (${file.name})`,
+        source: detected.kind === "docx" ? "DocxUpload" : "FileUpload",
+        fileUrl,
+        fileId,
+        updatedAt: nowIso,
+        rowHash: `app:wp:file:${wpId}:${nowIso}`,
+        sourceSheet: "App",
+        importedAt: nowIso,
+      });
+    }
 
     await recordAudit(env.DB, {
       actorUserId: auth.user.id,
       actorEmail: auth.user.email,
-      action: "workplan_docx_uploaded",
+      action: "workplan_file_uploaded",
       entityType: "workplan",
       entityId: wpId,
-      newValue: { fileName: file.name, workDate: validDate, chars: extracted.text.length },
+      newValue: {
+        fileName: file.name,
+        kind: detected.kind,
+        workDate: validDate,
+        chars: extractedText.length,
+      },
     });
 
     return NextResponse.json({
       ok: true,
       fileUrl,
-      extractedText: extracted.text,
-      message: `Uploaded ${file.name} and extracted ${extracted.text.length} characters of text.`,
+      mimeType: detected.mime,
+      fileKind: detected.kind,
+      fileName: file.name,
+      extractedText,
+      message: `Uploaded ${file.name} for ${formatDateDMY(validDate)}.`,
     });
   }
 
@@ -254,19 +347,43 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid slot details." }, { status: 400 });
     }
     const d = parsed.data;
+
+    let targetEmail = auth.user.email;
+    let targetName = auth.user.name;
+    let targetSection = auth.user.section || "Department";
+    if (d.officerEmail && d.officerEmail.toLowerCase() !== auth.user.email.toLowerCase()) {
+      if (auth.user.role !== "HOD") {
+        return NextResponse.json(
+          { error: "Only the Head of QA can update another officer's workplan." },
+          { status: 403 }
+        );
+      }
+      const uRow = await db
+        .select({ name: users.name, email: users.email, section: users.section })
+        .from(users)
+        .where(eq(users.email, d.officerEmail))
+        .limit(1);
+      if (!uRow[0]) {
+        return NextResponse.json({ error: "Officer account not found." }, { status: 404 });
+      }
+      targetEmail = uRow[0].email;
+      targetName = uRow[0].name;
+      targetSection = uRow[0].section || "Department";
+    }
+
     const dow = dayOfWeekUtc(d.workDate);
     const existing = await db
       .select({ id: workplans.id })
       .from(workplans)
-      .where(and(eq(workplans.officerEmail, auth.user.email), eq(workplans.workDate, d.workDate)))
+      .where(and(eq(workplans.officerEmail, targetEmail), eq(workplans.workDate, d.workDate)))
       .limit(1);
 
     const id = existing[0]?.id || crypto.randomUUID();
     const rowHash = `app:wp:${id}:${nowIso}`;
     const values = {
-      officerName: auth.user.name,
-      officerEmail: auth.user.email,
-      section: auth.user.section || "Department",
+      officerName: targetName,
+      officerEmail: targetEmail,
+      section: targetSection,
       workDate: d.workDate,
       dayName: DAY_NAMES[dow] || "",
       location: d.location,
@@ -285,7 +402,10 @@ export async function POST(request: NextRequest) {
     } else {
       await db.insert(workplans).values({ id, ...values });
     }
-    return NextResponse.json({ ok: true, message: `Updated ${d.workDate} (${d.campus}).` });
+    return NextResponse.json({
+      ok: true,
+      message: `Updated ${targetName} for ${formatDateDMY(d.workDate)} (${d.campus}).`,
+    });
   }
 
   if (action === "generate_month") {
