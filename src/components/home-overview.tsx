@@ -495,54 +495,20 @@ export function HomeOverview({
         </SpotlightCard>
       </div>
 
-      {/* Row 5: Campus Comparison + New Hargeisa Section Units */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <SpotlightCard className="lg:col-span-2 p-6 space-y-3">
-          <div className="flex items-center">
-            <h2 className="font-serif text-base font-bold text-[#1B1361]">
-              Campus performance comparison
-            </h2>
-            <InfoTip text="Groups New Hargeisa into its 3 section units and separates Badacas Boys and Girls Secondary." />
-          </div>
-          {data.campusPerformance.length > 0 ? (
-            <CampusBarChart data={data.campusPerformance} />
-          ) : (
-            <p className="text-xs text-[#55536B] py-10 text-center">No campus observations in this period.</p>
-          )}
-        </SpotlightCard>
-
-        <SpotlightCard className="p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-serif text-base font-bold text-[#1B1361]">
-              New Hargeisa units
-            </h2>
-            <Link href="/settings" className="text-xs font-semibold text-[#1B1361] hover:underline">
-              Configure
-            </Link>
-          </div>
-          <div className="space-y-2.5 text-xs">
-            {data.newHargeisaUnits.map((u) => {
-              const unitPerf = data.campusPerformance.find((c) => c.campus === u.name);
-              return (
-                <div
-                  key={u.name}
-                  className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-3 space-y-1"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-[#1B1361]">{u.name}</span>
-                    {unitPerf ? (
-                      <StatusBadge label={`${unitPerf.avgPct}% (${unitPerf.lessons})`} tone="navy" />
-                    ) : null}
-                  </div>
-                  <p className="text-[#55536B]">
-                    Section head: <strong>{u.headName || "Not set in Settings"}</strong>
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </SpotlightCard>
-      </div>
+      {/* Row 5: Campus Performance Comparison (keeps New Hargeisa split into 3 units) */}
+      <SpotlightCard className="p-6 space-y-3">
+        <div className="flex items-center">
+          <h2 className="font-serif text-base font-bold text-[#1B1361]">
+            Campus performance comparison
+          </h2>
+          <InfoTip text="Groups New Hargeisa into its 3 section units and separates Badacas Boys and Girls Secondary." />
+        </div>
+        {data.campusPerformance.length > 0 ? (
+          <CampusBarChart data={data.campusPerformance} />
+        ) : (
+          <p className="text-xs text-[#55536B] py-10 text-center">No campus observations in this period.</p>
+        )}
+      </SpotlightCard>
 
       {/* Row 6: Recent Observations with Section Filter Chips + PDF Links */}
       <SpotlightCard className="p-6 space-y-4">

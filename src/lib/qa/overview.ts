@@ -93,7 +93,6 @@ export interface HomeOverviewData {
     percentage: number;
     rubricPdfUrl: string | null;
   }>;
-  newHargeisaUnits: Array<{ name: string; headName: string }>;
   myWork: {
     weekStart: string;
     weekEnd: string;
@@ -468,10 +467,6 @@ export async function getHomeOverviewData(
       subject: o.subject || o.lessonTitle || "",
       percentage: Number(o.percentage ?? 0),
       rubricPdfUrl: o.rubricPdfUrl || null,
-    })),
-    newHargeisaUnits: settings.new_hargeisa_units.map((u) => ({
-      name: u.name,
-      headName: u.headName,
     })),
     myWork: {
       weekStart: wsToday,
