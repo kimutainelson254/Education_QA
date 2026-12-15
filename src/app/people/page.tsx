@@ -16,15 +16,17 @@ export default async function PeoplePage() {
   const perms = await getUserPermissions(env.DB, user);
   const permList = Array.from(perms);
 
+  const canManagePeople = user.role === "HOD" && perms.has("people.manage");
+
   return (
     <AppShell user={user} perms={permList}>
-      {perms.has("people.manage") ? (
+      {canManagePeople ? (
         <PeopleManager currentUserId={user.id} />
       ) : (
         <div className="rounded-2xl border border-[#F1B7B1] bg-[#FDECEA] p-6 text-sm text-[#B42318] flex items-center gap-3">
           <ShieldAlert className="h-5 w-5 shrink-0" strokeWidth={1.75} />
           <span>
-            You do not have permission to manage People &amp; Access. Contact the Head of QA.
+            People &amp; Access is reserved for the Head of QA.
           </span>
         </div>
       )}

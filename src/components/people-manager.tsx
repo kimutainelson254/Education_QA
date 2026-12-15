@@ -77,6 +77,7 @@ function statusPillClass(status: string): string {
 export function PeopleManager({ currentUserId }: { currentUserId: string }) {
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [invitations, setInvitations] = useState<InvitationRecord[]>([]);
+  const [mailerConfigured, setMailerConfigured] = useState<boolean>(true);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
@@ -108,11 +109,13 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
       const data = (await res.json()) as {
         users?: UserRecord[];
         invitations?: InvitationRecord[];
+        mailerConfigured?: boolean;
         error?: string;
       };
       if (!res.ok) throw new Error(data.error || "Could not load people directory.");
       setUsers(data.users || []);
       setInvitations(data.invitations || []);
+      setMailerConfigured(data.mailerConfigured !== false);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not load people directory.");
     } finally {
@@ -147,15 +150,27 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
         ok?: boolean;
         signInUrl?: string;
         expiresAt?: string;
+        emailSent?: boolean;
+        emailStatus?: string;
+        emailError?: string | null;
         error?: string;
       };
       if (!res.ok) throw new Error(data.error || "Could not send invitation.");
       setInviteLink(data.signInUrl || "");
-      setNotice(
-        `Invitation recorded for ${email.trim().toLowerCase()} (expires ${formatNairobi(
-          data.expiresAt || null
-        )}). Share the sign-in link below.`
-      );
+      const targetEmail = email.trim().toLowerCase();
+      if (data.emailSent) {
+        setNotice(
+          `Invitation email sent to ${targetEmail} (expires ${formatNairobi(data.expiresAt || null)}).`
+        );
+      } else if (data.emailStatus === "DeferredNoMailer") {
+        setNotice(
+          `Invitation saved for ${targetEmail}, but no email was sent because the school Mailer (MAILER_URL / MAILER_KEY) is not configured yet. Share the sign-in link below directly.`
+        );
+      } else {
+        setNotice(
+          `Invitation saved for ${targetEmail}, but email delivery failed (${data.emailError || "mailer error"}). Share the sign-in link below directly.`
+        );
+      }
       setEmail("");
       setName("");
       setSection("");
@@ -178,10 +193,28 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, action }),
       });
-      const data = (await res.json()) as { signInUrl?: string; error?: string };
+      const data = (await res.json()) as {
+        signInUrl?: string;
+        emailSent?: boolean;
+        emailStatus?: string;
+        emailError?: string | null;
+        error?: string;
+      };
       if (!res.ok) throw new Error(data.error || "Could not update invitation.");
       if (action === "resend" && data.signInUrl) setInviteLink(data.signInUrl);
-      setNotice(action === "resend" ? "Invitation extended for 7 days." : "Invitation cancelled.");
+      if (action === "cancel") {
+        setNotice("Invitation cancelled.");
+      } else if (data.emailSent) {
+        setNotice("Invitation extended for 7 days and email re-sent.");
+      } else if (data.emailStatus === "DeferredNoMailer") {
+        setNotice(
+          "Invitation extended for 7 days, but no email was sent (MAILER_URL / MAILER_KEY not configured yet). Copy and share the sign-in link below."
+        );
+      } else {
+        setNotice(
+          `Invitation extended for 7 days, but email delivery failed (${data.emailError || "mailer error"}). Share the sign-in link below directly.`
+        );
+      }
       await load();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Invitation update failed.");
@@ -311,6 +344,16 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
             <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
             Copy link
           </button>
+        </div>
+      ) : null}
+
+      {!mailerConfigured ? (
+        <div className="rounded-2xl border border-[#F3D9A6] bg-[#FDF9EE] px-4 py-3 text-xs text-[#8A5300] space-y-1">
+          <p className="font-bold">Automatic invitation emails are currently paused</p>
+          <p>
+            Cloudflare staging does not have the <code>MAILER_URL</code> and <code>MAILER_KEY</code>{" "}
+            secrets configured yet. Invitations still work immediately, and any invited staff member can sign in directly using the sign-in link shown below after inviting (or click Resend once the mailer is linked).
+          </p>
         </div>
       ) : null}
 

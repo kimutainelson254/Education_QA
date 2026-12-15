@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { computeUserPermissions, evaluateLastHodSafeguard } from "../rules.ts";
+import { matchesScopedRecord, resolveUserObservationScope } from "../scope.ts";
 import { SETTING_DEFAULTS } from "../../settings/defaults.ts";
 
 test("computeUserPermissions assigns role and section-head permissions accurately", () => {
@@ -10,6 +11,7 @@ test("computeUserPermissions assigns role and section-head permissions accuratel
     status: "Active",
   });
   assert.equal(quaso.has("reports"), true);
+  assert.equal(quaso.has("observers"), true);
   assert.equal(quaso.has("compile"), false);
   assert.equal(quaso.has("people.manage"), false);
 
@@ -19,8 +21,31 @@ test("computeUserPermissions assigns role and section-head permissions accuratel
     status: "Active",
   });
   assert.equal(sectionHeadQuaso.has("compile"), true);
-  assert.equal(sectionHeadQuaso.has("teachers"), true);
+  assert.equal(sectionHeadQuaso.has("teachers"), false);
   assert.equal(sectionHeadQuaso.has("people.manage"), false);
+
+  const analyst = computeUserPermissions({
+    role: "Data Analyst",
+    sectionHead: false,
+    status: "Active",
+  });
+  assert.equal(analyst.has("analyst.upload"), true);
+  assert.equal(analyst.has("workplan"), true);
+  assert.equal(analyst.has("observers"), true);
+  assert.equal(analyst.has("all.observations"), true);
+
+  const em = computeUserPermissions({
+    role: "Education Manager",
+    sectionHead: false,
+    status: "Active",
+  });
+  assert.equal(em.has("analyst"), true);
+  assert.equal(em.has("observers"), true);
+  assert.equal(em.has("all.observations"), true);
+  assert.equal(em.has("tracker"), false);
+  assert.equal(em.has("people.manage"), false);
+  assert.equal(em.has("audit.view"), false);
+  assert.equal(em.has("compile"), false);
 
   const hod = computeUserPermissions({
     role: "HOD",
@@ -37,6 +62,40 @@ test("computeUserPermissions assigns role and section-head permissions accuratel
     status: "Suspended",
   });
   assert.equal(suspended.size, 0);
+});
+
+test("resolveUserObservationScope separates all, section head, and self scopes", () => {
+  const staff = [
+    { name: "DEMO TEST Head Upper", email: "head@example.org", section: "Upper Primary", status: "Active" },
+    { name: "DEMO TEST Member Upper", email: "member@example.org", section: "Upper Primary", status: "Active" },
+    { name: "DEMO TEST Member Secondary", email: "sec@example.org", section: "Secondary", status: "Active" },
+  ];
+
+  const selfScope = resolveUserObservationScope({
+    user: { name: "DEMO TEST Member Upper", email: "member@example.org", role: "QUASO", section: "Upper Primary", sectionHead: false },
+    perms: new Set(["observers"]),
+    usersList: staff,
+  });
+  assert.equal(selfScope.mode, "self");
+  assert.equal(matchesScopedRecord(selfScope, { name: "DEMO TEST Member Upper" }), true);
+  assert.equal(matchesScopedRecord(selfScope, { name: "DEMO TEST Head Upper" }), false);
+
+  const headScope = resolveUserObservationScope({
+    user: { name: "DEMO TEST Head Upper", email: "head@example.org", role: "QUASO", section: "Upper Primary", sectionHead: true },
+    perms: new Set(["observers", "compile"]),
+    usersList: staff,
+  });
+  assert.equal(headScope.mode, "section");
+  assert.equal(matchesScopedRecord(headScope, { name: "DEMO TEST Member Upper" }), true);
+  assert.equal(matchesScopedRecord(headScope, { name: "DEMO TEST Member Secondary" }), false);
+
+  const analystScope = resolveUserObservationScope({
+    user: { name: "DEMO TEST Analyst", email: "analyst@example.org", role: "Data Analyst", section: null, sectionHead: false },
+    perms: new Set(["observers", "all.observations"]),
+    usersList: staff,
+  });
+  assert.equal(analystScope.mode, "all");
+  assert.equal(matchesScopedRecord(analystScope, { name: "DEMO TEST Member Secondary" }), true);
 });
 
 test("evaluateLastHodSafeguard blocks removing, suspending, or demoting the last active HOD", () => {

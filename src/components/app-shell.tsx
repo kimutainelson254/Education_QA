@@ -113,10 +113,7 @@ export function AppShell({
     permSet.has("analyst.upload") ||
     permSet.has("tracker") ||
     user.role === "HOD";
-  const canEmReport =
-    user.role === "HOD" ||
-    user.role === "Education Manager" ||
-    permSet.has("compile");
+  const canEmReport = user.role === "HOD" || user.role === "Education Manager";
   const canVerify = user.role === "HOD" && permSet.has("verify");
 
   const navGroups = [
@@ -153,14 +150,24 @@ export function AppShell({
       heading: "Administration",
       items: [
         { href: "/tools/verify", label: "Verify document", icon: FileCheck2, show: canVerify },
-        { href: "/people", label: "People & access", icon: Users, show: permSet.has("people.manage") },
+        {
+          href: "/people",
+          label: "People & access",
+          icon: Users,
+          show: user.role === "HOD" && permSet.has("people.manage"),
+        },
         {
           href: "/settings",
           label: "Settings",
           icon: Settings,
-          show: permSet.has("settings.manage") || permSet.has("people.manage"),
+          show: user.role === "HOD" && permSet.has("settings.manage"),
         },
-        { href: "/audit", label: "Audit log", icon: FileText, show: permSet.has("audit.view") },
+        {
+          href: "/audit",
+          label: "Audit log",
+          icon: FileText,
+          show: user.role === "HOD" && permSet.has("audit.view"),
+        },
         { href: "/tools/sync", label: "Sheet sync", icon: FileSpreadsheet, show: user.role === "HOD" },
         { href: "/department/status", label: "System status", icon: Server, show: user.role === "HOD" },
         { href: "/design", label: "Design kit", icon: Palette, show: user.role === "HOD" },

@@ -67,21 +67,19 @@ export const DEFAULT_ROLE_PERMS: Record<UserRole, string[]> = {
     "settings.manage",
     "audit.view",
   ],
-  QUASO: ["reports", "lesson.observation", "workplan"],
-  "Data Analyst": ["analyst", "analyst.upload", "teachers", "observers", "all.observations"],
+  QUASO: ["reports", "lesson.observation", "observers", "workplan"],
+  "Data Analyst": ["analyst", "analyst.upload", "teachers", "observers", "all.observations", "workplan"],
   "Education Manager": [
-    "tracker",
+    "analyst",
     "teachers",
     "observers",
     "all.observations",
     "workplan",
     "workplan.all",
-    "people.manage",
-    "audit.view",
   ],
 };
 
-export const DEFAULT_SECTION_HEAD_PERMS: string[] = ["compile", "teachers"];
+export const DEFAULT_SECTION_HEAD_PERMS: string[] = ["compile"];
 
 export const DEFAULT_CATEGORIES: string[] = [
   "Safety & Facilities",

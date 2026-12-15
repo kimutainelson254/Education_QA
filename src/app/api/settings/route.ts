@@ -15,7 +15,7 @@ export async function GET() {
   const auth = await requireAuthorizedUser(env.DB);
   if ("response" in auth) return auth.response;
 
-  if (!auth.perms.has("settings.manage") && !auth.perms.has("people.manage")) {
+  if (auth.user.role !== "HOD" || !auth.perms.has("settings.manage")) {
     return NextResponse.json(
       { error: "You do not have permission to view workspace settings." },
       { status: 403 }

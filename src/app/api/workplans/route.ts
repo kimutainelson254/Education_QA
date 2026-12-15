@@ -135,7 +135,11 @@ export async function GET(request: NextRequest) {
   });
 
   const deptUsers = activeUsers
-    .filter((u) => (u.role === "HOD" || u.role === "QUASO") && u.email.trim().toLowerCase() !== myEmailLow)
+    .filter(
+      (u) =>
+        (u.role === "HOD" || u.role === "QUASO" || u.role === "Data Analyst") &&
+        u.email.trim().toLowerCase() !== myEmailLow
+    )
     .sort((a, b) => a.name.localeCompare(b.name));
 
   for (const u of deptUsers) {

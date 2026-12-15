@@ -97,6 +97,7 @@ export function CompilerWorkspace() {
   const [detectedNonObs, setDetectedNonObs] = useState(false);
 
   const [preview, setPreview] = useState<CompilerPreview | null>(null);
+  const [scopeLabel, setScopeLabel] = useState("");
   const [hasPreviewed, setHasPreviewed] = useState(false);
   const [compiled, setCompiled] = useState<CompiledRow[]>([]);
 
@@ -142,6 +143,7 @@ export function CompilerWorkspace() {
           period?: string;
           weekEnd?: string;
           detectedNonObs?: boolean;
+          scopeLabel?: string;
           preview?: CompilerPreview;
           compiled?: CompiledRow[];
           error?: string;
@@ -151,6 +153,7 @@ export function CompilerWorkspace() {
         if (json.period) setPeriod(json.period);
         setWeekEnd(json.weekEnd || "");
         setDetectedNonObs(Boolean(json.detectedNonObs));
+        setScopeLabel(json.scopeLabel || "");
         setPreview(json.preview || null);
         setCompiled(json.compiled || []);
         if (fillSummaries && json.preview) {
@@ -434,8 +437,13 @@ export function CompilerWorkspace() {
       {/* Header */}
       <div className="no-print flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1 max-w-3xl">
-          <div className="flex items-center">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="font-serif text-2xl font-bold text-[#1B1361]">Department report</h1>
+            {scopeLabel ? (
+              <span className="rounded-full border border-[#D4D6E4] bg-[#F6F7FB] px-2.5 py-0.5 text-[11px] font-semibold text-[#1B1361]">
+                {scopeLabel}
+              </span>
+            ) : null}
             <InfoTip text="Consolidates QUASO team reports without double-counting covered officers, links the Data Analyst upload for the period, and tracks Draft -> Reviewed -> Sent versions." />
           </div>
           <p className="text-sm text-[#55536B]">

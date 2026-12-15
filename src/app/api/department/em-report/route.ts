@@ -23,9 +23,7 @@ export async function GET(request: NextRequest) {
   if ("response" in auth) return auth.response;
 
   const allowed =
-    auth.user.role === "HOD" ||
-    auth.user.role === "Education Manager" ||
-    auth.perms.has("compile");
+    auth.user.role === "HOD" || auth.user.role === "Education Manager";
   if (!allowed) {
     return NextResponse.json(
       { error: "Access restricted to Head of QA and Education Manager." },

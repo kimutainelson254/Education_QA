@@ -9,6 +9,12 @@ export async function GET() {
   const env = await getEnv();
   const auth = await requireAuthorizedUser(env.DB, "people.manage");
   if ("response" in auth) return auth.response;
+  if (auth.user.role !== "HOD") {
+    return NextResponse.json(
+      { error: "People & Access is reserved for the Head of QA." },
+      { status: 403 }
+    );
+  }
 
   const db = getDb(env.DB);
   const nowIso = new Date().toISOString();
@@ -61,5 +67,6 @@ export async function GET() {
   return NextResponse.json({
     users: normalizedUsers,
     invitations: normalizedInvites,
+    mailerConfigured: Boolean(env.MAILER_URL && env.MAILER_KEY),
   });
 }

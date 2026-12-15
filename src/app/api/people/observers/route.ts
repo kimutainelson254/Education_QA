@@ -2,10 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { observations, observers, teachers, users } from "@/db/schema";
+import { invitations, observations, observers, teachers, users } from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
+import { matchesScopedRecord, resolveUserObservationScope } from "@/lib/auth/scope";
 import { getAllSettings } from "@/lib/settings/store";
 import { formatDateDMY } from "@/lib/qa/date-format";
 import { recomputePeriodRollups } from "@/lib/qa/rollups";
@@ -54,13 +55,15 @@ export async function GET(request: NextRequest) {
   const to = sp.get("to") || todayNairobiIso();
 
   const db = getDb(env.DB);
-  const [{ values: settings }, allObs, obsDirectory, rosterTeachers, activeUsers] = await Promise.all([
-    getAllSettings(env.DB),
-    db.select().from(observations),
-    db.select().from(observers),
-    db.select().from(teachers).where(eq(teachers.status, "Active")),
-    db.select().from(users),
-  ]);
+  const [{ values: settings }, allObs, obsDirectory, rosterTeachers, activeUsers, allInvites] =
+    await Promise.all([
+      getAllSettings(env.DB),
+      db.select().from(observations),
+      db.select().from(observers),
+      db.select().from(teachers).where(eq(teachers.status, "Active")),
+      db.select().from(users),
+      db.select().from(invitations),
+    ]);
 
   // Build alias -> canonical observer name map & removed observer filter
   const aliasMap = new Map<string, string>();
@@ -77,6 +80,15 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  const scope = resolveUserObservationScope({
+    user: auth.user,
+    perms: auth.perms,
+    usersList: activeUsers,
+    invitationsList: allInvites,
+    reportScope: settings.report_scope,
+    aliasMap,
+  });
+
   const mappedObs = allObs
     .filter((o) => (!from || (o.observedDate && o.observedDate >= from)) && (!to || (o.observedDate && o.observedDate <= to)))
     .map((o) => {
@@ -89,7 +101,14 @@ export async function GET(request: NextRequest) {
         reportingUnit: unit,
       };
     })
-    .filter((o) => !removedNames.has(o.canonicalObserver.trim().toLowerCase()));
+    .filter((o) => !removedNames.has(o.canonicalObserver.trim().toLowerCase()))
+    .filter((o) =>
+      matchesScopedRecord(scope, {
+        name: o.observerName,
+        canonicalName: o.canonicalObserver,
+        section: o.section,
+      })
+    );
 
   const campusOptions = Array.from(new Set(mappedObs.map((o) => o.reportingUnit))).sort();
   const observerOptions = Array.from(new Set(mappedObs.map((o) => o.canonicalObserver))).sort();
@@ -203,14 +222,24 @@ export async function GET(request: NextRequest) {
     }))
     .sort((a, b) => b.lessons - a.lessons);
 
-  // Suggest close spelling duplicates via damerauEditDistance
+  const canViewAll = scope.mode === "all";
+  const scopeLabel =
+    scope.mode === "all"
+      ? "All observers & campuses"
+      : scope.mode === "section"
+        ? `Section view (${scope.sectionLabel || "Your section"})`
+        : `Personal view (${auth.user.name})`;
+
+  // Suggest close spelling duplicates via damerauEditDistance (only when viewing all)
   const suggestions: Array<{ primary: string; candidate: string }> = [];
-  for (let i = 0; i < observerOptions.length; i++) {
-    for (let j = i + 1; j < observerOptions.length; j++) {
-      const a = observerOptions[i].toLowerCase();
-      const b = observerOptions[j].toLowerCase();
-      if (damerauEditDistance(a, b) <= 2) {
-        suggestions.push({ primary: observerOptions[i], candidate: observerOptions[j] });
+  if (canViewAll) {
+    for (let i = 0; i < observerOptions.length; i++) {
+      for (let j = i + 1; j < observerOptions.length; j++) {
+        const a = observerOptions[i].toLowerCase();
+        const b = observerOptions[j].toLowerCase();
+        if (damerauEditDistance(a, b) <= 2) {
+          suggestions.push({ primary: observerOptions[i], candidate: observerOptions[j] });
+        }
       }
     }
   }
@@ -218,18 +247,23 @@ export async function GET(request: NextRequest) {
   const observedTeacherKeys = new Set(
     filtered.map((o) => (o.teacherName || "").trim().toLowerCase()).filter(Boolean)
   );
-  const notObservedTeachers = rosterTeachers
-    .filter((t) => !observedTeacherKeys.has(t.name.trim().toLowerCase()))
-    .map((t) => ({
-      name: t.name,
-      campus: reportingUnit(t.campus, t.section, settings.campuses, settings.new_hargeisa_units),
-      section: t.section || "—",
-    }))
-    .filter((t) => (campusFilter ? t.campus === campusFilter : true))
-    .sort((a, b) => a.campus.localeCompare(b.campus) || a.name.localeCompare(b.name));
+  const notObservedTeachers = canViewAll
+    ? rosterTeachers
+        .filter((t) => !observedTeacherKeys.has(t.name.trim().toLowerCase()))
+        .map((t) => ({
+          name: t.name,
+          campus: reportingUnit(t.campus, t.section, settings.campuses, settings.new_hargeisa_units),
+          section: t.section || "—",
+        }))
+        .filter((t) => (campusFilter ? t.campus === campusFilter : true))
+        .sort((a, b) => a.campus.localeCompare(b.campus) || a.name.localeCompare(b.name))
+    : [];
 
   return NextResponse.json({
     canEdit: auth.perms.has("observers.edit") || auth.user.role === "HOD",
+    canViewAll,
+    scopeMode: scope.mode,
+    scopeLabel,
     totalLessons: filtered.length,
     bands,
     campusOptions,

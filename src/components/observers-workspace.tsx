@@ -80,6 +80,9 @@ export function ObserversWorkspace() {
   const [unobservedQuery, setUnobservedQuery] = useState("");
 
   const [canEdit, setCanEdit] = useState(false);
+  const [canViewAll, setCanViewAll] = useState(true);
+  const [scopeMode, setScopeMode] = useState<"all" | "section" | "self">("all");
+  const [scopeLabel, setScopeLabel] = useState("");
   const [totalLessons, setTotalLessons] = useState(0);
   const [bands, setBands] = useState({ green: 0, amber: 0, red: 0 });
   const [campusOptions, setCampusOptions] = useState<string[]>([]);
@@ -133,6 +136,9 @@ export function ObserversWorkspace() {
       const res = await fetch(`/api/people/observers?${qs.toString()}`);
       const json = (await res.json()) as {
         canEdit?: boolean;
+        canViewAll?: boolean;
+        scopeMode?: "all" | "section" | "self";
+        scopeLabel?: string;
         totalLessons?: number;
         bands?: { green: number; amber: number; red: number };
         campusOptions?: string[];
@@ -145,6 +151,13 @@ export function ObserversWorkspace() {
       };
       if (!res.ok) throw new Error(json.error || "Could not load observer statistics.");
       setCanEdit(Boolean(json.canEdit));
+      const viewAll = json.canViewAll !== false;
+      setCanViewAll(viewAll);
+      if (json.scopeMode) setScopeMode(json.scopeMode);
+      setScopeLabel(json.scopeLabel || "");
+      if (!viewAll) {
+        setTab((prev) => (prev === "unobserved" ? "charts" : prev));
+      }
       setTotalLessons(json.totalLessons || 0);
       setBands(json.bands || { green: 0, amber: 0, red: 0 });
       setCampusOptions(json.campusOptions || []);
@@ -578,12 +591,31 @@ export function ObserversWorkspace() {
       {/* Header matching screenshot */}
       <div className="no-print flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="flex items-center">
-            <h1 className="font-serif text-2xl font-bold text-[#1B1361]">Observers</h1>
-            <InfoTip text="Switch between By Observer, By Campus, Graphics & Charts, and Not Observed teachers. HODs can tidy duplicate spellings or remove an unauthorised observer from the database." />
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="font-serif text-2xl font-bold text-[#1B1361]">
+              {scopeMode === "self" ? "My Charts & Observations" : "Observers"}
+            </h1>
+            {scopeLabel ? (
+              <span className="rounded-full border border-[#D4D6E4] bg-[#F6F7FB] px-2.5 py-0.5 text-[11px] font-semibold text-[#1B1361]">
+                {scopeLabel}
+              </span>
+            ) : null}
+            <InfoTip
+              text={
+                canViewAll
+                  ? "Switch between By Observer, By Campus, Graphics & Charts, and Not Observed teachers. HODs can tidy duplicate spellings or remove an unauthorised observer from the database."
+                  : scopeMode === "section"
+                    ? "Shows lesson observation totals and visual charts for you and the members of your section."
+                    : "Shows lesson observation totals and visual charts for your own observations."
+              }
+            />
           </div>
           <p className="text-sm text-[#55536B]">
-            Track lessons observed by observer and campus, explore visual charts, and follow up on unobserved teachers.
+            {canViewAll
+              ? "Track lessons observed by observer and campus, explore visual charts, and follow up on unobserved teachers."
+              : scopeMode === "section"
+                ? "Explore observation totals and visual charts for you and your section members."
+                : "Explore your own observation totals, campus breakdown, and downloadable visual charts."}
           </p>
         </div>
 
@@ -766,29 +798,31 @@ export function ObserversWorkspace() {
             Graphics &amp; Charts
           </button>
 
-          <button
-            type="button"
-            onClick={() => setTab("unobserved")}
-            className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 transition-colors ${
-              tab === "unobserved"
-                ? "bg-[#1B1361] text-white shadow-sm"
-                : "border border-[#D4D6E4] bg-white text-[#18153A] hover:bg-[#EEEDF7]"
-            }`}
-          >
-            <UserX className="h-3.5 w-3.5" strokeWidth={1.75} />
-            Not Observed
-            <span
-              className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+          {canViewAll ? (
+            <button
+              type="button"
+              onClick={() => setTab("unobserved")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 transition-colors ${
                 tab === "unobserved"
-                  ? "bg-white/20 text-white"
-                  : notObserved.length > 0
-                    ? "bg-[#FDF9EE] text-[#8A5300] border border-[#EBDDA8]"
-                    : "bg-[#EEF6E2] text-[#24400A]"
+                  ? "bg-[#1B1361] text-white shadow-sm"
+                  : "border border-[#D4D6E4] bg-white text-[#18153A] hover:bg-[#EEEDF7]"
               }`}
             >
-              {notObserved.length}
-            </span>
-          </button>
+              <UserX className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Not Observed
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                  tab === "unobserved"
+                    ? "bg-white/20 text-white"
+                    : notObserved.length > 0
+                      ? "bg-[#FDF9EE] text-[#8A5300] border border-[#EBDDA8]"
+                      : "bg-[#EEF6E2] text-[#24400A]"
+                }`}
+              >
+                {notObserved.length}
+              </span>
+            </button>
+          ) : null}
         </div>
       </div>
 

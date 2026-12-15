@@ -15,7 +15,7 @@ export default async function SettingsPage() {
 
   const perms = await getUserPermissions(env.DB, user);
   const permList = Array.from(perms);
-  const canView = perms.has("settings.manage") || perms.has("people.manage");
+  const canView = user.role === "HOD" && perms.has("settings.manage");
 
   return (
     <AppShell user={user} perms={permList}>

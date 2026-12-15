@@ -8,6 +8,7 @@ import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { USER_ROLES } from "@/lib/settings/defaults";
 import { getSettingValue } from "@/lib/settings/store";
+import { sendInvitationEmail } from "@/lib/notifications/service";
 
 const CreateInviteSchema = z.object({
   email: z.string().trim().email("Enter a valid Google email address.").transform((v) => v.toLowerCase()),
@@ -28,6 +29,12 @@ export async function POST(request: NextRequest) {
   const env = await getEnv();
   const auth = await requireAuthorizedUser(env.DB, "people.manage");
   if ("response" in auth) return auth.response;
+  if (auth.user.role !== "HOD") {
+    return NextResponse.json(
+      { error: "People & Access is reserved for the Head of QA." },
+      { status: 403 }
+    );
+  }
 
   if (env.AUTH_LIMITER) {
     const { success } = await env.AUTH_LIMITER.limit({ key: `invite:${auth.user.id}` });
@@ -130,12 +137,26 @@ export async function POST(request: NextRequest) {
   });
 
   const signInUrl = `${new URL(request.url).origin}/api/auth/google`;
+  const delivery = await sendInvitationEmail(env, {
+    invitationId: invId,
+    recipientEmail: data.email,
+    recipientName: data.name,
+    role: data.role,
+    section: data.section || null,
+    sectionHead: data.sectionHead,
+    expiresAt,
+    signInUrl,
+    invitedByEmail: auth.user.email,
+  });
 
   return NextResponse.json({
     ok: true,
     invitationId: invId,
     expiresAt,
     signInUrl,
+    emailSent: delivery.emailSent,
+    emailStatus: delivery.emailStatus,
+    emailError: delivery.emailError,
   });
 }
 
@@ -143,6 +164,12 @@ export async function PATCH(request: NextRequest) {
   const env = await getEnv();
   const auth = await requireAuthorizedUser(env.DB, "people.manage");
   if ("response" in auth) return auth.response;
+  if (auth.user.role !== "HOD") {
+    return NextResponse.json(
+      { error: "People & Access is reserved for the Head of QA." },
+      { status: 403 }
+    );
+  }
 
   let body: unknown;
   try {
@@ -211,9 +238,25 @@ export async function PATCH(request: NextRequest) {
     newValue: { email: inv.email, expiresAt: nextExpiry },
   });
 
+  const signInUrl = `${new URL(request.url).origin}/api/auth/google`;
+  const delivery = await sendInvitationEmail(env, {
+    invitationId: inv.id,
+    recipientEmail: inv.email,
+    recipientName: inv.name,
+    role: inv.role,
+    section: inv.section,
+    sectionHead: inv.sectionHead,
+    expiresAt: nextExpiry,
+    signInUrl,
+    invitedByEmail: auth.user.email,
+  });
+
   return NextResponse.json({
     ok: true,
     expiresAt: nextExpiry,
-    signInUrl: `${new URL(request.url).origin}/api/auth/google`,
+    signInUrl,
+    emailSent: delivery.emailSent,
+    emailStatus: delivery.emailStatus,
+    emailError: delivery.emailError,
   });
 }

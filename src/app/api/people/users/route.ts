@@ -24,6 +24,12 @@ export async function PATCH(request: NextRequest) {
   const env = await getEnv();
   const auth = await requireAuthorizedUser(env.DB, "people.manage");
   if ("response" in auth) return auth.response;
+  if (auth.user.role !== "HOD") {
+    return NextResponse.json(
+      { error: "People & Access is reserved for the Head of QA." },
+      { status: 403 }
+    );
+  }
 
   let body: unknown;
   try {
