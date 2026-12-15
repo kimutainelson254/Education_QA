@@ -17,7 +17,9 @@ export async function GET(request: NextRequest) {
 
   const pattern = `%${q}%`;
   const db = getDb(env.DB);
-  const canAllObs = auth.perms.has("all.observations");
+  const canAllObs = auth.perms.has("all.observations") || auth.user.role === "HOD" || auth.user.role === "Education Manager";
+  const canReports = auth.perms.has("reports") || auth.perms.has("tracker") || auth.user.role === "HOD";
+  const canActions = canReports;
   const canSeeSafeguarding = auth.user.role === "HOD" || auth.user.role === "Education Manager";
 
   const [teacherRows, obsRows, actionRows, dailyRows] = await Promise.all([
@@ -56,40 +58,44 @@ export async function GET(request: NextRequest) {
       .orderBy(desc(observations.observedDate))
       .limit(12),
 
-    db
-      .select({
-        id: actionItems.id,
-        issueTitle: actionItems.issueTitle,
-        issue: actionItems.issue,
-        campus: actionItems.campus,
-        status: actionItems.status,
-        ownerName: actionItems.ownerName,
-        safeguarding: actionItems.safeguarding,
-      })
-      .from(actionItems)
-      .where(
-        or(
-          like(actionItems.issueTitle, pattern),
-          like(actionItems.issue, pattern),
-          like(actionItems.campus, pattern),
-          like(actionItems.ownerName, pattern)
-        )
-      )
-      .orderBy(desc(actionItems.createdAt))
-      .limit(8),
+    canActions
+      ? db
+          .select({
+            id: actionItems.id,
+            issueTitle: actionItems.issueTitle,
+            issue: actionItems.issue,
+            campus: actionItems.campus,
+            status: actionItems.status,
+            ownerName: actionItems.ownerName,
+            safeguarding: actionItems.safeguarding,
+          })
+          .from(actionItems)
+          .where(
+            or(
+              like(actionItems.issueTitle, pattern),
+              like(actionItems.issue, pattern),
+              like(actionItems.campus, pattern),
+              like(actionItems.ownerName, pattern)
+            )
+          )
+          .orderBy(desc(actionItems.createdAt))
+          .limit(8)
+      : Promise.resolve([]),
 
-    db
-      .select({
-        id: dailyReports.id,
-        visitDate: dailyReports.visitDate,
-        campus: dailyReports.campus,
-        officerName: dailyReports.officerName,
-        officerEmail: dailyReports.officerEmail,
-      })
-      .from(dailyReports)
-      .where(or(like(dailyReports.campus, pattern), like(dailyReports.officerName, pattern)))
-      .orderBy(desc(dailyReports.visitDate))
-      .limit(8),
+    canReports
+      ? db
+          .select({
+            id: dailyReports.id,
+            visitDate: dailyReports.visitDate,
+            campus: dailyReports.campus,
+            officerName: dailyReports.officerName,
+            officerEmail: dailyReports.officerEmail,
+          })
+          .from(dailyReports)
+          .where(or(like(dailyReports.campus, pattern), like(dailyReports.officerName, pattern)))
+          .orderBy(desc(dailyReports.visitDate))
+          .limit(8)
+      : Promise.resolve([]),
   ]);
 
   const myNameLower = auth.user.name.trim().toLowerCase();
@@ -102,7 +108,7 @@ export async function GET(request: NextRequest) {
     .filter((a) => (a.safeguarding === "Yes" ? canSeeSafeguarding : true))
     .slice(0, 5);
 
-  const filteredDaily = (canAllObs
+  const filteredDaily = (auth.user.role === "HOD"
     ? dailyRows
     : dailyRows.filter(
         (d) =>

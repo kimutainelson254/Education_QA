@@ -265,6 +265,7 @@ export async function GET(request: NextRequest) {
     detectedNonObs,
     scopeLabel,
     sectionScopeValue,
+    canUploadAnalyst: isHod || auth.perms.has("analyst.upload"),
     preview: {
       lessonsObserved: obsInPeriod.length,
       avgScorePct,

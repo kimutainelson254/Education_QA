@@ -48,12 +48,22 @@ const DAILY_DRAFT_KEY = "quaso_daily_draft_v1";
 export function HomeOverview({
   userName,
   data,
+  canReports = true,
   canObserve = true,
+  canLessonForm = true,
+  canActions = true,
+  canTeachers = true,
+  isAnalyst = false,
   greeting = "Good morning",
 }: {
   userName: string;
   data: HomeOverviewData;
+  canReports?: boolean;
   canObserve?: boolean;
+  canLessonForm?: boolean;
+  canActions?: boolean;
+  canTeachers?: boolean;
+  isAnalyst?: boolean;
   greeting?: string;
 }) {
   const [trendMetric, setTrendMetric] = useState<"avgPct" | "lessons">("avgPct");
@@ -155,8 +165,8 @@ export function HomeOverview({
         </div>
       </FadeSection>
 
-      {/* Row 1: 4 Hero KPI Spark Cards with ELM tri-colour left accent bars */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {/* Row 1: Hero KPI Cards */}
+      <div className={`grid gap-4 sm:grid-cols-2 ${canActions ? "xl:grid-cols-4" : "lg:grid-cols-3"}`}>
         <KpiSparkCard
           variant="hero"
           label="Lessons observed"
@@ -201,109 +211,167 @@ export function HomeOverview({
           sparkValues={data.kpi.redSpark}
           href={canObserve ? "/observations?band=red" : "/people/observers?tab=charts"}
         />
-        <KpiSparkCard
-          accentColor="#B42318"
-          label="Open action items"
-          value={data.kpi.openActions}
-          deltaLabel={
-            data.kpi.overdueActions > 0
-              ? `${data.kpi.overdueActions} overdue (>14 days)`
-              : "All items on track"
-          }
-          deltaPositive={data.kpi.overdueActions === 0}
-          icon={ClipboardCheck}
-          sparkValues={[
-            data.kpi.openActions + 4,
-            data.kpi.openActions + 2,
-            data.kpi.openActions + 3,
-            data.kpi.openActions,
-          ]}
-          href="/actions"
-        />
+        {canActions ? (
+          <KpiSparkCard
+            accentColor="#B42318"
+            label="Open action items"
+            value={data.kpi.openActions}
+            deltaLabel={
+              data.kpi.overdueActions > 0
+                ? `${data.kpi.overdueActions} overdue (>14 days)`
+                : "All items on track"
+            }
+            deltaPositive={data.kpi.overdueActions === 0}
+            icon={ClipboardCheck}
+            sparkValues={[
+              data.kpi.openActions + 4,
+              data.kpi.openActions + 2,
+              data.kpi.openActions + 3,
+              data.kpi.openActions,
+            ]}
+            href="/actions"
+          />
+        ) : null}
       </div>
 
-      {/* Row 2: Your Reports & Drafts (Triage from Preview) + Score Trend & Donut */}
-      <SpotlightCard className="p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center">
-            <h2 className="font-serif text-base font-bold text-[#1B1361]">
-              Your reports &amp; drafts
-            </h2>
-            <InfoTip text="Track daily visits this week, resume an unsaved daily draft on this device, and check weekly and monthly deadlines." />
-          </div>
-          <span className="text-xs text-[#55536B]">
-            Week {formatDateDMY(data.myWork.weekStart)} to {formatDateDMY(data.myWork.weekEnd)} · {data.myWork.lessonsThisWeek} /{" "}
-            {data.myWork.lessonTarget} lessons this week
-          </span>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-3 text-xs">
-          <div
-            className={`rounded-xl border p-3.5 flex flex-col justify-between gap-2.5 ${
-              draftCampus
-                ? "border-[#EBDDA8] bg-[#FBF5E1]"
-                : "border-[#E4E6F0] bg-[#FAFBFD]"
-            }`}
-          >
-            <div>
-              <p className={`font-bold ${draftCampus ? "text-[#7A5F0A]" : "text-[#1B1361]"}`}>
-                Daily visit report
-              </p>
-              <p className="mt-0.5 font-semibold text-[#18153A]">
-                {draftCampus
-                  ? `Draft saved (${draftCampus})`
-                  : `${data.myWork.dailyDays} / ${data.myWork.schoolDays} days filed`}
-              </p>
-              <p className="mt-1 text-[11px] text-[#55536B]">Deadline: 8:30 PM EAT (school days)</p>
+      {/* Row 2: Role-tailored Reports / Analyst Uploads (hidden for Education Manager) */}
+      {canReports ? (
+        <SpotlightCard className="p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center">
+              <h2 className="font-serif text-base font-bold text-[#1B1361]">
+                Your reports &amp; drafts
+              </h2>
+              <InfoTip text="Track daily visits this week, resume an unsaved daily draft on this device, and check weekly and monthly deadlines." />
             </div>
-            <Link
-              href="/reports/daily"
-              className="self-start inline-flex items-center gap-1 rounded-full bg-[#1B1361] px-3 py-1 font-bold text-white hover:opacity-95"
-            >
-              {draftCampus ? "Resume draft" : "File daily"}{" "}
-              <ArrowRight className="h-3 w-3" strokeWidth={2} />
-            </Link>
+            <span className="text-xs text-[#55536B]">
+              Week {formatDateDMY(data.myWork.weekStart)} to {formatDateDMY(data.myWork.weekEnd)} · {data.myWork.lessonsThisWeek} /{" "}
+              {data.myWork.lessonTarget} lessons this week
+            </span>
           </div>
 
-          <div className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-3.5 flex flex-col justify-between gap-2.5">
-            <div>
-              <p className="font-bold text-[#55536B]">
-                Weekly report ({formatDateDMY(data.myWork.weekStart)})
-              </p>
-              <div className="mt-1">
-                <StatusBadge
-                  label={data.myWork.weeklyFiled ? "Submitted" : "Due Thu 1:30 PM EAT"}
-                  tone={data.myWork.weeklyFiled ? "green" : "amber"}
-                />
+          <div className="grid gap-3 sm:grid-cols-3 text-xs">
+            <div
+              className={`rounded-xl border p-3.5 flex flex-col justify-between gap-2.5 ${
+                draftCampus
+                  ? "border-[#EBDDA8] bg-[#FBF5E1]"
+                  : "border-[#E4E6F0] bg-[#FAFBFD]"
+              }`}
+            >
+              <div>
+                <p className={`font-bold ${draftCampus ? "text-[#7A5F0A]" : "text-[#1B1361]"}`}>
+                  Daily visit report
+                </p>
+                <p className="mt-0.5 font-semibold text-[#18153A]">
+                  {draftCampus
+                    ? `Draft saved (${draftCampus})`
+                    : `${data.myWork.dailyDays} / ${data.myWork.schoolDays} days filed`}
+                </p>
+                <p className="mt-1 text-[11px] text-[#55536B]">Deadline: 8:30 PM EAT (school days)</p>
               </div>
+              <Link
+                href="/reports/daily"
+                className="self-start inline-flex items-center gap-1 rounded-full bg-[#1B1361] px-3 py-1 font-bold text-white hover:opacity-95"
+              >
+                {draftCampus ? "Resume draft" : "File daily"}{" "}
+                <ArrowRight className="h-3 w-3" strokeWidth={2} />
+              </Link>
             </div>
-            <Link
-              href="/reports/weekly"
-              className="self-start inline-flex items-center gap-1 rounded-full border border-[#D4D6E4] bg-white px-3 py-1 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-            >
-              Open <ArrowRight className="h-3 w-3" strokeWidth={2} />
-            </Link>
+
+            <div className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-3.5 flex flex-col justify-between gap-2.5">
+              <div>
+                <p className="font-bold text-[#55536B]">
+                  Weekly report ({formatDateDMY(data.myWork.weekStart)})
+                </p>
+                <div className="mt-1">
+                  <StatusBadge
+                    label={data.myWork.weeklyFiled ? "Submitted" : "Due Thu 1:30 PM EAT"}
+                    tone={data.myWork.weeklyFiled ? "green" : "amber"}
+                  />
+                </div>
+              </div>
+              <Link
+                href="/reports/weekly"
+                className="self-start inline-flex items-center gap-1 rounded-full border border-[#D4D6E4] bg-white px-3 py-1 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+              >
+                Open <ArrowRight className="h-3 w-3" strokeWidth={2} />
+              </Link>
+            </div>
+
+            <div className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-3.5 flex flex-col justify-between gap-2.5">
+              <div>
+                <p className="font-bold text-[#55536B]">Monthly report ({data.myWork.month})</p>
+                <div className="mt-1">
+                  <StatusBadge
+                    label={data.myWork.monthlyFiled ? "Submitted" : "Due 1st, 2:00 PM EAT"}
+                    tone={data.myWork.monthlyFiled ? "green" : "navy"}
+                  />
+                </div>
+              </div>
+              <Link
+                href="/reports/monthly"
+                className="self-start inline-flex items-center gap-1 rounded-full border border-[#D4D6E4] bg-white px-3 py-1 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+              >
+                Open <ArrowRight className="h-3 w-3" strokeWidth={2} />
+              </Link>
+            </div>
+          </div>
+        </SpotlightCard>
+      ) : isAnalyst ? (
+        <SpotlightCard className="p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center">
+              <h2 className="font-serif text-base font-bold text-[#1B1361]">
+                Your Data Analyst uploads
+              </h2>
+              <InfoTip text="Track your Weekly and Monthly Data Analyst PDF submissions for this period." />
+            </div>
+            <span className="text-xs text-[#55536B]">
+              Week {formatDateDMY(data.myWork.weekStart)} to {formatDateDMY(data.myWork.weekEnd)}
+            </span>
           </div>
 
-          <div className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-3.5 flex flex-col justify-between gap-2.5">
-            <div>
-              <p className="font-bold text-[#55536B]">Monthly report ({data.myWork.month})</p>
-              <div className="mt-1">
-                <StatusBadge
-                  label={data.myWork.monthlyFiled ? "Submitted" : "Due 1st, 2:00 PM EAT"}
-                  tone={data.myWork.monthlyFiled ? "green" : "navy"}
-                />
+          <div className="grid gap-3 sm:grid-cols-2 text-xs">
+            <div className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-3.5 flex flex-col justify-between gap-2.5">
+              <div>
+                <p className="font-bold text-[#55536B]">
+                  Weekly upload ({formatDateDMY(data.myWork.weekStart)})
+                </p>
+                <div className="mt-1">
+                  <StatusBadge
+                    label={data.myWork.analystWeeklyUploaded ? "Uploaded" : "Due Thu 1:30 PM EAT"}
+                    tone={data.myWork.analystWeeklyUploaded ? "green" : "amber"}
+                  />
+                </div>
               </div>
+              <Link
+                href="/department/analyst"
+                className="self-start inline-flex items-center gap-1 rounded-full border border-[#D4D6E4] bg-white px-3 py-1 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+              >
+                Open Data Analyst <ArrowRight className="h-3 w-3" strokeWidth={2} />
+              </Link>
             </div>
-            <Link
-              href="/reports/monthly"
-              className="self-start inline-flex items-center gap-1 rounded-full border border-[#D4D6E4] bg-white px-3 py-1 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-            >
-              Open <ArrowRight className="h-3 w-3" strokeWidth={2} />
-            </Link>
+
+            <div className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-3.5 flex flex-col justify-between gap-2.5">
+              <div>
+                <p className="font-bold text-[#55536B]">Monthly upload ({data.myWork.month})</p>
+                <div className="mt-1">
+                  <StatusBadge
+                    label={data.myWork.analystMonthlyUploaded ? "Uploaded" : "Due 1st, 2:00 PM EAT"}
+                    tone={data.myWork.analystMonthlyUploaded ? "green" : "navy"}
+                  />
+                </div>
+              </div>
+              <Link
+                href="/department/analyst"
+                className="self-start inline-flex items-center gap-1 rounded-full border border-[#D4D6E4] bg-white px-3 py-1 font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+              >
+                Open Data Analyst <ArrowRight className="h-3 w-3" strokeWidth={2} />
+              </Link>
+            </div>
           </div>
-        </div>
-      </SpotlightCard>
+        </SpotlightCard>
+      ) : null}
 
       {/* Row 3: Score Trend Chart + Score Bands Donut */}
       <div className="grid gap-6 lg:grid-cols-3">
@@ -346,8 +414,8 @@ export function HomeOverview({
             <EmptyState
               title="No weekly trend data yet"
               description="Run Sheet Sync or record observations in App B to populate weekly trends."
-              actionLabel="Open observations"
-              actionHref="/observations"
+              actionLabel={canObserve ? "Open observations" : "Open charts"}
+              actionHref={canObserve ? "/observations" : "/people/observers"}
             />
           )}
         </SpotlightCard>
@@ -373,15 +441,15 @@ export function HomeOverview({
         </SpotlightCard>
       </div>
 
-      {/* Row 4: Team Target Leaderboard + Watch List + New Hargeisa Units */}
-      <div className="grid gap-6 lg:grid-cols-3">
+      {/* Row 4: Team Target Leaderboard + Watch List (+ Urgent Action Items when permitted) */}
+      <div className={`grid gap-6 ${canActions ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}>
         <SpotlightCard className="p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-serif text-base font-bold text-[#1B1361]">
               Observers vs target
             </h2>
             <Link
-              href="/observations"
+              href={canObserve ? "/observations" : "/people/observers"}
               className="text-xs font-semibold text-[#1B1361] hover:underline"
             >
               View all
@@ -432,67 +500,88 @@ export function HomeOverview({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {data.watchList.map((t) => (
-                <Link
-                  key={t.teacherName}
-                  href={`/observations?q=${encodeURIComponent(t.teacherName)}`}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-[#F3D9A6] bg-[#FDF9EE] px-3 py-2 text-xs hover:border-[#C9A227] transition-colors"
-                >
-                  <div className="min-w-0">
-                    <p className="font-semibold text-[#18153A] truncate">{t.teacherName}</p>
-                    <p className="text-[11px] text-[#55536B] truncate">
-                      {t.campus} · {t.observationsCount} obs
+              {data.watchList.map((t) => {
+                const targetHref = canObserve
+                  ? `/observations?q=${encodeURIComponent(t.teacherName)}`
+                  : canTeachers
+                    ? "/people/teachers"
+                    : null;
+                const body = (
+                  <>
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#18153A] truncate">{t.teacherName}</p>
+                      <p className="text-[11px] text-[#55536B] truncate">
+                        {t.campus} · {t.observationsCount} obs
+                      </p>
+                    </div>
+                    <StatusBadge label={`${t.averagePct}%`} tone="amber" />
+                  </>
+                );
+                return targetHref ? (
+                  <Link
+                    key={t.teacherName}
+                    href={targetHref}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[#F3D9A6] bg-[#FDF9EE] px-3 py-2 text-xs hover:border-[#C9A227] transition-colors"
+                  >
+                    {body}
+                  </Link>
+                ) : (
+                  <div
+                    key={t.teacherName}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[#F3D9A6] bg-[#FDF9EE] px-3 py-2 text-xs"
+                  >
+                    {body}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </SpotlightCard>
+
+        {canActions ? (
+          <SpotlightCard className="p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center">
+                <h2 className="font-serif text-base font-bold text-[#1B1361]">
+                  Urgent action items
+                </h2>
+                <InfoTip text="Items open more than 14 days escalate automatically to the Head of QA." />
+              </div>
+              <Link
+                href="/actions"
+                className="text-xs font-semibold text-[#1B1361] hover:underline"
+              >
+                Manage
+              </Link>
+            </div>
+
+            {data.urgentActions.length === 0 ? (
+              <p className="text-xs text-[#55536B] py-6 text-center">No open actions remaining.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {data.urgentActions.map((a) => (
+                  <Link
+                    key={a.id}
+                    href="/actions"
+                    className="block rounded-xl border border-[#E4E6F0] p-3 text-xs hover:border-[#1B1361] transition-colors"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[#18153A] truncate">{a.issueTitle}</span>
+                      {a.overdue ? (
+                        <StatusBadge label={`${a.ageDays}d overdue`} tone="red" />
+                      ) : (
+                        <StatusBadge label="Open" tone="navy" />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[#55536B] truncate mt-1">
+                      {a.campus} · Owner: {a.owner}
                     </p>
-                  </div>
-                  <StatusBadge label={`${t.averagePct}%`} tone="amber" />
-                </Link>
-              ))}
-            </div>
-          )}
-        </SpotlightCard>
-
-        <SpotlightCard className="p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center">
-              <h2 className="font-serif text-base font-bold text-[#1B1361]">
-                Urgent action items
-              </h2>
-              <InfoTip text="Items open more than 14 days escalate automatically to the Head of QA." />
-            </div>
-            <Link
-              href="/actions"
-              className="text-xs font-semibold text-[#1B1361] hover:underline"
-            >
-              Manage
-            </Link>
-          </div>
-
-          {data.urgentActions.length === 0 ? (
-            <p className="text-xs text-[#55536B] py-6 text-center">No open actions remaining.</p>
-          ) : (
-            <div className="space-y-2.5">
-              {data.urgentActions.map((a) => (
-                <Link
-                  key={a.id}
-                  href="/actions"
-                  className="block rounded-xl border border-[#E4E6F0] p-3 text-xs hover:border-[#1B1361] transition-colors"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[#18153A] truncate">{a.issueTitle}</span>
-                    {a.overdue ? (
-                      <StatusBadge label={`${a.ageDays}d overdue`} tone="red" />
-                    ) : (
-                      <StatusBadge label="Open" tone="navy" />
-                    )}
-                  </div>
-                  <p className="text-[11px] text-[#55536B] truncate mt-1">
-                    {a.campus} · Owner: {a.owner}
-                  </p>
-                </Link>
-              ))}
-            </div>
-          )}
-        </SpotlightCard>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </SpotlightCard>
+        ) : null}
       </div>
 
       {/* Row 5: Campus Performance Comparison (keeps New Hargeisa split into 3 units) */}
@@ -544,9 +633,9 @@ export function HomeOverview({
         {visibleRecent.length === 0 ? (
           <EmptyState
             title="No observations in this filter"
-            description="Record a classroom lesson observation or widen the filter chips above."
-            actionLabel="Observe lesson"
-            actionHref="/observations?tab=rubric"
+            description="Adjust the filter chips above or select a wider reporting period."
+            actionLabel={canLessonForm ? "Observe lesson" : undefined}
+            actionHref={canLessonForm ? "/observations?tab=rubric" : undefined}
           />
         ) : (
           <div className="space-y-3">

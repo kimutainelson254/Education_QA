@@ -98,6 +98,7 @@ export function CompilerWorkspace() {
 
   const [preview, setPreview] = useState<CompilerPreview | null>(null);
   const [scopeLabel, setScopeLabel] = useState("");
+  const [canUploadAnalyst, setCanUploadAnalyst] = useState(false);
   const [hasPreviewed, setHasPreviewed] = useState(false);
   const [compiled, setCompiled] = useState<CompiledRow[]>([]);
 
@@ -144,6 +145,7 @@ export function CompilerWorkspace() {
           weekEnd?: string;
           detectedNonObs?: boolean;
           scopeLabel?: string;
+          canUploadAnalyst?: boolean;
           preview?: CompilerPreview;
           compiled?: CompiledRow[];
           error?: string;
@@ -154,6 +156,7 @@ export function CompilerWorkspace() {
         setWeekEnd(json.weekEnd || "");
         setDetectedNonObs(Boolean(json.detectedNonObs));
         setScopeLabel(json.scopeLabel || "");
+        setCanUploadAnalyst(Boolean(json.canUploadAnalyst));
         setPreview(json.preview || null);
         setCompiled(json.compiled || []);
         if (fillSummaries && json.preview) {
@@ -672,40 +675,44 @@ export function CompilerWorkspace() {
             ) : null}
           </section>
 
-          {/* Data Analyst report for this period */}
-          <section className="no-print rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-2.5 text-xs">
-            <h2 className="font-serif text-sm font-bold text-[#1B1361]">
-              Data Analyst report for this period
-            </h2>
-            {preview?.analystReport ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#CFE5AE] bg-[#EEF6E2]/60 px-3.5 py-2.5">
-                <div>
-                  <p className="font-semibold text-[#24400A]">
-                    {preview.analystReport.fileName || "Data Analyst report"}
-                  </p>
-                  <p className="text-[11px] text-[#55536B]">
-                    Uploaded by {preview.analystReport.uploadedBy || "Data Analyst"}
-                    {preview.analystReport.note ? ` · ${preview.analystReport.note}` : ""}
-                  </p>
+          {/* Data Analyst report for this period (shown only when uploaded or user can upload) */}
+          {canUploadAnalyst || preview?.analystReport ? (
+            <section className="no-print rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-2.5 text-xs">
+              <h2 className="font-serif text-sm font-bold text-[#1B1361]">
+                Data Analyst report for this period
+              </h2>
+              {preview?.analystReport ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#CFE5AE] bg-[#EEF6E2]/60 px-3.5 py-2.5">
+                  <div>
+                    <p className="font-semibold text-[#24400A]">
+                      {preview.analystReport.fileName || "Data Analyst report"}
+                    </p>
+                    <p className="text-[11px] text-[#55536B]">
+                      Uploaded by {preview.analystReport.uploadedBy || "Data Analyst"}
+                      {preview.analystReport.note ? ` · ${preview.analystReport.note}` : ""}
+                    </p>
+                  </div>
+                  {preview.analystReport.pdfUrl ? (
+                    <PdfLink href={preview.analystReport.pdfUrl} label="Open PDF" />
+                  ) : null}
                 </div>
-                {preview.analystReport.pdfUrl ? (
-                  <PdfLink href={preview.analystReport.pdfUrl} label="Open PDF" />
-                ) : null}
-              </div>
-            ) : (
-              <p className="text-[#55536B]">
-                Press &ldquo;Preview numbers and draft summary&rdquo; to check whether the Data
-                Analyst has uploaded a report for this period.
-              </p>
-            )}
-            <Link
-              href="/department/analyst"
-              className="inline-flex items-center gap-1.5 font-semibold text-[#1B1361] hover:underline"
-            >
-              <Upload className="h-3.5 w-3.5" strokeWidth={1.75} />
-              Upload for the Data Analyst
-            </Link>
-          </section>
+              ) : (
+                <p className="text-[#55536B]">
+                  Press &ldquo;Preview numbers and draft summary&rdquo; to check whether the Data
+                  Analyst has uploaded a report for this period.
+                </p>
+              )}
+              {canUploadAnalyst ? (
+                <Link
+                  href="/department/analyst"
+                  className="inline-flex items-center gap-1.5 font-semibold text-[#1B1361] hover:underline"
+                >
+                  <Upload className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  Upload for the Data Analyst
+                </Link>
+              ) : null}
+            </section>
+          ) : null}
 
           {/* 2. Executive summary */}
           <section className="rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-3">

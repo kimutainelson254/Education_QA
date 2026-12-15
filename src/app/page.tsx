@@ -23,12 +23,28 @@ async function OverviewStream({
   greeting: string;
 }) {
   const overview = await getHomeOverviewData(db, user, perms, period);
-  const canObserve = user.role !== "Data Analyst";
+  const canReports = perms.has("reports") || user.role === "HOD";
+  const canObserve =
+    user.role === "HOD" ||
+    (user.role !== "Data Analyst" &&
+      (perms.has("lesson.observation") ||
+        perms.has("all.observations") ||
+        user.role === "Education Manager"));
+  const canLessonForm = user.role === "HOD" || perms.has("lesson.observation");
+  const canActions = perms.has("reports") || perms.has("tracker") || user.role === "HOD";
+  const canTeachers = perms.has("teachers") || user.role === "HOD";
+  const isAnalyst = user.role === "Data Analyst";
+
   return (
     <HomeOverview
       userName={user.name}
       data={overview}
+      canReports={canReports}
       canObserve={canObserve}
+      canLessonForm={canLessonForm}
+      canActions={canActions}
+      canTeachers={canTeachers}
+      isAnalyst={isAnalyst}
       greeting={greeting}
     />
   );

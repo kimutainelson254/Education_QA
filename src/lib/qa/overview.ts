@@ -2,6 +2,7 @@ import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   actionItems,
+  analystReports,
   dailyReports,
   monthlyReports,
   observations,
@@ -101,6 +102,8 @@ export interface HomeOverviewData {
     schoolDays: number;
     weeklyFiled: boolean;
     monthlyFiled: boolean;
+    analystWeeklyUploaded: boolean;
+    analystMonthlyUploaded: boolean;
     lessonsThisWeek: number;
     lessonTarget: number;
   };
@@ -166,30 +169,48 @@ export async function getHomeOverviewData(
   const canSafeguarding = user.role === "HOD" || user.role === "Education Manager";
 
   const db = getDb(d1);
-  const [{ values: settings }, allObs, activeTeachers, allActions, allUsers, myDaily, myWeekly, myMonthly] =
-    await Promise.all([
-      getAllSettings(d1),
-      db.select().from(observations).orderBy(desc(observations.observedDate)),
-      db.select().from(teachers).where(eq(teachers.status, "Active")),
-      db.select().from(actionItems).orderBy(desc(actionItems.createdAt)),
-      db.select({
+  const [
+    { values: settings },
+    allObs,
+    activeTeachers,
+    allActions,
+    allUsers,
+    myDaily,
+    myWeekly,
+    myMonthly,
+    allAnalyst,
+  ] = await Promise.all([
+    getAllSettings(d1),
+    db.select().from(observations).orderBy(desc(observations.observedDate)),
+    db.select().from(teachers).where(eq(teachers.status, "Active")),
+    db.select().from(actionItems).orderBy(desc(actionItems.createdAt)),
+    db
+      .select({
         name: users.name,
         email: users.email,
         role: users.role,
         section: users.section,
         dailyTarget: users.dailyTarget,
         status: users.status,
-      }).from(users),
-      db
-        .select({ visitDate: dailyReports.visitDate, officerEmail: dailyReports.officerEmail, officerName: dailyReports.officerName })
-        .from(dailyReports),
-      db
-        .select({ weekStart: weeklyReports.weekStart, officerEmail: weeklyReports.officerEmail, officerName: weeklyReports.officerName })
-        .from(weeklyReports),
-      db
-        .select({ month: monthlyReports.month, officerEmail: monthlyReports.officerEmail, officerName: monthlyReports.officerName })
-        .from(monthlyReports),
-    ]);
+      })
+      .from(users),
+    db
+      .select({ visitDate: dailyReports.visitDate, officerEmail: dailyReports.officerEmail, officerName: dailyReports.officerName })
+      .from(dailyReports),
+    db
+      .select({ weekStart: weeklyReports.weekStart, officerEmail: weeklyReports.officerEmail, officerName: weeklyReports.officerName })
+      .from(weeklyReports),
+    db
+      .select({ month: monthlyReports.month, officerEmail: monthlyReports.officerEmail, officerName: monthlyReports.officerName })
+      .from(monthlyReports),
+    db
+      .select({
+        reportType: analystReports.reportType,
+        periodStart: analystReports.periodStart,
+        month: analystReports.month,
+      })
+      .from(analystReports),
+  ]);
 
   const thresholds = settings.thresholds;
   const userNameNorm = user.name.trim().toLowerCase();
@@ -396,6 +417,14 @@ export async function getHomeOverviewData(
   const monthlyFiled = myMonthly.some(
     (m) => isMine(m.officerEmail, m.officerName) && m.month === curMonth
   );
+  const analystWeeklyUploaded = allAnalyst.some(
+    (a) =>
+      a.reportType === "Weekly" &&
+      Boolean(a.periodStart && weekStartFor(a.periodStart) === wsToday)
+  );
+  const analystMonthlyUploaded = allAnalyst.some(
+    (a) => a.reportType === "Monthly" && a.month === curMonth
+  );
   const myLessonsWeek = allObs.filter(
     (o) =>
       (o.observerName || "").trim().toLowerCase() === userNameNorm &&
@@ -476,6 +505,8 @@ export async function getHomeOverviewData(
       schoolDays: schoolDaysThisWeek,
       weeklyFiled,
       monthlyFiled,
+      analystWeeklyUploaded,
+      analystMonthlyUploaded,
       lessonsThisWeek: myLessonsWeek,
       lessonTarget: schoolDaysThisWeek * (user.dailyTarget || thresholds.lessonsPerDay),
     },

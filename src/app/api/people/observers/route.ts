@@ -261,6 +261,7 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({
     canEdit: auth.perms.has("observers.edit") || auth.user.role === "HOD",
+    canObserveForm: auth.user.role === "HOD" || auth.perms.has("lesson.observation"),
     canViewAll,
     scopeMode: scope.mode,
     scopeLabel,

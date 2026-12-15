@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { formatDateDMY } from "@/lib/qa/date-format";
 import { motion, useReducedMotion } from "motion/react";
 import {
   Activity,
+  ArrowLeft,
   BarChart3,
   Bell,
   Briefcase,
@@ -83,6 +84,7 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const prefersReduced = useReducedMotion();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [busySignOut, setBusySignOut] = useState<"" | "one" | "all">("");
@@ -116,6 +118,16 @@ export function AppShell({
     user.role === "HOD";
   const canEmReport = user.role === "HOD";
   const canVerify = user.role === "HOD" && permSet.has("verify");
+  const canLessonForm = user.role === "HOD" || permSet.has("lesson.observation");
+  const canActions = canReports || canTracker;
+
+  function handleBack() {
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      router.back();
+    } else {
+      router.push("/");
+    }
+  }
 
   async function exitRolePreview() {
     setNotifOpen(false);
@@ -462,6 +474,19 @@ export function AppShell({
                 <Menu className="h-4 w-4" strokeWidth={1.75} />
               </button>
 
+              {pathname !== "/" ? (
+                <button
+                  type="button"
+                  onClick={handleBack}
+                  aria-label="Go back"
+                  title="Go back to previous page"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#E4E6F0] bg-[#F6F7FB] px-2.5 sm:px-3 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7] transition-colors"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" strokeWidth={2} />
+                  <span className="hidden sm:inline">Back</span>
+                </button>
+              ) : null}
+
               <button
                 type="button"
                 onClick={() => setSearchOpen(true)}
@@ -469,7 +494,9 @@ export function AppShell({
               >
                 <span className="inline-flex min-w-0 items-center gap-2">
                   <Search className="h-3.5 w-3.5 shrink-0 text-[#55536B]" strokeWidth={1.75} />
-                  <span className="truncate">Search teachers, observations, actions...</span>
+                  <span className="truncate">
+                    {canActions ? "Search teachers, observations, actions..." : "Search teachers, observations..."}
+                  </span>
                 </span>
                 <kbd className="hidden sm:inline-block shrink-0 rounded border border-[#D4D6E4] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#55536B]">
                   ⌘K
@@ -576,7 +603,7 @@ export function AppShell({
                 ) : null}
               </div>
 
-              {canObserve ? (
+              {canLessonForm ? (
                 <Link
                   href="/observations?tab=rubric"
                   className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-[#C9A227] bg-[#FDF8E7] px-3 py-2 text-xs font-bold text-[#1B1361] hover:bg-[#FAF0CD] transition-colors"
@@ -654,6 +681,16 @@ export function AppShell({
               <Eye className="h-4 w-4" strokeWidth={1.75} />
               <span>Observe</span>
             </Link>
+          ) : canObservers ? (
+            <Link
+              href="/people/observers"
+              className={`flex flex-col items-center gap-0.5 rounded-lg px-2.5 py-1 ${
+                pathname === "/people/observers" ? "text-[#1B1361] font-bold" : "text-[#55536B]"
+              }`}
+            >
+              <PieChart className="h-4 w-4" strokeWidth={1.75} />
+              <span>Charts</span>
+            </Link>
           ) : null}
           {canReports ? (
             <Link
@@ -708,7 +745,11 @@ export function AppShell({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Type at least 2 characters (teacher, campus, action, observer)..."
+                placeholder={
+                  canActions
+                    ? "Type at least 2 characters (teacher, campus, action, observer)..."
+                    : "Type at least 2 characters (teacher, campus, observer)..."
+                }
                 className="w-full text-sm text-[#18153A] focus:outline-none"
               />
               <button
@@ -728,27 +769,60 @@ export function AppShell({
                   <p className="px-2 text-[11px] font-bold uppercase text-[#55536B]">
                     Quick jump
                   </p>
-                  <Link
-                    href="/observations?tab=rubric"
-                    onClick={() => setSearchOpen(false)}
-                    className="block rounded-xl px-3 py-2 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
-                  >
-                    Observe Lesson
-                  </Link>
-                  <Link
-                    href="/reports/daily"
-                    onClick={() => setSearchOpen(false)}
-                    className="block rounded-xl px-3 py-2 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
-                  >
-                    Daily Report (Visit or Non-Observation)
-                  </Link>
-                  <Link
-                    href="/actions"
-                    onClick={() => setSearchOpen(false)}
-                    className="block rounded-xl px-3 py-2 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
-                  >
-                    Review Open &amp; Overdue Action Items
-                  </Link>
+                  {canLessonForm ? (
+                    <Link
+                      href="/observations?tab=rubric"
+                      onClick={() => setSearchOpen(false)}
+                      className="block rounded-xl px-3 py-2 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+                    >
+                      Observe Lesson
+                    </Link>
+                  ) : null}
+                  {canReports ? (
+                    <Link
+                      href="/reports/daily"
+                      onClick={() => setSearchOpen(false)}
+                      className="block rounded-xl px-3 py-2 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+                    >
+                      Daily Report (Visit or Non-Observation)
+                    </Link>
+                  ) : null}
+                  {canActions ? (
+                    <Link
+                      href="/actions"
+                      onClick={() => setSearchOpen(false)}
+                      className="block rounded-xl px-3 py-2 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+                    >
+                      Review Open &amp; Overdue Action Items
+                    </Link>
+                  ) : null}
+                  {user.role === "Data Analyst" ? (
+                    <Link
+                      href="/department/analyst"
+                      onClick={() => setSearchOpen(false)}
+                      className="block rounded-xl px-3 py-2 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+                    >
+                      Upload Weekly / Monthly Data Analyst Report
+                    </Link>
+                  ) : null}
+                  {canObservers ? (
+                    <Link
+                      href="/people/observers"
+                      onClick={() => setSearchOpen(false)}
+                      className="block rounded-xl px-3 py-2 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+                    >
+                      Observers &amp; Charts
+                    </Link>
+                  ) : null}
+                  {canWorkplan ? (
+                    <Link
+                      href="/workplans"
+                      onClick={() => setSearchOpen(false)}
+                      className="block rounded-xl px-3 py-2 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+                    >
+                      Workplans
+                    </Link>
+                  ) : null}
                 </div>
               ) : (
                 <>
@@ -760,7 +834,11 @@ export function AppShell({
                       {results.observations.map((o) => (
                         <Link
                           key={o.id}
-                          href={`/observations?q=${encodeURIComponent(o.teacherName || "")}`}
+                          href={
+                            canObserve
+                              ? `/observations?q=${encodeURIComponent(o.teacherName || "")}`
+                              : "/people/observers"
+                          }
                           onClick={() => setSearchOpen(false)}
                           className="flex items-center justify-between rounded-xl px-3 py-2 hover:bg-[#F6F7FB]"
                         >

@@ -80,6 +80,7 @@ export function ObserversWorkspace() {
   const [unobservedQuery, setUnobservedQuery] = useState("");
 
   const [canEdit, setCanEdit] = useState(false);
+  const [canObserveForm, setCanObserveForm] = useState(true);
   const [canViewAll, setCanViewAll] = useState(true);
   const [scopeMode, setScopeMode] = useState<"all" | "section" | "self">("all");
   const [scopeLabel, setScopeLabel] = useState("");
@@ -136,6 +137,7 @@ export function ObserversWorkspace() {
       const res = await fetch(`/api/people/observers?${qs.toString()}`);
       const json = (await res.json()) as {
         canEdit?: boolean;
+        canObserveForm?: boolean;
         canViewAll?: boolean;
         scopeMode?: "all" | "section" | "self";
         scopeLabel?: string;
@@ -151,6 +153,7 @@ export function ObserversWorkspace() {
       };
       if (!res.ok) throw new Error(json.error || "Could not load observer statistics.");
       setCanEdit(Boolean(json.canEdit));
+      setCanObserveForm(json.canObserveForm !== false);
       const viewAll = json.canViewAll !== false;
       setCanViewAll(viewAll);
       if (json.scopeMode) setScopeMode(json.scopeMode);
@@ -1257,7 +1260,9 @@ export function ObserversWorkspace() {
                         <th className="p-3 text-left">Teacher</th>
                         <th className="p-3 text-left">Campus unit</th>
                         <th className="p-3 text-left">Section</th>
-                        <th className="no-print p-3 text-right">Follow-up</th>
+                        {canObserveForm ? (
+                          <th className="no-print p-3 text-right">Follow-up</th>
+                        ) : null}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E4E6F0]">
@@ -1266,15 +1271,17 @@ export function ObserversWorkspace() {
                           <td className="p-3 font-semibold text-[#18153A]">{t.name}</td>
                           <td className="p-3 text-[#55536B]">{t.campus || "Unassigned"}</td>
                           <td className="p-3 text-[#55536B]">{t.section || "—"}</td>
-                          <td className="no-print p-3 text-right">
-                            <Link
-                              href="/observations?tab=rubric"
-                              className="inline-flex items-center gap-1 rounded-full border border-[#C9A227] bg-[#FDF8E7] px-3 py-1 font-bold text-[#1B1361] hover:bg-[#FAF0CD]"
-                            >
-                              <Eye className="h-3 w-3" strokeWidth={1.75} />
-                              Observe lesson
-                            </Link>
-                          </td>
+                          {canObserveForm ? (
+                            <td className="no-print p-3 text-right">
+                              <Link
+                                href="/observations?tab=rubric"
+                                className="inline-flex items-center gap-1 rounded-full border border-[#C9A227] bg-[#FDF8E7] px-3 py-1 font-bold text-[#1B1361] hover:bg-[#FAF0CD]"
+                              >
+                                <Eye className="h-3 w-3" strokeWidth={1.75} />
+                                Observe lesson
+                              </Link>
+                            </td>
+                          ) : null}
                         </tr>
                       ))}
                     </tbody>
