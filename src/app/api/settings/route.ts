@@ -175,6 +175,16 @@ export async function PATCH(request: NextRequest) {
         term2Start: z.string().trim(),
         term2End: z.string().trim(),
         holidays: z.array(z.string().trim()),
+        holidayRanges: z
+          .array(
+            z.object({
+              label: z.string().trim().max(80).optional().default(""),
+              start: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/),
+              end: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/),
+            })
+          )
+          .optional()
+          .default([]),
       })
       .safeParse(val);
     if (!checked.success) {

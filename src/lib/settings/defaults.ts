@@ -189,6 +189,7 @@ export const SETTING_DEFAULTS = {
     term2Start: "" as string,
     term2End: "" as string,
     holidays: [] as string[],
+    holidayRanges: [] as Array<{ label?: string; start: string; end: string }>,
   },
   education_manager_email: "" as string,
 };

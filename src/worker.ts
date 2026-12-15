@@ -27,22 +27,20 @@ const worker = {
       });
     }
 
-    // Enforce strictly read-only mode when an HOD has Read-Only Role Preview active
+    // Enforce strictly read-only mode when an HOD has Read-Only Account/Role Preview active
     const cookieHeader = request.headers.get("cookie") || "";
+    const previewCookieMatch = cookieHeader.match(/(?:^|;\s*)quaso_role_preview=([^;\s]+)/);
+    const previewActive = Boolean(previewCookieMatch?.[1] && previewCookieMatch[1] !== "off");
     const isMutating = !["GET", "HEAD", "OPTIONS"].includes(request.method.toUpperCase());
     const previewAllowedMutation =
       reqUrl.pathname === "/api/auth/role-preview" ||
       reqUrl.pathname === "/api/auth/signout" ||
       reqUrl.pathname === "/api/auth/signout-all";
-    if (
-      isMutating &&
-      !previewAllowedMutation &&
-      /\bquaso_role_preview=(quaso|quaso_head|data_analyst|education_manager)\b/.test(cookieHeader)
-    ) {
+    if (isMutating && !previewAllowedMutation && previewActive) {
       return new Response(
         JSON.stringify({
           error:
-            "Read-Only Role Preview is active. Exit Role Preview from the top bar before saving or modifying data.",
+            "Read-Only Preview is active. Exit Read-Only Preview from the top bar before saving or modifying data.",
         }),
         {
           status: 403,

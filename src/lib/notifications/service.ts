@@ -135,6 +135,7 @@ export async function evaluateAndEnqueueReminders(
     {
       now,
       holidays: settings.academic_calendar.holidays,
+      calendar: settings.academic_calendar,
       reminders: settings.reminders,
       actionOverdueDays: settings.thresholds.actionOverdueDays,
       users: allUsers,

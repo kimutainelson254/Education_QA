@@ -258,6 +258,56 @@ test("Phase 6 reminder rules respect holidays/weekends, prioritise under quota, 
     )
   );
 
+  // Outside configured semester dates -> zero reminders even on a school Wednesday
+  const outsideSemester = evaluateDueReminders({
+    now: new Date("2026-12-09T10:05:00Z"),
+    calendar: {
+      term1Start: "2026-09-01",
+      term1End: "2026-12-05",
+      term2Start: "2027-01-10",
+      term2End: "2027-04-30",
+      holidays: [],
+      holidayRanges: [],
+    },
+    reminders: DEFAULT_REMINDERS,
+    actionOverdueDays: 14,
+    users: [
+      { id: "u1", email: "demo.quaso@example.org", name: "DEMO TEST Officer", role: "QUASO", status: "Active" },
+    ],
+    dailyTodayEmails: new Set(),
+    weeklyPeriodKeys: new Set(),
+    monthlyPeriodKeys: new Set(),
+    nextWeekWorkplanEmails: new Set(),
+    openActions: [],
+    pendingInvites: [],
+  });
+  assert.equal(outsideSemester.candidates.length, 0);
+  assert.ok(outsideSemester.skippedReason?.includes("outside configured semester"));
+
+  // Multi-day holiday break range (e.g. 10-day Ramadhan break) -> zero reminders
+  const ramadhanBreak = evaluateDueReminders({
+    now: new Date("2027-03-15T10:05:00Z"),
+    calendar: {
+      term2Start: "2027-01-10",
+      term2End: "2027-04-30",
+      holidays: [],
+      holidayRanges: [{ label: "Ramadhan Break", start: "2027-03-10", end: "2027-03-19" }],
+    },
+    reminders: DEFAULT_REMINDERS,
+    actionOverdueDays: 14,
+    users: [
+      { id: "u1", email: "demo.quaso@example.org", name: "DEMO TEST Officer", role: "QUASO", status: "Active" },
+    ],
+    dailyTodayEmails: new Set(),
+    weeklyPeriodKeys: new Set(),
+    monthlyPeriodKeys: new Set(),
+    nextWeekWorkplanEmails: new Set(),
+    openActions: [],
+    pendingInvites: [],
+  });
+  assert.equal(ramadhanBreak.candidates.length, 0);
+  assert.ok(ramadhanBreak.skippedReason?.includes("holiday"));
+
   // Monthly 30-min reminder on 1st of month at 13:35 EAT (10:35 UTC)
   const firstMonthly = evaluateDueReminders({
     now: new Date("2027-01-01T10:35:00Z"),

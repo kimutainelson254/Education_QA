@@ -129,7 +129,48 @@ export async function getSessionUser(d1: D1Database): Promise<SessionUser | null
       .where(eq(sessions.id, row.sessionId));
   }
 
-  const previewRaw = row.role === "HOD" ? cookieStore.get(ROLE_PREVIEW_COOKIE)?.value || "" : "";
+  const previewRaw = row.role === "HOD" ? (cookieStore.get(ROLE_PREVIEW_COOKIE)?.value || "").trim() : "";
+
+  if (previewRaw.startsWith("user:")) {
+    const targetId = previewRaw.slice(5).trim();
+    if (targetId) {
+      const targetRows = await db
+        .select({
+          id: users.id,
+          email: users.email,
+          name: users.name,
+          role: users.role,
+          section: users.section,
+          sectionHead: users.sectionHead,
+          campusScope: users.campusScope,
+          dailyTarget: users.dailyTarget,
+          status: users.status,
+        })
+        .from(users)
+        .where(and(eq(users.id, targetId), eq(users.status, "Active")))
+        .limit(1);
+      const target = targetRows[0];
+      if (target) {
+        const suffix = target.sectionHead ? " · Section Head" : "";
+        return {
+          id: row.userId,
+          email: target.email,
+          name: target.name,
+          role: target.role,
+          realRole: row.role,
+          previewKey: previewRaw,
+          previewLabel: `${target.name} (${target.role}${suffix})`,
+          section: target.section,
+          sectionHead: target.sectionHead,
+          campusScope: target.campusScope,
+          dailyTarget: target.dailyTarget,
+          status: row.status,
+          lastLoginAt: row.lastLoginAt,
+        };
+      }
+    }
+  }
+
   const previewConfig =
     previewRaw && previewRaw in PREVIEW_ROLES
       ? PREVIEW_ROLES[previewRaw as PreviewRoleKey]

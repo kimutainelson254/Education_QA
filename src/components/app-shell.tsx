@@ -10,7 +10,6 @@ import {
   BarChart3,
   Bell,
   Briefcase,
-  Calendar,
   CalendarCheck,
   CalendarDays,
   CheckSquare,
@@ -31,7 +30,6 @@ import {
   Server,
   Settings,
   ShieldAlert,
-  Sparkles,
   Upload,
   Users,
   X,
@@ -118,6 +116,17 @@ export function AppShell({
     user.role === "HOD";
   const canEmReport = user.role === "HOD";
   const canVerify = user.role === "HOD" && permSet.has("verify");
+
+  async function exitRolePreview() {
+    setNotifOpen(false);
+    setSearchOpen(false);
+    await fetch("/api/auth/role-preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "off" }),
+    });
+    window.location.assign("/settings");
+  }
 
   const navGroups = [
     {
@@ -291,22 +300,6 @@ export function AppShell({
     window.location.href = "/";
   }
 
-  async function switchRolePreview(mode: string) {
-    setBusyPreview(true);
-    try {
-      const res = await fetch("/api/auth/role-preview", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode }),
-      });
-      if (res.ok) {
-        window.location.href = mode === "off" ? "/" : window.location.pathname;
-      }
-    } finally {
-      setBusyPreview(false);
-    }
-  }
-
   const isRealHod = (user.realRole || user.role) === "HOD";
 
   const initials = user.name
@@ -388,45 +381,6 @@ export function AppShell({
             </div>
           );
         })}
-
-        {/* Quick Actions card */}
-        <div className="mx-1 rounded-2xl border border-white/15 bg-white/8 p-3.5 space-y-2">
-          <div className="flex items-center justify-between text-[11px] font-bold text-[#F6E4A7]">
-            <span>Quick actions</span>
-            <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
-          </div>
-          <div className="space-y-1.5">
-            {canObserve ? (
-              <Link
-                href="/observations?tab=rubric"
-                onClick={() => setMobileOpen(false)}
-                className="flex items-center gap-2 rounded-xl bg-[#C9A227] px-3 py-2 text-xs font-bold text-[#1B1361] hover:opacity-95"
-              >
-                <Plus className="h-3.5 w-3.5" strokeWidth={2} />
-                Observe Lesson
-              </Link>
-            ) : null}
-            {canReports ? (
-              <Link
-                href="/reports/daily"
-                onClick={() => setMobileOpen(false)}
-                className="flex items-center gap-2 rounded-xl bg-white/12 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20"
-              >
-                <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
-                Daily Report
-              </Link>
-            ) : null}
-            {canReports ? (
-              <Link
-                href="/reports/daily?mode=nonobs"
-                onClick={() => setMobileOpen(false)}
-                className="flex items-center gap-2 rounded-xl bg-white/10 px-3 py-1.5 text-[11px] font-medium text-[#E6E3FA] hover:bg-white/20"
-              >
-                Non-observation visit
-              </Link>
-            ) : null}
-          </div>
-        </div>
       </div>
 
       {/* Footer account strip */}
@@ -443,24 +397,6 @@ export function AppShell({
             </p>
           </div>
         </div>
-        {isRealHod ? (
-          <label className="block space-y-1 px-0.5 text-[10px] font-semibold text-[#F6E4A7]">
-            <span>Preview role (Read-Only)</span>
-            <select
-              aria-label="Preview role read-only"
-              disabled={busyPreview}
-              value={user.previewKey || "off"}
-              onChange={(e) => void switchRolePreview(e.target.value)}
-              className="w-full rounded-xl border border-white/20 bg-[#140E49] px-2.5 py-1.5 text-[11px] font-semibold text-white focus:outline-none disabled:opacity-60"
-            >
-              <option value="off">HOD (Your own view)</option>
-              <option value="quaso">QUASO Officer</option>
-              <option value="quaso_head">QUASO · Section Head</option>
-              <option value="data_analyst">Data Analyst</option>
-              <option value="education_manager">Education Manager</option>
-            </select>
-          </label>
-        ) : null}
         <div className="grid grid-cols-2 gap-1.5 pt-1">
           <button
             type="button"
@@ -542,11 +478,6 @@ export function AppShell({
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
-              <span className="hidden xl:inline-flex items-center gap-1.5 rounded-full border border-[#E4E6F0] bg-[#F6F7FB] px-3 py-1.5 text-[11px] font-semibold text-[#55536B]">
-                <Calendar className="h-3 w-3 text-[#1B1361]" strokeWidth={1.75} />
-                Africa/Nairobi (EAT)
-              </span>
-
               <div className="relative">
                 <button
                   type="button"
@@ -685,7 +616,10 @@ export function AppShell({
               <button
                 type="button"
                 disabled={busyPreview}
-                onClick={() => void switchRolePreview("off")}
+                onClick={() => {
+                  setBusyPreview(true);
+                  void exitRolePreview();
+                }}
                 className="rounded-xl bg-[#1B1361] px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-95 disabled:opacity-50"
               >
                 {busyPreview ? "Exiting..." : "Exit preview"}

@@ -3,10 +3,13 @@ import {
   addDaysIso,
   computeActionOverdue,
   dayOfWeekUtc,
+  isHolidayDate,
   isSchoolDay,
+  isWithinSemesterCalendar,
   lastWednesday,
   todayNairobiIso,
   weekStartFor,
+  type AcademicCalendarInput,
 } from "../qa/rules.ts";
 import { formatDateDMY } from "../qa/date-format.ts";
 
@@ -39,6 +42,7 @@ export interface ReminderCandidate {
 export interface ReminderSnapshotInput {
   now?: Date;
   holidays?: string[];
+  calendar?: AcademicCalendarInput;
   reminders: ReminderSettings;
   actionOverdueDays: number;
   users: Array<{
@@ -111,9 +115,13 @@ export function evaluateDueReminders(
   const eatHour = eatHourFor(now);
   const eatMinute = eatMinuteFor(now);
   const eatMins = eatHour * 60 + eatMinute;
-  const holidays = input.holidays ?? [];
-  const schoolDay = isSchoolDay(eatDate, holidays);
-  const isHoliday = holidays.includes(eatDate);
+  const holidays = input.calendar?.holidays?.length
+    ? input.calendar.holidays
+    : (input.holidays ?? []);
+  const holidayRanges = input.calendar?.holidayRanges ?? [];
+  const inSemester = isWithinSemesterCalendar(eatDate, input.calendar);
+  const isHoliday = isHolidayDate(eatDate, holidays, holidayRanges);
+  const schoolDay = isSchoolDay(eatDate, holidays, input.calendar);
 
   const dow = dayOfWeekUtc(eatDate); // 0=Sun..6=Sat
   const dayOfMonth = Number(eatDate.slice(8, 10));
@@ -124,6 +132,23 @@ export function evaluateDueReminders(
   const prevMonth = previousMonthKey(eatDate);
   const r = input.reminders;
   const candidates: ReminderCandidate[] = [];
+
+  if (!forceRun && !inSemester) {
+    return {
+      eatDate,
+      eatHour,
+      skippedReason: "Schools closed (outside configured semester start/end dates).",
+      candidates: [],
+    };
+  }
+  if (!forceRun && isHoliday) {
+    return {
+      eatDate,
+      eatHour,
+      skippedReason: "School holiday or semester break in academic calendar.",
+      candidates: [],
+    };
+  }
 
   // Weekly deadline is Thursday 13:30 EAT (30-min reminder at 13:00 EAT) and
   // Monthly deadline is 1st at 14:00 EAT (30-min reminder at 13:30 EAT), so allow

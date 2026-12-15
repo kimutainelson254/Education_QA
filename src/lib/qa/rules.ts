@@ -30,11 +30,58 @@ export function daysBetweenIso(a: string, b: string): number {
   return Math.round((msB - msA) / 86_400_000);
 }
 
-/** ELM school days run Saturday..Wednesday (Thu=4 and Fri=5 are weekend). */
-export function isSchoolDay(iso: string, holidays: string[] = []): boolean {
+export interface AcademicCalendarInput {
+  term1Start?: string;
+  term1End?: string;
+  term2Start?: string;
+  term2End?: string;
+  holidays?: string[];
+  holidayRanges?: Array<{ label?: string; start: string; end: string }>;
+}
+
+export function isHolidayDate(
+  iso: string,
+  holidays: string[] = [],
+  holidayRanges: Array<{ label?: string; start: string; end: string }> = []
+): boolean {
+  if (holidays.includes(iso)) return true;
+  for (const r of holidayRanges) {
+    if (r.start && r.end && iso >= r.start && iso <= r.end) return true;
+  }
+  return false;
+}
+
+export function isWithinSemesterCalendar(iso: string, calendar?: AcademicCalendarInput): boolean {
+  if (!calendar) return true;
+  const rawSpans: Array<[string, string]> = [
+    [(calendar.term1Start || "").trim(), (calendar.term1End || "").trim()],
+    [(calendar.term2Start || "").trim(), (calendar.term2End || "").trim()],
+  ];
+  const spans = rawSpans.filter(([s, e]) => Boolean(s || e));
+
+  // If no semester dates are configured yet, do not block reminders unexpectedly
+  if (spans.length === 0) return true;
+
+  for (const [start, end] of spans) {
+    const afterStart = !start || iso >= start;
+    const beforeEnd = !end || iso <= end;
+    if (afterStart && beforeEnd) return true;
+  }
+  return false;
+}
+
+/** ELM school days run Saturday..Wednesday (Thu=4 and Fri=5 are weekend), inside configured semester dates and outside holidays. */
+export function isSchoolDay(
+  iso: string,
+  holidays: string[] = [],
+  calendar?: AcademicCalendarInput
+): boolean {
   const dow = dayOfWeekUtc(iso);
   if (dow === 4 || dow === 5) return false;
-  return !holidays.includes(iso);
+  const mergedHolidays = calendar?.holidays?.length ? calendar.holidays : holidays;
+  const ranges = calendar?.holidayRanges ?? [];
+  if (isHolidayDate(iso, mergedHolidays, ranges)) return false;
+  return isWithinSemesterCalendar(iso, calendar);
 }
 
 /** School week starts on Saturday (offset `(dow + 1) % 7`) and ends on Wednesday. */

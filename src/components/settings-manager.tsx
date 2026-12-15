@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, RefreshCw, Save, Settings } from "lucide-react";
+import { CalendarDays, CheckCircle2, Eye, Plus, RefreshCw, Save, Settings, Trash2 } from "lucide-react";
+import { formatDateDMY } from "@/lib/qa/date-format";
+import { daysBetweenIso } from "@/lib/qa/rules";
 
 interface SettingsPayload {
   values: {
@@ -37,6 +39,7 @@ interface SettingsPayload {
       term2Start: string;
       term2End: string;
       holidays: string[];
+      holidayRanges?: Array<{ label?: string; start: string; end: string }>;
     };
     reminders: {
       dailyMissingEnabled: boolean;
@@ -68,12 +71,25 @@ export function SettingsManager() {
   const [coveredJson, setCoveredJson] = useState("");
   const [rolePermsJson, setRolePermsJson] = useState("");
   const [holidaysText, setHolidaysText] = useState("");
+  const [breakLabel, setBreakLabel] = useState("");
+  const [breakStart, setBreakStart] = useState("");
+  const [breakEnd, setBreakEnd] = useState("");
+
+  // Read-Only Account / Role Preview state (HOD)
+  const [previewUsers, setPreviewUsers] = useState<
+    Array<{ id: string; name: string; role: string; section: string | null; sectionHead: boolean }>
+  >([]);
+  const [selectedPreview, setSelectedPreview] = useState("off");
+  const [busyPreview, setBusyPreview] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     setErrorMsg("");
     try {
-      const res = await fetch("/api/settings");
+      const [res, previewRes] = await Promise.all([
+        fetch("/api/settings"),
+        fetch("/api/auth/role-preview").catch(() => null),
+      ]);
       const json = (await res.json()) as SettingsPayload & { error?: string };
       if (!res.ok) throw new Error(json.error || "Could not load settings.");
       setData(json);
@@ -82,6 +98,21 @@ export function SettingsManager() {
       setCoveredJson(JSON.stringify(json.values.covered_by, null, 2));
       setRolePermsJson(JSON.stringify(json.values.role_perms, null, 2));
       setHolidaysText((json.values.academic_calendar.holidays || []).join(", "));
+
+      if (previewRes && previewRes.ok) {
+        const pJson = (await previewRes.json()) as {
+          activePreviewKey?: string;
+          users?: Array<{
+            id: string;
+            name: string;
+            role: string;
+            section: string | null;
+            sectionHead: boolean;
+          }>;
+        };
+        setPreviewUsers(pJson.users || []);
+        setSelectedPreview(pJson.activePreviewKey || "off");
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not load settings.");
     } finally {
@@ -174,6 +205,89 @@ export function SettingsManager() {
         >
           {errorMsg}
         </div>
+      ) : null}
+
+      {/* Read-Only Account & Role Preview (HOD only) */}
+      {canEdit ? (
+        <section className="rounded-2xl border border-[#CFCDE0] bg-[#FAF9FD] p-6 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1B1361] text-[#C9A227]">
+                <Eye className="h-4.5 w-4.5" strokeWidth={1.75} />
+              </div>
+              <div>
+                <h3 className="font-serif text-base font-bold text-[#1B1361]">
+                  Read-Only Account &amp; Role Preview
+                </h3>
+                <p className="text-xs text-[#55536B] mt-0.5">
+                  Select any staff member or role template to open and browse their dashboard exactly as they see it. All saving, editing, and submitting remain locked in preview mode.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-3 pt-1">
+            <label className="flex-1 min-w-64 space-y-1 text-xs font-semibold text-[#18153A]">
+              Account or role to view
+              <select
+                aria-label="Account or role to preview read-only"
+                value={selectedPreview}
+                onChange={(e) => setSelectedPreview(e.target.value)}
+                className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-2 text-sm font-medium text-[#1B1361]"
+              >
+                <option value="off">HOD (Your own view)</option>
+                {previewUsers.length > 0 ? (
+                  <optgroup label="Team Member Accounts (Exact account view)">
+                    {previewUsers.map((u) => (
+                      <option key={u.id} value={`user:${u.id}`}>
+                        {u.name} — {u.role}
+                        {u.sectionHead ? " · Section Head" : ""}
+                        {u.section ? ` (${u.section})` : ""}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
+                <optgroup label="Role Templates">
+                  <option value="quaso">QUASO Officer (Role template)</option>
+                  <option value="quaso_head">QUASO · Section Head (Role template)</option>
+                  <option value="data_analyst">Data Analyst (Role template)</option>
+                  <option value="education_manager">Education Manager (Role template)</option>
+                </optgroup>
+              </select>
+            </label>
+
+            <button
+              type="button"
+              disabled={busyPreview}
+              onClick={async () => {
+                setBusyPreview(true);
+                setErrorMsg("");
+                try {
+                  const res = await fetch("/api/auth/role-preview", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ mode: selectedPreview }),
+                  });
+                  const json = (await res.json()) as { error?: string };
+                  if (!res.ok) throw new Error(json.error || "Could not switch preview mode.");
+                  window.location.assign(selectedPreview === "off" ? "/settings" : "/");
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : "Preview switch failed.");
+                } finally {
+                  setBusyPreview(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B1361] px-4 py-2.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
+            >
+              <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />
+              {busyPreview
+                ? "Switching..."
+                : selectedPreview === "off"
+                  ? "Use HOD view"
+                  : "Open Read-Only View"}
+            </button>
+          </div>
+        </section>
       ) : null}
 
       {/* Thresholds & Education Manager email */}
@@ -424,11 +538,17 @@ export function SettingsManager() {
       </section>
 
       {/* Academic calendar */}
-      <section className="rounded-2xl border border-[#E2E1EC] bg-white p-6 shadow-sm space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="font-serif text-base font-bold text-[#1B1361]">
-            Academic calendar &amp; holidays
-          </h3>
+      <section className="rounded-2xl border border-[#E2E1EC] bg-white p-6 shadow-sm space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-serif text-base font-bold text-[#1B1361] flex items-center gap-2">
+              <CalendarDays className="h-4 w-4" strokeWidth={1.75} />
+              Academic calendar &amp; | Holidays
+            </h3>
+            <p className="text-xs text-[#55536B] mt-0.5">
+              Report deadlines and email/bell reminders pause automatically outside semester start/end dates and during single or multi-day holiday breaks (such as Ramadhan).
+            </p>
+          </div>
           {canEdit ? (
             <button
               type="button"
@@ -440,6 +560,7 @@ export function SettingsManager() {
                     .split(",")
                     .map((s) => s.trim())
                     .filter(Boolean),
+                  holidayRanges: values.academic_calendar.holidayRanges || [],
                 })
               }
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B1361] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
@@ -481,9 +602,146 @@ export function SettingsManager() {
             </label>
           ))}
         </div>
+
+        {/* Multi-day Holiday & Semester Break Ranges (e.g., 10-day Ramadhan break) */}
+        <div className="rounded-xl border border-[#E2E1EC] bg-[#FAFBFD] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-xs font-bold text-[#1B1361]">
+                | Holidays &amp; Multi-Day Semester Breaks
+              </h4>
+              <p className="text-[11px] text-[#55536B]">
+                Add extended breaks such as the 10-day Ramadhan break or mid-semester holidays. No reminders are pushed between From and To (inclusive). Remember to click <strong>Save calendar</strong> above after editing.
+              </p>
+            </div>
+          </div>
+
+          {(values.academic_calendar.holidayRanges || []).length > 0 ? (
+            <div className="space-y-2">
+              {(values.academic_calendar.holidayRanges || []).map((rng, idx) => {
+                const days = rng.start && rng.end ? daysBetweenIso(rng.start, rng.end) + 1 : 0;
+                return (
+                  <div
+                    key={`${rng.start}-${rng.end}-${idx}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2E1EC] bg-white px-3 py-2 text-xs"
+                  >
+                    <div className="space-y-0.5">
+                      <span className="font-bold text-[#1B1361]">
+                        {rng.label || "Holiday break"}
+                      </span>{" "}
+                      <span className="text-[#55536B] tabular-nums">
+                        · {formatDateDMY(rng.start)} to {formatDateDMY(rng.end)}
+                        {days > 0 ? ` (${days} day${days === 1 ? "" : "s"})` : ""}
+                      </span>
+                    </div>
+                    {canEdit ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = (values.academic_calendar.holidayRanges || []).filter(
+                            (_, i) => i !== idx
+                          );
+                          setData({
+                            ...data,
+                            values: {
+                              ...values,
+                              academic_calendar: {
+                                ...values.academic_calendar,
+                                holidayRanges: next,
+                              },
+                            },
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#F1B7B1] bg-[#FDECEA] px-2.5 py-1 text-[11px] font-semibold text-[#B42318]"
+                      >
+                        <Trash2 className="h-3 w-3" strokeWidth={1.75} />
+                        Remove
+                      </button>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-[11px] text-[#55536B] italic">No multi-day holiday breaks configured yet.</p>
+          )}
+
+          {canEdit ? (
+            <div className="grid gap-3 sm:grid-cols-4 items-end pt-1">
+              <label className="space-y-1 text-xs font-semibold">
+                Holiday / Break label
+                <input
+                  type="text"
+                  placeholder="e.g. Ramadhan Break"
+                  value={breakLabel}
+                  onChange={(e) => setBreakLabel(e.target.value)}
+                  className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-1.5 text-xs font-normal"
+                />
+              </label>
+              <label className="space-y-1 text-xs font-semibold">
+                From date
+                <input
+                  type="date"
+                  value={breakStart}
+                  onChange={(e) => setBreakStart(e.target.value)}
+                  className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-1.5 text-xs font-normal"
+                />
+              </label>
+              <label className="space-y-1 text-xs font-semibold">
+                To date
+                <input
+                  type="date"
+                  value={breakEnd}
+                  onChange={(e) => setBreakEnd(e.target.value)}
+                  className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-1.5 text-xs font-normal"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!breakStart || !breakEnd) {
+                    setErrorMsg("Choose both From and To dates for the holiday break.");
+                    return;
+                  }
+                  if (breakEnd < breakStart) {
+                    setErrorMsg("Holiday break To date must be on or after the From date.");
+                    return;
+                  }
+                  setErrorMsg("");
+                  const current = values.academic_calendar.holidayRanges || [];
+                  setData({
+                    ...data,
+                    values: {
+                      ...values,
+                      academic_calendar: {
+                        ...values.academic_calendar,
+                        holidayRanges: [
+                          ...current,
+                          {
+                            label: breakLabel.trim() || "School Break",
+                            start: breakStart,
+                            end: breakEnd,
+                          },
+                        ],
+                      },
+                    },
+                  });
+                  setBreakLabel("");
+                  setBreakStart("");
+                  setBreakEnd("");
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#1B1361] bg-white px-3 py-2 text-xs font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+              >
+                <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                Add break
+              </button>
+            </div>
+          ) : null}
+        </div>
+
         <div className="space-y-2">
           <label className="block space-y-1 text-xs font-semibold">
-            School holidays (comma-separated YYYY-MM-DD)
+            Single holiday dates (comma-separated YYYY-MM-DD)
             <input
               type="text"
               disabled={!canEdit}
@@ -495,7 +753,7 @@ export function SettingsManager() {
           </label>
           {canEdit ? (
             <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#55536B]">
-              <span>Pick a holiday date:</span>
+              <span>Pick a single holiday date:</span>
               <input
                 type="date"
                 aria-label="Pick school holiday date"
