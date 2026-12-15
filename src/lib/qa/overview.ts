@@ -41,6 +41,7 @@ export interface HomeOverviewData {
     openActions: number;
     overdueActions: number;
     teachersObserved: number;
+    unmatchedTeachersObserved: number;
     teachersActive: number;
     band: { green: number; amber: number; red: number };
     lessonsSpark: number[];
@@ -218,7 +219,11 @@ export async function getHomeOverviewData(
   };
 
   const band = { green: 0, amber: 0, red: 0 };
+  const activeTeacherNames = new Set(
+    activeTeachers.map((t) => t.name.trim().toLowerCase()).filter(Boolean)
+  );
   const teacherSeen = new Set<string>();
+  const unmatchedTeacherSeen = new Set<string>();
   const campusMap = new Map<
     string,
     { campus: string; lessons: number; sumPct: number; redFlags: number; teachers: Set<string> }
@@ -230,7 +235,16 @@ export async function getHomeOverviewData(
     else if (pct > 0 && pct < thresholds.redScoreMax) band.red++;
     else band.amber++;
 
-    if (o.teacherName) teacherSeen.add(o.teacherName.trim().toLowerCase());
+    if (o.teacherName) {
+      const cleanTeacher = o.teacherName.trim().toLowerCase();
+      if (cleanTeacher) {
+        if (activeTeacherNames.has(cleanTeacher)) {
+          teacherSeen.add(cleanTeacher);
+        } else {
+          unmatchedTeacherSeen.add(cleanTeacher);
+        }
+      }
+    }
     const unit = reportingUnit(o.campus, o.section, settings.campuses, settings.new_hargeisa_units);
     const curC = campusMap.get(unit) || {
       campus: unit,
@@ -424,6 +438,7 @@ export async function getHomeOverviewData(
       openActions: openActions.length,
       overdueActions: openActions.filter((a) => a.overdue).length,
       teachersObserved: teacherSeen.size,
+      unmatchedTeachersObserved: unmatchedTeacherSeen.size,
       teachersActive: activeTeachers.length,
       band,
       lessonsSpark: weeklyTrend.map((w) => w.lessons),
