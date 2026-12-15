@@ -6,8 +6,10 @@ import {
   CheckCircle2,
   Copy,
   Laptop,
+  MailCheck,
   MailPlus,
   RefreshCw,
+  Send,
   ShieldBan,
   ShieldCheck,
   UserCog,
@@ -52,6 +54,37 @@ interface InvitationRecord {
   cancelledAt: string | null;
   createdAt: string;
   state: "Pending" | "Accepted" | "Expired" | "Cancelled";
+  lastEmailStatus?: string | null;
+  lastEmailAt?: string | null;
+  lastEmailError?: string | null;
+}
+
+function emailDeliveryPillClass(status: string | null | undefined): string {
+  switch (status) {
+    case "Sent":
+      return "bg-[#EEF6E2] text-[#24400A] border-[#CFE5AE]";
+    case "DeferredNoMailer":
+      return "bg-[#FDF3E1] text-[#8A5300] border-[#F3D9A6]";
+    case "Failed":
+      return "bg-[#FDECEA] text-[#B42318] border-[#F1B7B1]";
+    default:
+      return "bg-[#F5F5F9] text-[#55536B] border-[#E2E1EC]";
+  }
+}
+
+function emailDeliveryLabel(status: string | null | undefined): string {
+  switch (status) {
+    case "Sent":
+      return "Email sent";
+    case "DeferredNoMailer":
+      return "Not sent (no mailer)";
+    case "Failed":
+      return "Email failed";
+    case "Queued":
+      return "Queued";
+    default:
+      return "Not logged";
+  }
 }
 
 function formatNairobi(iso: string | null): string {
@@ -78,6 +111,8 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [invitations, setInvitations] = useState<InvitationRecord[]>([]);
   const [mailerConfigured, setMailerConfigured] = useState<boolean>(true);
+  const [sectionOptions, setSectionOptions] = useState<string[]>([]);
+  const [campusOptions, setCampusOptions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
@@ -110,12 +145,16 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
         users?: UserRecord[];
         invitations?: InvitationRecord[];
         mailerConfigured?: boolean;
+        sectionOptions?: string[];
+        campusOptions?: string[];
         error?: string;
       };
       if (!res.ok) throw new Error(data.error || "Could not load people directory.");
       setUsers(data.users || []);
       setInvitations(data.invitations || []);
       setMailerConfigured(data.mailerConfigured !== false);
+      setSectionOptions(data.sectionOptions || []);
+      setCampusOptions(data.campusOptions || []);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not load people directory.");
     } finally {
@@ -223,6 +262,77 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
     }
   }
 
+  async function sendTestEmail() {
+    setBusy("test_email");
+    setNotice("");
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/people/invitations", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "test_email" }),
+      });
+      const data = (await res.json()) as {
+        emailSent?: boolean;
+        emailStatus?: string;
+        emailError?: string | null;
+        recipientEmail?: string;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || "Could not send test email.");
+      if (data.emailSent) {
+        setNotice(`Test email sent to ${data.recipientEmail}. Check your inbox.`);
+      } else {
+        setErrorMsg(
+          data.emailError || `Test email was not sent (${data.emailStatus || "Deferred"}).`
+        );
+      }
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Test email failed.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function resendAllPending() {
+    setBusy("resend_pending");
+    setNotice("");
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/people/invitations", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "resend_pending" }),
+      });
+      const data = (await res.json()) as {
+        total?: number;
+        sentCount?: number;
+        deferredCount?: number;
+        failedCount?: number;
+        lastError?: string | null;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || "Could not resend pending invitations.");
+      if (!data.total) {
+        setNotice("There are no open pending invitations to resend.");
+      } else if (data.sentCount && !data.failedCount && !data.deferredCount) {
+        setNotice(`Extended and re-sent ${data.sentCount} invitation email(s).`);
+      } else {
+        setErrorMsg(
+          `Processed ${data.total} invitation(s): ${data.sentCount || 0} sent, ${data.deferredCount || 0} deferred, ${data.failedCount || 0} failed.${
+            data.lastError ? ` Reason: ${data.lastError}` : ""
+          }`
+        );
+      }
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not resend pending invitations.");
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function saveUserEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!editingUser) return;
@@ -303,15 +413,26 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          disabled={loading}
-          onClick={load}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
-        >
-          <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
-          Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={busy === "test_email"}
+            onClick={() => void sendTestEmail()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
+          >
+            <MailCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
+            {busy === "test_email" ? "Sending test..." : "Send test email"}
+          </button>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={load}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
+            Refresh
+          </button>
+        </div>
       </div>
 
       {notice ? (
@@ -348,11 +469,11 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
       ) : null}
 
       {!mailerConfigured ? (
-        <div className="rounded-2xl border border-[#F3D9A6] bg-[#FDF9EE] px-4 py-3 text-xs text-[#8A5300] space-y-1">
-          <p className="font-bold">Automatic invitation emails are currently paused</p>
+        <div className="rounded-2xl border border-[#F3D9A6] bg-[#FDF9EE] px-4 py-3 text-xs text-[#8A5300] space-y-1.5">
+          <p className="font-bold">Automatic invitation emails are currently paused (MAILER_URL / MAILER_KEY not set)</p>
           <p>
-            Cloudflare staging does not have the <code>MAILER_URL</code> and <code>MAILER_KEY</code>{" "}
-            secrets configured yet. Invitations still work immediately, and any invited staff member can sign in directly using the sign-in link shown below after inviting (or click Resend once the mailer is linked).
+            Invitations are saved in the dashboard immediately so staff can already sign in using the Google link shown after inviting.
+            To email invitations and reminders automatically via the school Gmail account, deploy the standalone Apps Script mailer (<code>mailer/Code.js</code>), add the <code>MAILER_URL</code> and <code>MAILER_KEY</code> Worker secrets, and click <strong>Send test email</strong> above.
           </p>
         </div>
       ) : null}
@@ -410,21 +531,34 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
             Section
             <input
               type="text"
-              placeholder="e.g. English, Arabic, Somali"
+              list="people-section-options"
+              placeholder="e.g. Lower Primary, Secondary"
               value={section}
               onChange={(e) => setSection(e.target.value)}
               className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal"
             />
+            <datalist id="people-section-options">
+              {sectionOptions.map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
           </label>
           <label className="space-y-1 text-xs font-semibold text-[#18153A]">
             Campus scope
             <input
               type="text"
+              list="people-campus-options"
               placeholder="All or campus name"
               value={campusScope}
               onChange={(e) => setCampusScope(e.target.value)}
               className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal"
             />
+            <datalist id="people-campus-options">
+              <option value="All" />
+              {campusOptions.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
           </label>
           <label className="space-y-1 text-xs font-semibold text-[#18153A]">
             Daily target
@@ -744,9 +878,22 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
 
       {/* Invitations History */}
       <section className="rounded-2xl border border-[#E2E1EC] bg-white p-6 shadow-sm space-y-4">
-        <h3 className="font-serif text-base font-bold text-[#1B1361]">
-          Invitations ({invitations.length})
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="font-serif text-base font-bold text-[#1B1361]">
+            Invitations ({invitations.length})
+          </h3>
+          {invitations.some((inv) => inv.state === "Pending" || inv.state === "Expired") ? (
+            <button
+              type="button"
+              disabled={busy === "resend_pending"}
+              onClick={() => void resendAllPending()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
+            >
+              <Send className="h-3.5 w-3.5" strokeWidth={1.75} />
+              {busy === "resend_pending" ? "Sending..." : "Resend pending emails"}
+            </button>
+          ) : null}
+        </div>
         <div className="overflow-x-auto rounded-xl border border-[#E2E1EC]">
           <table className="w-full text-xs border-collapse">
             <thead className="bg-[#EEEDF7] text-[#1B1361]">
@@ -754,6 +901,7 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                 <th className="p-3 text-left">Invited person</th>
                 <th className="p-3 text-left">Role &amp; section</th>
                 <th className="p-3 text-left">Status</th>
+                <th className="p-3 text-left">Email delivery</th>
                 <th className="p-3 text-left">Expires (EAT)</th>
                 <th className="p-3 text-left">Invited by</th>
                 <th className="p-3 text-right">Actions</th>
@@ -762,7 +910,7 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
             <tbody className="divide-y divide-[#E2E1EC]">
               {invitations.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="p-6 text-center text-[#55536B]">
+                  <td colSpan={7} className="p-6 text-center text-[#55536B]">
                     No invitations sent yet.
                   </td>
                 </tr>
@@ -786,6 +934,25 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                       >
                         {inv.state === "Pending" ? "Invited" : inv.state}
                       </span>
+                    </td>
+                    <td className="p-3">
+                      <span
+                        className={`inline-block rounded-full border px-2.5 py-0.5 font-semibold ${emailDeliveryPillClass(
+                          inv.lastEmailStatus
+                        )}`}
+                      >
+                        {emailDeliveryLabel(inv.lastEmailStatus)}
+                      </span>
+                      {inv.lastEmailAt ? (
+                        <p className="mt-0.5 text-[11px] text-[#55536B]">
+                          {formatNairobi(inv.lastEmailAt)}
+                        </p>
+                      ) : null}
+                      {inv.lastEmailStatus && inv.lastEmailStatus !== "Sent" && inv.lastEmailError ? (
+                        <p className="mt-0.5 max-w-[220px] truncate text-[11px] text-[#8A5300]" title={inv.lastEmailError}>
+                          {inv.lastEmailError}
+                        </p>
+                      ) : null}
                     </td>
                     <td className="p-3 whitespace-nowrap text-[#55536B]">
                       {formatNairobi(inv.expiresAt)}

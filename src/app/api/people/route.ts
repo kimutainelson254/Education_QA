@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { and, desc, gt, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
-import { invitations, sessions, users } from "@/db/schema";
+import { invitations, notificationDeliveryLog, sessions, users } from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
+import { getAllSettings } from "@/lib/settings/store";
 
 export async function GET() {
   const env = await getEnv();
@@ -19,7 +20,7 @@ export async function GET() {
   const db = getDb(env.DB);
   const nowIso = new Date().toISOString();
 
-  const [userRows, inviteRows, sessionRows] = await Promise.all([
+  const [userRows, inviteRows, sessionRows, inviteDeliveryRows, settingsRes] = await Promise.all([
     db.select().from(users).orderBy(desc(users.createdAt)),
     db.select().from(invitations).orderBy(desc(invitations.createdAt)),
     db
@@ -34,7 +35,34 @@ export async function GET() {
       })
       .from(sessions)
       .where(and(isNull(sessions.revokedAt), gt(sessions.expiresAt, nowIso))),
+    db
+      .select({
+        recipientEmail: notificationDeliveryLog.recipientEmail,
+        status: notificationDeliveryLog.status,
+        errorMessage: notificationDeliveryLog.errorMessage,
+        createdAt: notificationDeliveryLog.createdAt,
+        sentAt: notificationDeliveryLog.sentAt,
+      })
+      .from(notificationDeliveryLog)
+      .where(eq(notificationDeliveryLog.reminderType, "invitation_email"))
+      .orderBy(desc(notificationDeliveryLog.createdAt)),
+    getAllSettings(env.DB),
   ]);
+
+  const latestInviteEmailByRecipient = new Map<
+    string,
+    { status: string; errorMessage: string | null; at: string }
+  >();
+  for (const log of inviteDeliveryRows) {
+    const key = log.recipientEmail.trim().toLowerCase();
+    if (!latestInviteEmailByRecipient.has(key)) {
+      latestInviteEmailByRecipient.set(key, {
+        status: log.status,
+        errorMessage: log.errorMessage,
+        at: log.sentAt || log.createdAt,
+      });
+    }
+  }
 
   const devicesByUser: Record<
     string,
@@ -61,12 +89,21 @@ export async function GET() {
     if (inv.acceptedAt) inviteState = "Accepted";
     else if (inv.cancelledAt) inviteState = "Cancelled";
     else if (inv.expiresAt <= nowIso) inviteState = "Expired";
-    return { ...inv, state: inviteState };
+    const latestEmail = latestInviteEmailByRecipient.get(inv.email.trim().toLowerCase());
+    return {
+      ...inv,
+      state: inviteState,
+      lastEmailStatus: latestEmail?.status || null,
+      lastEmailAt: latestEmail?.at || null,
+      lastEmailError: latestEmail?.errorMessage || null,
+    };
   });
 
   return NextResponse.json({
     users: normalizedUsers,
     invitations: normalizedInvites,
     mailerConfigured: Boolean(env.MAILER_URL && env.MAILER_KEY),
+    sectionOptions: settingsRes.values.sections || [],
+    campusOptions: (settingsRes.values.campuses || []).map((c) => c.name),
   });
 }

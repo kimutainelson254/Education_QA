@@ -14,27 +14,16 @@ import {
   workplans,
 } from "@/db/schema";
 import type { QuasoEnv } from "@/lib/env";
-import { formatDateDMY } from "@/lib/qa/date-format";
 import { addDaysIso, todayNairobiIso, weekStartFor } from "@/lib/qa/rules";
 import { getAllSettings } from "@/lib/settings/store";
+import {
+  buildInvitationEmailContent,
+  buildSignedMailerPayload,
+  parseMailerResponse,
+} from "./mailer";
 import { buildEmailDispatches, evaluateDueReminders } from "./rules";
 
 const DEFAULT_BASE_URL = "https://quaso-dashboard-staging.kimutainelson254.workers.dev";
-
-async function signMailerBody(secret: string, bodyText: string): Promise<string> {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    "raw",
-    enc.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(bodyText));
-  return Array.from(new Uint8Array(sig))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
 
 export async function getOrCreateUserPrefs(d1: D1Database, userEmail: string) {
   const db = getDb(d1);
@@ -357,27 +346,29 @@ export async function deliverEmailJob(
     return;
   }
 
-  const payloadStr = JSON.stringify({
-    to: job.recipientEmail,
-    subject: job.subject,
-    htmlBody: job.htmlBody || "",
-    textBody: job.textBody || "",
-    sentAt: nowIso,
-  });
-  const sig = await signMailerBody(env.MAILER_KEY, payloadStr);
-
   try {
+    const signed = await buildSignedMailerPayload(env.MAILER_KEY, {
+      to: job.recipientEmail,
+      subject: job.subject,
+      htmlBody: job.htmlBody || "",
+      textBody: job.textBody || "",
+      sentAt: nowIso,
+    });
+
     const res = await fetch(env.MAILER_URL, {
       method: "POST",
+      redirect: "follow",
       headers: {
         "Content-Type": "application/json",
         "X-Mailer-Key": env.MAILER_KEY,
-        "X-ELM-Signature": sig,
+        "X-ELM-Signature": signed.sig,
       },
-      body: payloadStr,
+      body: signed.payloadStr,
     });
-    if (!res.ok) {
-      throw new Error(`Mailer returned HTTP ${res.status}`);
+    const rawText = await res.text();
+    const parsed = parseMailerResponse(res.status, res.headers.get("content-type"), rawText);
+    if (!parsed.ok) {
+      throw new Error(parsed.error || `Mailer returned HTTP ${res.status}.`);
     }
     if (logId) {
       await db
@@ -446,14 +437,6 @@ export async function getUserNotificationsAndStatus(
   };
 }
 
-function escapeHtml(raw: string): string {
-  return raw
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 /**
  * Sends (or logs as DeferredNoMailer / Failed) a Google sign-in invitation email
  * so People & Access can immediately tell the HOD whether the invite email went out.
@@ -467,6 +450,8 @@ export async function sendInvitationEmail(
     role: string;
     section?: string | null;
     sectionHead?: boolean;
+    campusScope?: string | null;
+    dailyTarget?: number | null;
     expiresAt: string;
     signInUrl: string;
     invitedByEmail: string;
@@ -481,38 +466,18 @@ export async function sendInvitationEmail(
   const eatDate = todayNairobiIso();
   const logId = crypto.randomUUID();
   const recipientEmail = params.recipientEmail.trim().toLowerCase();
-  const expiresLabel = formatDateDMY(params.expiresAt.slice(0, 10));
-  const roleLabel = `${params.role}${params.sectionHead ? " · Section Head" : ""}${
-    params.section ? ` (${params.section})` : ""
-  }`;
-
-  const subject = "Invitation to ELM International Schools QA Dashboard";
-  const textBody = [
-    `Hello ${params.recipientName},`,
-    "",
-    `You have been invited by ${params.invitedByEmail} to join the ELM International Schools Quality Assurance Dashboard as ${roleLabel}.`,
-    "",
-    `Sign in with your Google account (${recipientEmail}) using this link:`,
-    params.signInUrl,
-    "",
-    `This invitation expires on ${expiresLabel}. Make sure you choose ${recipientEmail} on the Google sign-in screen.`,
-  ].join("\n");
-
-  const htmlBody = `
-    <div style="font-family:Arial,Helvetica,sans-serif;color:#18153A;max-width:560px;line-height:1.5">
-      <h2 style="color:#1B1361;margin-bottom:8px">ELM International Schools · Quality Assurance Department</h2>
-      <p>Hello ${escapeHtml(params.recipientName)},</p>
-      <p>You have been invited to join the <strong>ELM QA Dashboard</strong> as <strong>${escapeHtml(roleLabel)}</strong>.</p>
-      <p style="margin:20px 0">
-        <a href="${escapeHtml(params.signInUrl)}" style="background:#1B1361;color:#FFFFFF;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block">
-          Sign in with Google
-        </a>
-      </p>
-      <p style="font-size:13px;color:#55536B">
-        Sign in using your Google account <strong>${escapeHtml(recipientEmail)}</strong>. This invitation expires on <strong>${escapeHtml(expiresLabel)}</strong>.
-      </p>
-    </div>
-  `.trim();
+  const { subject, textBody, htmlBody } = buildInvitationEmailContent({
+    recipientEmail,
+    recipientName: params.recipientName,
+    role: params.role,
+    section: params.section,
+    sectionHead: params.sectionHead,
+    campusScope: params.campusScope,
+    dailyTarget: params.dailyTarget,
+    expiresAt: params.expiresAt,
+    signInUrl: params.signInUrl,
+    invitedByEmail: params.invitedByEmail,
+  });
 
   await db.insert(notificationDeliveryLog).values({
     id: logId,
@@ -547,6 +512,81 @@ export async function sendInvitationEmail(
     return { emailSent: true, emailStatus: "Sent", emailError: null };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Email delivery failed.";
+    return { emailSent: false, emailStatus: "Failed", emailError: msg };
+  }
+}
+
+export async function sendTestMailerEmail(
+  env: QuasoEnv,
+  recipientEmail: string,
+  recipientName: string,
+  dashboardOrigin: string
+): Promise<{
+  emailSent: boolean;
+  emailStatus: "Sent" | "DeferredNoMailer" | "Failed";
+  emailError: string | null;
+}> {
+  const db = getDb(env.DB);
+  const nowIso = new Date().toISOString();
+  const eatDate = todayNairobiIso();
+  const logId = crypto.randomUUID();
+  const email = recipientEmail.trim().toLowerCase();
+
+  const subject = "ELM QA Dashboard · Mailer Connection Test";
+  const textBody = [
+    `Hello ${recipientName},`,
+    "",
+    "This is a live test email from the ELM International Schools QA Dashboard.",
+    "Your Apps Script Mailer connection is working and ready to send staff invitations and reminders.",
+    "",
+    `Dashboard: ${dashboardOrigin}`,
+  ].join("\n");
+  const htmlBody = `
+    <div style="font-family:Arial,Helvetica,sans-serif;color:#18153A;max-width:560px;border:1px solid #E2E1EC;border-radius:12px;overflow:hidden">
+      <div style="background:#1B1361;color:#FFFFFF;padding:16px 20px;font-weight:bold">
+        ELM International Schools · Mailer Test
+      </div>
+      <div style="padding:20px;line-height:1.6;font-size:14px">
+        <p style="margin-top:0">Hello <strong>${recipientName.replace(/</g, "&lt;")}</strong>,</p>
+        <p>Your Apps Script Mailer connection is active and ready to send Google sign-in invitations and automated QA reminders.</p>
+        <p style="font-size:12px;color:#55536B">Origin: ${dashboardOrigin.replace(/</g, "&lt;")}</p>
+      </div>
+    </div>
+  `.trim();
+
+  await db.insert(notificationDeliveryLog).values({
+    id: logId,
+    dedupeKey: `${eatDate}:mailer_test:${email}:${Date.now()}:${logId.slice(0, 6)}`,
+    recipientEmail: email,
+    channel: "email",
+    reminderType: "mailer_test",
+    eatDate,
+    priority: 1,
+    status: "Queued",
+    attempts: 0,
+    createdAt: nowIso,
+  });
+
+  if (!env.MAILER_URL || !env.MAILER_KEY) {
+    const reason = "MAILER_URL and MAILER_KEY Worker secrets are not configured yet.";
+    await db
+      .update(notificationDeliveryLog)
+      .set({ status: "DeferredNoMailer", errorMessage: reason, attempts: 1 })
+      .where(eq(notificationDeliveryLog.id, logId));
+    return { emailSent: false, emailStatus: "DeferredNoMailer", emailError: reason };
+  }
+
+  try {
+    await deliverEmailJob(env, {
+      deliveryLogId: logId,
+      recipientEmail: email,
+      subject,
+      htmlBody,
+      textBody,
+    });
+    return { emailSent: true, emailStatus: "Sent", emailError: null };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Test email failed.";
     return { emailSent: false, emailStatus: "Failed", emailError: msg };
   }
 }

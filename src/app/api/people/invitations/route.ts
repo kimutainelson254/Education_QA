@@ -8,7 +8,7 @@ import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { USER_ROLES } from "@/lib/settings/defaults";
 import { getSettingValue } from "@/lib/settings/store";
-import { sendInvitationEmail } from "@/lib/notifications/service";
+import { sendInvitationEmail, sendTestMailerEmail } from "@/lib/notifications/service";
 
 const CreateInviteSchema = z.object({
   email: z.string().trim().email("Enter a valid Google email address.").transform((v) => v.toLowerCase()),
@@ -20,10 +20,22 @@ const CreateInviteSchema = z.object({
   dailyTarget: z.coerce.number().int().min(0).max(20).optional(),
 });
 
-const UpdateInviteSchema = z.object({
-  id: z.string().trim().min(1),
-  action: z.enum(["resend", "cancel"]),
-});
+const UpdateInviteSchema = z.discriminatedUnion("action", [
+  z.object({
+    id: z.string().trim().min(1),
+    action: z.enum(["resend", "cancel"]),
+  }),
+  z.object({
+    action: z.literal("resend_pending"),
+  }),
+  z.object({
+    action: z.literal("test_email"),
+  }),
+]);
+
+function buildInviteSignInUrl(origin: string, email: string): string {
+  return `${origin}/api/auth/google?login_hint=${encodeURIComponent(email.trim().toLowerCase())}`;
+}
 
 export async function POST(request: NextRequest) {
   const env = await getEnv();
@@ -136,7 +148,7 @@ export async function POST(request: NextRequest) {
     },
   });
 
-  const signInUrl = `${new URL(request.url).origin}/api/auth/google`;
+  const signInUrl = buildInviteSignInUrl(new URL(request.url).origin, data.email);
   const delivery = await sendInvitationEmail(env, {
     invitationId: invId,
     recipientEmail: data.email,
@@ -144,6 +156,8 @@ export async function POST(request: NextRequest) {
     role: data.role,
     section: data.section || null,
     sectionHead: data.sectionHead,
+    campusScope: data.campusScope || null,
+    dailyTarget,
     expiresAt,
     signInUrl,
     invitedByEmail: auth.user.email,
@@ -183,7 +197,103 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Invalid invitation update." }, { status: 400 });
   }
 
+  const origin = new URL(request.url).origin;
+
+  if (parsed.data.action === "test_email") {
+    const testDelivery = await sendTestMailerEmail(env, auth.user.email, auth.user.name, origin);
+    return NextResponse.json({
+      ok: true,
+      emailSent: testDelivery.emailSent,
+      emailStatus: testDelivery.emailStatus,
+      emailError: testDelivery.emailError,
+      recipientEmail: auth.user.email,
+    });
+  }
+
   const db = getDb(env.DB);
+  const now = new Date();
+  const nowIso = now.toISOString();
+
+  if (parsed.data.action === "resend_pending") {
+    const openInvites = await db
+      .select()
+      .from(invitations)
+      .where(and(isNull(invitations.acceptedAt), isNull(invitations.cancelledAt)));
+
+    if (openInvites.length === 0) {
+      return NextResponse.json({
+        ok: true,
+        total: 0,
+        sentCount: 0,
+        deferredCount: 0,
+        failedCount: 0,
+        lastError: null,
+      });
+    }
+
+    const thresholds = await getSettingValue(env.DB, "thresholds");
+    const nextExpiry = new Date(
+      now.getTime() + (thresholds.inviteExpiryDays || 7) * 24 * 60 * 60 * 1000
+    ).toISOString();
+
+    let sentCount = 0;
+    let deferredCount = 0;
+    let failedCount = 0;
+    let lastError: string | null = null;
+
+    for (const inv of openInvites) {
+      await db
+        .update(invitations)
+        .set({ expiresAt: nextExpiry, cancelledAt: null })
+        .where(eq(invitations.id, inv.id));
+
+      const signInUrl = buildInviteSignInUrl(origin, inv.email);
+      const delivery = await sendInvitationEmail(env, {
+        invitationId: inv.id,
+        recipientEmail: inv.email,
+        recipientName: inv.name,
+        role: inv.role,
+        section: inv.section,
+        sectionHead: inv.sectionHead,
+        campusScope: inv.campusScope,
+        dailyTarget: inv.dailyTarget,
+        expiresAt: nextExpiry,
+        signInUrl,
+        invitedByEmail: auth.user.email,
+      });
+
+      if (delivery.emailSent) sentCount++;
+      else if (delivery.emailStatus === "DeferredNoMailer") deferredCount++;
+      else failedCount++;
+      if (delivery.emailError) lastError = delivery.emailError;
+    }
+
+    await recordAudit(env.DB, {
+      actorUserId: auth.user.id,
+      actorEmail: auth.user.email,
+      action: "invites_bulk_resent",
+      entityType: "invitation",
+      entityId: "bulk",
+      newValue: {
+        total: openInvites.length,
+        sentCount,
+        deferredCount,
+        failedCount,
+        expiresAt: nextExpiry,
+      },
+    });
+
+    return NextResponse.json({
+      ok: true,
+      total: openInvites.length,
+      sentCount,
+      deferredCount,
+      failedCount,
+      lastError,
+      expiresAt: nextExpiry,
+    });
+  }
+
   const rows = await db
     .select()
     .from(invitations)
@@ -196,9 +306,6 @@ export async function PATCH(request: NextRequest) {
   if (inv.acceptedAt) {
     return NextResponse.json({ error: "This invitation was already accepted." }, { status: 409 });
   }
-
-  const now = new Date();
-  const nowIso = now.toISOString();
 
   if (parsed.data.action === "cancel") {
     await db
@@ -238,7 +345,7 @@ export async function PATCH(request: NextRequest) {
     newValue: { email: inv.email, expiresAt: nextExpiry },
   });
 
-  const signInUrl = `${new URL(request.url).origin}/api/auth/google`;
+  const signInUrl = buildInviteSignInUrl(origin, inv.email);
   const delivery = await sendInvitationEmail(env, {
     invitationId: inv.id,
     recipientEmail: inv.email,
@@ -246,6 +353,8 @@ export async function PATCH(request: NextRequest) {
     role: inv.role,
     section: inv.section,
     sectionHead: inv.sectionHead,
+    campusScope: inv.campusScope,
+    dailyTarget: inv.dailyTarget,
     expiresAt: nextExpiry,
     signInUrl,
     invitedByEmail: auth.user.email,

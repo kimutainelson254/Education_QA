@@ -20,9 +20,13 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  const reqUrl = new URL(request.url);
+  const rawHint = (reqUrl.searchParams.get("login_hint") || "").trim().toLowerCase();
+  const loginHint = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawHint) ? rawHint : undefined;
+
   const state = generateRandomBase64Url(24);
   const codeVerifier = generateRandomBase64Url(32);
-  const origin = new URL(request.url).origin;
+  const origin = reqUrl.origin;
   const redirectUri = `${origin}/api/auth/callback/google`;
 
   const authUrl = await buildGoogleAuthUrl({
@@ -30,6 +34,7 @@ export async function GET(request: NextRequest) {
     redirectUri,
     state,
     codeVerifier,
+    loginHint,
   });
 
   const isHttps = origin.startsWith("https://");

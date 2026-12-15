@@ -31,6 +31,7 @@ export async function buildGoogleAuthUrl(params: {
   redirectUri: string;
   state: string;
   codeVerifier: string;
+  loginHint?: string;
 }): Promise<string> {
   const clientId = params.clientId.trim();
   if (!clientId || clientId.startsWith("GOCSPX-")) {
@@ -46,6 +47,9 @@ export async function buildGoogleAuthUrl(params: {
   url.searchParams.set("code_challenge", codeChallenge);
   url.searchParams.set("code_challenge_method", "S256");
   url.searchParams.set("prompt", "select_account");
+  if (params.loginHint) {
+    url.searchParams.set("login_hint", params.loginHint);
+  }
   return url.toString();
 }
 

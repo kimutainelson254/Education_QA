@@ -11,7 +11,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/lib/sheets/__tests__/normalize.test.ts src/lib/auth/__tests__/phase3.test.ts src/lib/qa/__tests__/rules.test.ts",
+    "test": "node --test src/lib/sheets/__tests__/normalize.test.ts src/lib/auth/__tests__/phase3.test.ts src/lib/qa/__tests__/rules.test.ts src/lib/notifications/__tests__/mailer.test.ts",
     "test:e2e": "node tests/e2e/verify-phase8.mjs",
     "verify:predeploy": "npm test && npm run typecheck",
     "db:generate": "drizzle-kit generate",

@@ -23,6 +23,8 @@
 .dev.vars.*
 *.pem
 *.key
+**/.clasprc.json
+mailer/.clasp.json
 
 # Staff & Sheet exports (must never be committed)
 /exports/
