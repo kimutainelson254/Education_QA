@@ -70,7 +70,6 @@ export const DEFAULT_ROLE_PERMS: Record<UserRole, string[]> = {
   QUASO: ["reports", "lesson.observation", "observers", "workplan"],
   "Data Analyst": ["analyst", "analyst.upload", "teachers", "observers", "all.observations", "workplan"],
   "Education Manager": [
-    "analyst",
     "teachers",
     "observers",
     "all.observations",

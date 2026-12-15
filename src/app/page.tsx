@@ -21,7 +21,8 @@ async function OverviewStream({
   period?: string;
 }) {
   const overview = await getHomeOverviewData(db, user, perms, period);
-  return <HomeOverview userName={user.name} data={overview} />;
+  const canObserve = user.role !== "Data Analyst";
+  return <HomeOverview userName={user.name} data={overview} canObserve={canObserve} />;
 }
 
 export const dynamic = "force-dynamic";

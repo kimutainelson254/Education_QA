@@ -39,7 +39,7 @@ test("computeUserPermissions assigns role and section-head permissions accuratel
     sectionHead: false,
     status: "Active",
   });
-  assert.equal(em.has("analyst"), true);
+  assert.equal(em.has("analyst"), false);
   assert.equal(em.has("observers"), true);
   assert.equal(em.has("all.observations"), true);
   assert.equal(em.has("tracker"), false);

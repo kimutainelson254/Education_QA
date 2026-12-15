@@ -17,10 +17,11 @@ export default async function ObservationsPage() {
 
   const perms = await getUserPermissions(env.DB, user);
   const canObserve =
-    perms.has("lesson.observation") ||
-    perms.has("all.observations") ||
     user.role === "HOD" ||
-    user.role === "Education Manager";
+    (user.role !== "Data Analyst" &&
+      (perms.has("lesson.observation") ||
+        perms.has("all.observations") ||
+        user.role === "Education Manager"));
 
   return (
     <AppShell user={user} perms={Array.from(perms)}>

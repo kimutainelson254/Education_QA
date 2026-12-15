@@ -101,7 +101,10 @@ export function AppShell({
 
   const permSet = new Set(perms);
   const canReports = permSet.has("reports") || user.role === "HOD";
-  const canObserve = permSet.has("lesson.observation") || permSet.has("all.observations") || user.role === "HOD";
+  const canObserve =
+    user.role === "HOD" ||
+    (user.role !== "Data Analyst" &&
+      (permSet.has("lesson.observation") || permSet.has("all.observations")));
   const canMonthly = canReports || permSet.has("tracker");
   const canTeachers = permSet.has("teachers") || user.role === "HOD";
   const canObservers = permSet.has("observers") || user.role === "HOD";
@@ -113,7 +116,7 @@ export function AppShell({
     permSet.has("analyst.upload") ||
     permSet.has("tracker") ||
     user.role === "HOD";
-  const canEmReport = user.role === "HOD" || user.role === "Education Manager";
+  const canEmReport = user.role === "HOD";
   const canVerify = user.role === "HOD" && permSet.has("verify");
 
   const navGroups = [

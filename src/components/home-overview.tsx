@@ -48,9 +48,11 @@ const DAILY_DRAFT_KEY = "quaso_daily_draft_v1";
 export function HomeOverview({
   userName,
   data,
+  canObserve = true,
 }: {
   userName: string;
   data: HomeOverviewData;
+  canObserve?: boolean;
 }) {
   const [trendMetric, setTrendMetric] = useState<"avgPct" | "lessons">("avgPct");
   const [draftCampus, setDraftCampus] = useState<string | null>(null);
@@ -142,7 +144,7 @@ export function HomeOverview({
           deltaPositive={data.fromDate ? data.kpi.lessons >= data.kpi.lessonsPrev : true}
           icon={Eye}
           sparkValues={data.kpi.lessonsSpark}
-          href="/observations"
+          href={canObserve ? "/observations" : "/people/observers"}
         />
         <KpiSparkCard
           accentColor="#8BBD42"
@@ -158,7 +160,7 @@ export function HomeOverview({
           }
           icon={Award}
           sparkValues={data.kpi.scoreSpark}
-          href="/observations"
+          href={canObserve ? "/observations" : "/people/observers"}
         />
         <KpiSparkCard
           accentColor="#C9A227"
@@ -176,7 +178,7 @@ export function HomeOverview({
           }
           icon={Flag}
           sparkValues={data.kpi.redSpark}
-          href="/observations?band=red"
+          href={canObserve ? "/observations?band=red" : "/people/observers?tab=charts"}
         />
         <KpiSparkCard
           accentColor="#B42318"
@@ -614,12 +616,14 @@ export function HomeOverview({
                     ? "Show fewer"
                     : `Show more (${filteredRecent.length - 6} more)`}
                 </button>
-                <Link
-                  href="/observations"
-                  className="font-semibold text-[#1B1361] hover:underline inline-flex items-center gap-1"
-                >
-                  Explore all observations <ArrowRight className="h-3 w-3" strokeWidth={2} />
-                </Link>
+                {canObserve ? (
+                  <Link
+                    href="/observations"
+                    className="font-semibold text-[#1B1361] hover:underline inline-flex items-center gap-1"
+                  >
+                    Explore all observations <ArrowRight className="h-3 w-3" strokeWidth={2} />
+                  </Link>
+                ) : null}
               </div>
             ) : null}
           </div>

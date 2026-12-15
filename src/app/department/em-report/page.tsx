@@ -14,8 +14,8 @@ export default async function EmReportPage() {
   if (!user) redirect("/");
 
   const perms = await getUserPermissions(env.DB, user);
-  const canView = user.role === "HOD" || user.role === "Education Manager";
-  const canEdit = user.role === "HOD" || user.role === "Education Manager";
+  const canView = user.role === "HOD";
+  const canEdit = user.role === "HOD";
 
   return (
     <AppShell user={user} perms={Array.from(perms)}>
@@ -25,7 +25,7 @@ export default async function EmReportPage() {
         <div className="rounded-2xl border border-[#F1B7B1] bg-[#FDECEA] p-6 text-sm text-[#B42318] flex items-center gap-3">
           <ShieldAlert className="h-5 w-5 shrink-0" strokeWidth={1.75} />
           <span>
-            Education Manager Report is restricted to the Head of QA and the Education Manager.
+            Education Manager Report is restricted to the Head of QA.
           </span>
         </div>
       )}

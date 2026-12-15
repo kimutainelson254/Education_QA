@@ -13,10 +13,11 @@ export async function GET(request: NextRequest) {
   if ("response" in auth) return auth.response;
 
   const canObserve =
-    auth.perms.has("lesson.observation") ||
-    auth.perms.has("all.observations") ||
     auth.user.role === "HOD" ||
-    auth.user.role === "Education Manager";
+    (auth.user.role !== "Data Analyst" &&
+      (auth.perms.has("lesson.observation") ||
+        auth.perms.has("all.observations") ||
+        auth.user.role === "Education Manager"));
   if (!canObserve) {
     return NextResponse.json(
       { error: "Your account does not have permission to view lesson observations." },

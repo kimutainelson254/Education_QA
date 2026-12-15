@@ -53,24 +53,6 @@ export function KpiSparkCard({
   href?: string;
 }) {
   const isHero = variant === "hero";
-  const strokeColor = isHero
-    ? "#C9A227"
-    : deltaPositive === false
-      ? "#B42318"
-      : "#1B1361";
-
-  const pts =
-    sparkValues.length >= 2
-      ? sparkValues
-      : [45, 58, 52, 68, 63, 76];
-  const min = Math.min(...pts);
-  const max = Math.max(...pts);
-  const span = max - min || 1;
-  const coords = pts.map((v, i) => {
-    const x = (i / (pts.length - 1)) * 78 + 2;
-    const y = 30 - ((v - min) / span) * 24;
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  });
 
   const inner = (
     <SpotlightCard variant={variant} className="p-5 h-full">
@@ -82,17 +64,6 @@ export function KpiSparkCard({
         >
           <Icon className="h-4.5 w-4.5" strokeWidth={1.75} />
         </div>
-
-        <svg width="82" height="34" viewBox="0 0 82 34" aria-hidden="true" className="shrink-0">
-          <polyline
-            fill="none"
-            stroke={strokeColor}
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            points={coords.join(" ")}
-          />
-        </svg>
       </div>
 
       <div className="mt-4">

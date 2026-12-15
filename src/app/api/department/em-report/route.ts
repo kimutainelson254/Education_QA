@@ -22,11 +22,10 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuthorizedUser(env.DB);
   if ("response" in auth) return auth.response;
 
-  const allowed =
-    auth.user.role === "HOD" || auth.user.role === "Education Manager";
+  const allowed = auth.user.role === "HOD";
   if (!allowed) {
     return NextResponse.json(
-      { error: "Access restricted to Head of QA and Education Manager." },
+      { error: "Access restricted to the Head of QA." },
       { status: 403 }
     );
   }
@@ -52,9 +51,9 @@ export async function POST(request: NextRequest) {
   const auth = await requireAuthorizedUser(env.DB);
   if ("response" in auth) return auth.response;
 
-  if (auth.user.role !== "HOD" && auth.user.role !== "Education Manager") {
+  if (auth.user.role !== "HOD") {
     return NextResponse.json(
-      { error: "Only the Head of QA or Education Manager can save EM payloads." },
+      { error: "Only the Head of QA can save EM report payloads." },
       { status: 403 }
     );
   }
