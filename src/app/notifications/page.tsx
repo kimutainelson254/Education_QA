@@ -13,11 +13,11 @@ export default async function NotificationsPage() {
   if (!user) redirect("/");
 
   const perms = await getUserPermissions(env.DB, user);
-  const isHod = user.role === "HOD" || perms.has("tracker");
+  const isHod = user.role === "HOD";
 
   return (
     <AppShell user={user} perms={Array.from(perms)}>
-      <NotificationsWorkspace isHod={isHod} />
+      <NotificationsWorkspace isHod={isHod} userRole={user.role} />
     </AppShell>
   );
 }

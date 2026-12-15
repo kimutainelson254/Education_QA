@@ -199,6 +199,8 @@ test("Phase 6 reminder rules respect holidays/weekends, prioritise under quota, 
     users: [
       { id: "u1", email: "demo.quaso@example.org", name: "DEMO TEST Officer", role: "QUASO", status: "Active" },
       { id: "u2", email: "demo.hod@example.org", name: "DEMO TEST HOD", role: "HOD", status: "Active" },
+      { id: "u3", email: "demo.analyst@example.org", name: "DEMO TEST Analyst", role: "Data Analyst", status: "Active" },
+      { id: "u4", email: "demo.em@example.org", name: "DEMO TEST EM", role: "Education Manager", status: "Active" },
     ],
     dailyTodayEmails: new Set(),
     weeklyPeriodKeys: new Set(),
@@ -224,6 +226,8 @@ test("Phase 6 reminder rules respect holidays/weekends, prioritise under quota, 
   const daily30m = satRes.candidates.find((c) => c.type === "daily_missing");
   assert.ok(daily30m);
   assert.ok(daily30m.title.includes("30 minutes (8:30 PM EAT)"));
+  assert.equal(satRes.candidates.some((c) => c.recipientEmail === "demo.analyst@example.org" && c.type === "daily_missing"), false);
+  assert.equal(satRes.candidates.some((c) => c.recipientEmail === "demo.em@example.org"), false);
   assert.ok(satRes.candidates.some((c) => c.type === "action_overdue"));
   assert.ok(satRes.candidates.some((c) => c.type === "hod_late_digest"));
 
@@ -234,6 +238,7 @@ test("Phase 6 reminder rules respect holidays/weekends, prioritise under quota, 
     actionOverdueDays: 14,
     users: [
       { id: "u1", email: "demo.quaso@example.org", name: "DEMO TEST Officer", role: "QUASO", status: "Active" },
+      { id: "u3", email: "demo.analyst@example.org", name: "DEMO TEST Analyst", role: "Data Analyst", status: "Active" },
     ],
     dailyTodayEmails: new Set(),
     weeklyPeriodKeys: new Set(),
@@ -245,6 +250,11 @@ test("Phase 6 reminder rules respect holidays/weekends, prioritise under quota, 
   assert.ok(
     thuWeekly.candidates.some(
       (c) => c.type === "weekly_due" && c.title.includes("30 minutes (1:30 PM EAT)")
+    )
+  );
+  assert.ok(
+    thuWeekly.candidates.some(
+      (c) => c.recipientEmail === "demo.analyst@example.org" && c.type === "weekly_due" && c.link === "/department/analyst"
     )
   );
 

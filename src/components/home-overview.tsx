@@ -49,15 +49,36 @@ export function HomeOverview({
   userName,
   data,
   canObserve = true,
+  greeting = "Good morning",
 }: {
   userName: string;
   data: HomeOverviewData;
   canObserve?: boolean;
+  greeting?: string;
 }) {
   const [trendMetric, setTrendMetric] = useState<"avgPct" | "lessons">("avgPct");
   const [draftCampus, setDraftCampus] = useState<string | null>(null);
   const [obsGroupFilter, setObsGroupFilter] = useState<string>("All");
   const [showAllRecent, setShowAllRecent] = useState(false);
+  const [liveGreeting, setLiveGreeting] = useState(greeting);
+
+  useEffect(() => {
+    try {
+      const hourStr = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Africa/Nairobi",
+        hour: "numeric",
+        hour12: false,
+      }).format(new Date());
+      const hr = Number(hourStr);
+      if (Number.isFinite(hr)) {
+        setLiveGreeting(
+          hr >= 5 && hr < 12 ? "Good morning" : hr >= 12 && hr < 17 ? "Good afternoon" : "Good evening"
+        );
+      }
+    } catch {
+      // keep server-rendered EAT greeting
+    }
+  }, []);
 
   useEffect(() => {
     try {
@@ -105,7 +126,7 @@ export function HomeOverview({
       <FadeSection className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#1B1361] tracking-tight">
-            Welcome back, {userName.split(" ")[0]}
+            {liveGreeting}, {userName.split(" ")[0]}
           </h1>
           <p className="text-sm text-[#55536B] mt-0.5">
             {data.scope === "all"

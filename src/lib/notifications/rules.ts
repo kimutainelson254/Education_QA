@@ -51,6 +51,8 @@ export interface ReminderSnapshotInput {
   dailyTodayEmails: Set<string>;
   weeklyPeriodKeys: Set<string>; // `${email}:${weekStart}`
   monthlyPeriodKeys: Set<string>; // `${email}:${month}`
+  analystWeeklyPeriods?: Set<string>; // `${weekStart}` uploaded in analyst_reports
+  analystMonthlyPeriods?: Set<string>; // `${month}` uploaded in analyst_reports
   nextWeekWorkplanEmails: Set<string>;
   openActions: Array<{
     id: string;
@@ -140,6 +142,7 @@ export function evaluateDueReminders(
   const activeTeam = input.users.filter((u) => u.status === "Active");
   const hods = activeTeam.filter((u) => u.role === "HOD");
   const quasoStaff = activeTeam.filter((u) => u.role === "QUASO" || u.role === "HOD");
+  const analystStaff = activeTeam.filter((u) => u.role === "Data Analyst");
   const emailByName = new Map<string, string>();
   for (const u of activeTeam) {
     emailByName.set(u.name.trim().toLowerCase(), u.email.trim().toLowerCase());
@@ -234,6 +237,61 @@ export function evaluateDueReminders(
         });
       }
     }
+
+    // Data Analyst weekly reminders (Weekly upload only; never daily)
+    const analystWeekly = input.analystWeeklyPeriods ?? new Set<string>();
+    for (const u of analystStaff) {
+      const email = u.email.trim().toLowerCase();
+      if (
+        (forceRun || (schoolDay && eatHour >= (r.weeklyReminderHourEat || 9))) &&
+        dow === 3 &&
+        !analystWeekly.has(curWeekStart)
+      ) {
+        candidates.push({
+          dedupeItemKey: `analyst_weekly_due:${curWeekStart}`,
+          recipientEmail: email,
+          recipientName: u.name,
+          recipientId: u.id,
+          type: "weekly_due",
+          title: "Weekly analysis upload due tomorrow (Thu 1:30 PM EAT)",
+          body: `Week ${formatDateDMY(curWeekStart)} ends today (Wednesday). Upload your Weekly Data Analyst report before 1:30 PM EAT on Thursday.`,
+          link: "/department/analyst",
+          priority: 2,
+        });
+      }
+      if (
+        (forceRun || (dow === 4 && !isHoliday && eatMins >= 13 * 60 && eatMins < 13 * 60 + 30)) &&
+        !analystWeekly.has(prevWeekStart)
+      ) {
+        candidates.push({
+          dedupeItemKey: `analyst_weekly_30m:${prevWeekStart}`,
+          recipientEmail: email,
+          recipientName: u.name,
+          recipientId: u.id,
+          type: "weekly_due",
+          title: "Weekly analysis upload due in 30 minutes (1:30 PM EAT)",
+          body: `30 minutes remaining to upload your Weekly Data Analyst report for week starting ${formatDateDMY(prevWeekStart)} before 1:30 PM EAT.`,
+          link: "/department/analyst",
+          priority: 1,
+        });
+      }
+      const weeklyPastDueWindow =
+        (dow === 4 && !isHoliday && eatMins >= 13 * 60 + 30) ||
+        (schoolDay && dow !== 3 && eatHour >= (r.weeklyReminderHourEat || 9));
+      if ((forceRun || weeklyPastDueWindow) && !analystWeekly.has(prevWeekStart)) {
+        candidates.push({
+          dedupeItemKey: `analyst_weekly_overdue:${prevWeekStart}`,
+          recipientEmail: email,
+          recipientName: u.name,
+          recipientId: u.id,
+          type: "weekly_overdue",
+          title: `Overdue weekly analysis upload (${formatDateDMY(prevWeekStart)})`,
+          body: `Your Weekly Data Analyst report for week starting ${formatDateDMY(prevWeekStart)} passed the Thursday 1:30 PM EAT deadline.`,
+          link: "/department/analyst",
+          priority: 1,
+        });
+      }
+    }
   }
 
   // 3. Monthly report due (end of month) + 30-min reminder on 1st at 13:30 EAT (deadline 14:00 EAT) + overdue
@@ -288,6 +346,61 @@ export function evaluateDueReminders(
           title: `Overdue monthly report (${prevMonth})`,
           body: `Your monthly QA report for ${prevMonth} passed the 1st-of-month 2:00 PM EAT deadline. Submit it as soon as possible.`,
           link: "/reports/monthly",
+          priority: 1,
+        });
+      }
+    }
+
+    // Data Analyst monthly reminders (Monthly upload only)
+    const analystMonthly = input.analystMonthlyPeriods ?? new Set<string>();
+    for (const u of analystStaff) {
+      const email = u.email.trim().toLowerCase();
+      if (
+        (forceRun || (schoolDay && eatHour >= (r.monthlyReminderHourEat || 9))) &&
+        isEndOfMonthWindow(eatDate) &&
+        !analystMonthly.has(curMonth)
+      ) {
+        candidates.push({
+          dedupeItemKey: `analyst_monthly_due:${curMonth}`,
+          recipientEmail: email,
+          recipientName: u.name,
+          recipientId: u.id,
+          type: "monthly_due",
+          title: `Monthly analysis upload due 1st at 2:00 PM EAT (${curMonth})`,
+          body: `Upload your ${curMonth} Monthly Data Analyst report before 2:00 PM EAT on the 1st of next month.`,
+          link: "/department/analyst",
+          priority: 2,
+        });
+      }
+      if (
+        (forceRun || (dayOfMonth === 1 && !isHoliday && eatMins >= 13 * 60 + 30 && eatMins < 14 * 60)) &&
+        !analystMonthly.has(prevMonth)
+      ) {
+        candidates.push({
+          dedupeItemKey: `analyst_monthly_30m:${prevMonth}`,
+          recipientEmail: email,
+          recipientName: u.name,
+          recipientId: u.id,
+          type: "monthly_due",
+          title: "Monthly analysis upload due in 30 minutes (2:00 PM EAT)",
+          body: `30 minutes remaining to upload your ${prevMonth} Monthly Data Analyst report before 2:00 PM EAT.`,
+          link: "/department/analyst",
+          priority: 1,
+        });
+      }
+      const monthlyPastDueWindow =
+        (dayOfMonth === 1 && !isHoliday && eatMins >= 14 * 60) ||
+        (schoolDay && dayOfMonth >= 2 && dayOfMonth <= 5 && eatHour >= (r.monthlyReminderHourEat || 9));
+      if ((forceRun || monthlyPastDueWindow) && !analystMonthly.has(prevMonth)) {
+        candidates.push({
+          dedupeItemKey: `analyst_monthly_overdue:${prevMonth}`,
+          recipientEmail: email,
+          recipientName: u.name,
+          recipientId: u.id,
+          type: "monthly_overdue",
+          title: `Overdue monthly analysis upload (${prevMonth})`,
+          body: `Your ${prevMonth} Monthly Data Analyst report passed the 1st-of-month 2:00 PM EAT deadline.`,
+          link: "/department/analyst",
           priority: 1,
         });
       }

@@ -2,6 +2,7 @@ import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   actionItems,
+  analystReports,
   dailyReports,
   invitations,
   monthlyReports,
@@ -80,6 +81,7 @@ export async function evaluateAndEnqueueReminders(
     todayDaily,
     allWeekly,
     allMonthly,
+    allAnalyst,
     allActions,
     allInvites,
     allWorkplans,
@@ -91,6 +93,7 @@ export async function evaluateAndEnqueueReminders(
     db.select().from(dailyReports).where(eq(dailyReports.visitDate, eatDate)),
     db.select().from(weeklyReports),
     db.select().from(monthlyReports),
+    db.select().from(analystReports),
     db.select().from(actionItems),
     db.select().from(invitations),
     db.select().from(workplans),
@@ -111,6 +114,16 @@ export async function evaluateAndEnqueueReminders(
       .filter((m) => m.officerEmail && m.month)
       .map((m) => `${m.officerEmail!.trim().toLowerCase()}:${m.month}`)
   );
+  const analystWeeklyPeriods = new Set(
+    allAnalyst
+      .filter((a) => a.reportType === "Weekly" && a.periodStart)
+      .map((a) => weekStartFor(a.periodStart!))
+  );
+  const analystMonthlyPeriods = new Set(
+    allAnalyst
+      .filter((a) => a.reportType === "Monthly" && a.month)
+      .map((a) => a.month!)
+  );
   const nextWeekWorkplanEmails = new Set(
     allWorkplans
       .filter((w) => w.officerEmail && w.workDate && w.workDate >= nextWeekStart)
@@ -128,6 +141,8 @@ export async function evaluateAndEnqueueReminders(
       dailyTodayEmails,
       weeklyPeriodKeys,
       monthlyPeriodKeys,
+      analystWeeklyPeriods,
+      analystMonthlyPeriods,
       nextWeekWorkplanEmails,
       openActions: allActions,
       pendingInvites,

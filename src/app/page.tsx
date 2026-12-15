@@ -14,15 +14,24 @@ async function OverviewStream({
   user,
   perms,
   period,
+  greeting,
 }: {
   db: D1Database;
   user: SessionUser;
   perms: Set<string>;
   period?: string;
+  greeting: string;
 }) {
   const overview = await getHomeOverviewData(db, user, perms, period);
   const canObserve = user.role !== "Data Analyst";
-  return <HomeOverview userName={user.name} data={overview} canObserve={canObserve} />;
+  return (
+    <HomeOverview
+      userName={user.name}
+      data={overview}
+      canObserve={canObserve}
+      greeting={greeting}
+    />
+  );
 }
 
 export const dynamic = "force-dynamic";
@@ -84,6 +93,13 @@ export default async function HomePage({
   }
 
   const authMessage = renderAuthMessage(params.authError, params.email, params.date);
+  const eatHour = (new Date().getUTCHours() + 3) % 24;
+  const greeting =
+    eatHour >= 5 && eatHour < 12
+      ? "Good morning"
+      : eatHour >= 12 && eatHour < 17
+        ? "Good afternoon"
+        : "Good evening";
 
   if (user && env?.DB) {
     return (
@@ -99,7 +115,13 @@ export default async function HomePage({
             </div>
           }
         >
-          <OverviewStream db={env.DB} user={user} perms={perms} period={params.period} />
+          <OverviewStream
+            db={env.DB}
+            user={user}
+            perms={perms}
+            period={params.period}
+            greeting={greeting}
+          />
         </Suspense>
       </AppShell>
     );

@@ -47,7 +47,13 @@ interface DeliveryRow {
   sentAt: string | null;
 }
 
-export function NotificationsWorkspace({ isHod }: { isHod: boolean }) {
+export function NotificationsWorkspace({
+  isHod,
+  userRole = "QUASO",
+}: {
+  isHod: boolean;
+  userRole?: string;
+}) {
   const [tab, setTab] = useState<"inbox" | "prefs" | "status">("inbox");
   const [items, setItems] = useState<NotifRow[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -248,32 +254,34 @@ export function NotificationsWorkspace({ isHod }: { isHod: boolean }) {
             <InfoTip text="Reminders follow the ELM academic calendar (Saturday–Wednesday school days, East Africa Time) and prevent duplicate alerts for the same item on the same day." />
           </div>
           <p className="text-sm text-[#55536B]">
-            {unreadCount} unread alert(s) · Configure your channels or check delivery logs.
+            {isHod
+              ? `${unreadCount} unread alert(s) · Configure your channels or check delivery logs.`
+              : `${unreadCount} unread alert(s) · Scheduled alerts and updates appear here.`}
           </p>
         </div>
 
-        <div className="inline-flex rounded-2xl border border-[#E4E6F0] bg-white p-1.5 shadow-sm text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => setTab("inbox")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 ${
-              tab === "inbox" ? "bg-[#1B1361] text-white" : "text-[#55536B] hover:bg-[#EEEDF7]"
-            }`}
-          >
-            <Bell className="h-3.5 w-3.5" strokeWidth={1.75} />
-            Inbox ({unreadCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("prefs")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 ${
-              tab === "prefs" ? "bg-[#1B1361] text-white" : "text-[#55536B] hover:bg-[#EEEDF7]"
-            }`}
-          >
-            <Sliders className="h-3.5 w-3.5" strokeWidth={1.75} />
-            My channels
-          </button>
-          {isHod ? (
+        {isHod ? (
+          <div className="inline-flex rounded-2xl border border-[#E4E6F0] bg-white p-1.5 shadow-sm text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setTab("inbox")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 ${
+                tab === "inbox" ? "bg-[#1B1361] text-white" : "text-[#55536B] hover:bg-[#EEEDF7]"
+              }`}
+            >
+              <Bell className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Inbox ({unreadCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("prefs")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 ${
+                tab === "prefs" ? "bg-[#1B1361] text-white" : "text-[#55536B] hover:bg-[#EEEDF7]"
+              }`}
+            >
+              <Sliders className="h-3.5 w-3.5" strokeWidth={1.75} />
+              My channels
+            </button>
             <button
               type="button"
               onClick={() => setTab("status")}
@@ -284,27 +292,40 @@ export function NotificationsWorkspace({ isHod }: { isHod: boolean }) {
               <Activity className="h-3.5 w-3.5" strokeWidth={1.75} />
               Delivery status
             </button>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </div>
 
       {errorMsg ? <UxErrorBanner title="Notification service error." reason={errorMsg} /> : null}
 
-      <section className="rounded-2xl border border-[#E9D796] bg-[#FDF8E8] px-4 py-3 text-xs text-[#7A5D0B] flex flex-wrap items-center justify-between gap-2">
-        <div className="space-y-0.5">
-          <p className="font-bold text-[#1B1361]">
-            QA Report Submission Deadlines (East Africa Time)
-          </p>
-          <p>
-            <strong>Daily:</strong> 8:30 PM (school days) ·{" "}
-            <strong>Weekly:</strong> Thursday 1:30 PM ·{" "}
-            <strong>Monthly:</strong> 1st of month at 2:00 PM
-          </p>
-        </div>
-        <span className="rounded-full border border-[#E9D796] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1B1361]">
-          Bell &amp; Email alert 30 min before deadline
-        </span>
-      </section>
+      {userRole === "Education Manager" ? null : (
+        <section className="rounded-2xl border border-[#E9D796] bg-[#FDF8E8] px-4 py-3 text-xs text-[#7A5D0B] flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-0.5">
+            <p className="font-bold text-[#1B1361]">
+              {userRole === "Data Analyst"
+                ? "Data Analyst Report Deadlines (East Africa Time)"
+                : "QA Report Submission Deadlines (East Africa Time)"}
+            </p>
+            <p>
+              {userRole === "Data Analyst" ? (
+                <>
+                  <strong>Weekly:</strong> Thursday 1:30 PM ·{" "}
+                  <strong>Monthly:</strong> 1st of month at 2:00 PM
+                </>
+              ) : (
+                <>
+                  <strong>Daily:</strong> 8:30 PM (school days) ·{" "}
+                  <strong>Weekly:</strong> Thursday 1:30 PM ·{" "}
+                  <strong>Monthly:</strong> 1st of month at 2:00 PM
+                </>
+              )}
+            </p>
+          </div>
+          <span className="rounded-full border border-[#E9D796] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1B1361]">
+            Bell &amp; Email alert 30 min before deadline
+          </span>
+        </section>
+      )}
 
       {loading ? (
         <SkeletonCard rows={5} />
@@ -327,7 +348,13 @@ export function NotificationsWorkspace({ isHod }: { isHod: boolean }) {
           {items.length === 0 ? (
             <EmptyState
               title="No notifications yet"
-              description="Scheduled daily, weekly, monthly, workplan, and overdue-action reminders appear here."
+              description={
+                userRole === "Education Manager"
+                  ? "Department alerts and observation highlights appear here."
+                  : userRole === "Data Analyst"
+                    ? "Scheduled weekly, monthly, and workplan reminders appear here."
+                    : "Scheduled daily, weekly, monthly, workplan, and overdue-action reminders appear here."
+              }
               actionLabel="Back to Overview"
               actionHref="/"
             />
@@ -384,7 +411,7 @@ export function NotificationsWorkspace({ isHod }: { isHod: boolean }) {
             </div>
           )}
         </div>
-      ) : tab === "prefs" ? (
+      ) : tab === "prefs" && isHod ? (
         <form
           onSubmit={savePrefs}
           className="rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-4 max-w-xl"

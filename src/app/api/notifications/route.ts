@@ -42,7 +42,7 @@ export async function GET() {
   const auth = await requireAuthorizedUser(env.DB);
   if ("response" in auth) return auth.response;
 
-  const isHod = auth.user.role === "HOD" || auth.perms.has("tracker");
+  const isHod = auth.user.role === "HOD";
   const payload = await getUserNotificationsAndStatus(env.DB, auth.user.email, isHod);
 
   return NextResponse.json({
@@ -88,6 +88,13 @@ export async function PATCH(request: NextRequest) {
       .set({ readAt: nowIso })
       .where(and(eq(notifications.userEmail, email), isNull(notifications.readAt)));
     return NextResponse.json({ ok: true, message: "All notifications marked as read." });
+  }
+
+  if (auth.user.role !== "HOD") {
+    return NextResponse.json(
+      { error: "Only the Head of QA can configure notification delivery channels." },
+      { status: 403 }
+    );
   }
 
   const p = parsed.data;
