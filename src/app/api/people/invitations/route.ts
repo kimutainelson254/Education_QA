@@ -111,7 +111,11 @@ export async function POST(request: NextRequest) {
   const invId = crypto.randomUUID();
   const dailyTarget =
     data.dailyTarget ??
-    (data.role === "HOD" || data.role === "QUASO" ? thresholds.lessonsPerDay || 3 : 0);
+    (data.role === "HOD" || data.role === "QUASO"
+      ? thresholds.lessonsPerDay || 3
+      : data.role === "Principal / Headteacher"
+        ? 1
+        : 0);
 
   const sectionApplies = data.role === "QUASO" || data.role === "Principal / Headteacher";
   const cleanSection = sectionApplies ? data.section || null : null;

@@ -33,6 +33,7 @@ export default async function ObservationsPage() {
             canCreate={canCreate}
             canDelete={user.role === "HOD"}
             defaultToForm={user.role === "Principal / Headteacher"}
+            isCampusLeader={user.role === "Principal / Headteacher"}
           />
         </Suspense>
       ) : (

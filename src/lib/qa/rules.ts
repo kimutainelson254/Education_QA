@@ -429,3 +429,147 @@ export function monthlyDeadlineIso(monthYm: string): string {
   const nextMonth = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
   return `${nextMonth}-01T14:00:00+03:00`;
 }
+
+export interface AdjustedTargetsResult {
+  perDayTarget: number;
+  weekStart: string;
+  weekEnd: string;
+  fullWeekDays: number;
+  schoolDaysInWeek: number;
+  holidaysInWeek: number;
+  isSchoolDayToday: boolean;
+  dailyTargetToday: number;
+  weeklyTarget: number;
+}
+
+/**
+ * Computes holiday-adjusted daily and weekly observation targets.
+ * A full school week (Sat..Wed) has 5 school days. Registered holidays, breaks,
+ * or non-semester dates inside that week reduce the weekly target proportionally
+ * (e.g. 2 holidays in the week reduces a 1/day Headteacher target from 5 to 3,
+ * and a 3/day QUASO target from 15 to 9).
+ */
+export function computeAdjustedTargets(params: {
+  dailyTarget: number;
+  todayIso?: string;
+  weekStart?: string;
+  calendar?: AcademicCalendarInput;
+}): AdjustedTargetsResult {
+  const perDayTarget = Math.max(0, Math.round(Number(params.dailyTarget || 0)));
+  const todayIso = params.todayIso || todayNairobiIso();
+  const weekStart = params.weekStart || weekStartFor(todayIso);
+  const weekEnd = addDaysIso(weekStart, 4);
+  const days = eachDayIso(weekStart, weekEnd, 7);
+  const holidays = params.calendar?.holidays || [];
+  const schoolDaysInWeek = days.filter((d) => isSchoolDay(d, holidays, params.calendar)).length;
+  const fullWeekDays = days.length || 5;
+  const holidaysInWeek = Math.max(0, fullWeekDays - schoolDaysInWeek);
+  const isSchoolDayToday = isSchoolDay(todayIso, holidays, params.calendar);
+
+  return {
+    perDayTarget,
+    weekStart,
+    weekEnd,
+    fullWeekDays,
+    schoolDaysInWeek,
+    holidaysInWeek,
+    isSchoolDayToday,
+    dailyTargetToday: isSchoolDayToday ? perDayTarget : 0,
+    weeklyTarget: perDayTarget * schoolDaysInWeek,
+  };
+}
+
+/**
+ * Matches a record's campus/section against an account's assigned `campusScope`.
+ * Empty or `"All"` never grants campus-scoped access on its own unless allowed by role.
+ */
+export function campusMatchesScope(
+  recordCampus: string | null | undefined,
+  recordSection: string | null | undefined,
+  scopeCampus: string | null | undefined,
+  campuses: CampusConfig[] = DEFAULT_CAMPUSES,
+  newHargeisaUnits: NewHargeisaUnitConfig[] = DEFAULT_NEW_HARGEISA_UNITS
+): boolean {
+  const scopeTokens = String(scopeCampus || "")
+    .split(/[;,|]+/)
+    .map((s) => s.trim())
+    .filter((s) => Boolean(s) && s.toLowerCase() !== "all");
+  if (scopeTokens.length === 0) return false;
+
+  const recRaw = String(recordCampus || "").trim();
+  if (!recRaw || recRaw === DEFAULT_NO_CAMPUS) return false;
+
+  const recCanon = normalizeCampus(recRaw, recordSection, campuses).toLowerCase();
+  const recUnit = reportingUnit(recRaw, recordSection, campuses, newHargeisaUnits).toLowerCase();
+  const recRawLow = recRaw.toLowerCase();
+
+  for (const token of scopeTokens) {
+    const tokLow = token.toLowerCase();
+    const tokCanon = normalizeCampus(token, undefined, campuses).toLowerCase();
+    if (recRawLow === tokLow || recCanon === tokLow || recCanon === tokCanon || recUnit === tokLow) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export const TEACHER_REVIEW_INTERVAL_DAYS = 35; // 5 weeks
+
+export interface TeacherReviewStatus {
+  neverReviewed: boolean;
+  due: boolean;
+  daysSinceReview: number | null;
+  daysUntilNextReview: number;
+  lastReviewedAt: string | null;
+  nextDueDateIso: string | null;
+}
+
+export function evaluateTeacherReviewStatus(
+  lastReviewedAtIso: string | null | undefined,
+  todayOrNowIso?: string
+): TeacherReviewStatus {
+  const clean = String(lastReviewedAtIso || "").trim();
+  const todayIso = (todayOrNowIso && /^\d{4}-\d{2}-\d{2}/.test(todayOrNowIso)
+    ? todayOrNowIso.slice(0, 10)
+    : todayNairobiIso());
+
+  if (!clean) {
+    return {
+      neverReviewed: true,
+      due: true,
+      daysSinceReview: null,
+      daysUntilNextReview: 0,
+      lastReviewedAt: null,
+      nextDueDateIso: todayIso,
+    };
+  }
+
+  const reviewedDateIso = clean.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(reviewedDateIso)) {
+    return {
+      neverReviewed: true,
+      due: true,
+      daysSinceReview: null,
+      daysUntilNextReview: 0,
+      lastReviewedAt: null,
+      nextDueDateIso: todayIso,
+    };
+  }
+
+  const startMs = Date.parse(`${reviewedDateIso}T00:00:00Z`);
+  const endMs = Date.parse(`${todayIso}T00:00:00Z`);
+  const diffDays = Number.isFinite(startMs) && Number.isFinite(endMs)
+    ? Math.max(0, Math.floor((endMs - startMs) / (24 * 60 * 60 * 1000)))
+    : TEACHER_REVIEW_INTERVAL_DAYS;
+  const nextDueDateIso = addDaysIso(reviewedDateIso, TEACHER_REVIEW_INTERVAL_DAYS);
+  const due = diffDays >= TEACHER_REVIEW_INTERVAL_DAYS;
+
+  return {
+    neverReviewed: false,
+    due,
+    daysSinceReview: diffDays,
+    daysUntilNextReview: Math.max(0, TEACHER_REVIEW_INTERVAL_DAYS - diffDays),
+    lastReviewedAt: clean,
+    nextDueDateIso,
+  };
+}

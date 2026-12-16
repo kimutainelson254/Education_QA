@@ -142,7 +142,7 @@ export async function GET(request: NextRequest) {
       );
 
   const schoolDayDates = eachDayIso(weekStart, weekEnd).filter((d) =>
-    isSchoolDay(d, settings.academic_calendar?.holidays || [])
+    isSchoolDay(d, settings.academic_calendar?.holidays || [], settings.academic_calendar)
   );
   const schoolDays = schoolDayDates.length;
   const reportedDateSet = new Set(weekDaily.map((d) => d.visitDate).filter(Boolean));
@@ -153,7 +153,7 @@ export async function GET(request: NextRequest) {
     activeUsers
       .filter((u) => scopeSet.has((u.name || "").trim().toLowerCase()))
       .reduce((sum, u) => sum + Number(u.dailyTarget ?? perDayTarget), 0) || perDayTarget;
-  const lessonsTarget = Math.max(perDayTarget, schoolDays * scopedDailyTarget);
+  const lessonsTarget = Math.max(0, schoolDays * scopedDailyTarget);
   const deadlineIso = weeklyDeadlineIso(weekEnd);
   const owners = Array.from(
     new Set([auth.user.name, ...activeUsers.map((u) => u.name).filter(Boolean)])

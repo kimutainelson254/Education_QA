@@ -14,7 +14,9 @@ import type { SessionUser } from "@/lib/auth/session";
 import { getAllSettings } from "@/lib/settings/store";
 import {
   addDaysIso,
+  campusMatchesScope,
   computeActionOverdue,
+  computeAdjustedTargets,
   computeWatchList,
   eachDayIso,
   isSchoolDay,
@@ -31,7 +33,8 @@ export interface HomeOverviewData {
   periodLabel: string;
   fromDate: string | null;
   toDate: string;
-  scope: "all" | "mine";
+  scope: "all" | "campus" | "mine";
+  campusScopeLabel: string | null;
   kpi: {
     lessons: number;
     lessonsPrev: number;
@@ -106,6 +109,12 @@ export interface HomeOverviewData {
     analystMonthlyUploaded: boolean;
     lessonsThisWeek: number;
     lessonTarget: number;
+    lessonsToday: number;
+    dailyTargetToday: number;
+    perDayTarget: number;
+    schoolDaysInWeek: number;
+    holidaysInWeek: number;
+    isSchoolDayToday: boolean;
   };
 }
 
@@ -214,9 +223,36 @@ export async function getHomeOverviewData(
 
   const thresholds = settings.thresholds;
   const userNameNorm = user.name.trim().toLowerCase();
+  const isCampusLeader = user.role === "Principal / Headteacher";
+  const campusScopeLabel = isCampusLeader ? (user.campusScope || "").trim() || null : null;
+
   const scopedObs = canAll
     ? allObs
-    : allObs.filter((o) => (o.observerName || "").trim().toLowerCase() === userNameNorm);
+    : isCampusLeader && campusScopeLabel
+      ? allObs.filter(
+          (o) =>
+            campusMatchesScope(
+              o.campus,
+              o.section,
+              campusScopeLabel,
+              settings.campuses,
+              settings.new_hargeisa_units
+            ) || (o.observerName || "").trim().toLowerCase() === userNameNorm
+        )
+      : allObs.filter((o) => (o.observerName || "").trim().toLowerCase() === userNameNorm);
+
+  const scopedActiveTeachers =
+    isCampusLeader && campusScopeLabel
+      ? activeTeachers.filter((t) =>
+          campusMatchesScope(
+            t.campus,
+            t.section,
+            campusScopeLabel,
+            settings.campuses,
+            settings.new_hargeisa_units
+          )
+        )
+      : activeTeachers;
 
   const inRange = (d: string | null) => {
     if (!d) return false;
@@ -240,7 +276,7 @@ export async function getHomeOverviewData(
 
   const band = { green: 0, amber: 0, red: 0 };
   const activeTeacherNames = new Set(
-    activeTeachers.map((t) => t.name.trim().toLowerCase()).filter(Boolean)
+    scopedActiveTeachers.map((t) => t.name.trim().toLowerCase()).filter(Boolean)
   );
   const teacherSeen = new Set<string>();
   const unmatchedTeacherSeen = new Set<string>();
@@ -302,24 +338,38 @@ export async function getHomeOverviewData(
     };
   });
 
-  // Observer leaderboard vs daily target
+  // Observer leaderboard vs holiday-adjusted daily/weekly target
   const wsToday = weekStartFor(today);
   const weToday = addDaysIso(wsToday, 4);
-  const schoolDaysThisWeek = Math.max(
+  const cal = settings.academic_calendar;
+  const schoolDaysElapsedThisWeek = Math.max(
     1,
     eachDayIso(wsToday, today < weToday ? today : weToday).filter((d) =>
-      isSchoolDay(d, settings.academic_calendar.holidays)
+      isSchoolDay(d, cal.holidays, cal)
     ).length
   );
+  const fullWeekSchoolDays = eachDayIso(wsToday, weToday).filter((d) =>
+    isSchoolDay(d, cal.holidays, cal)
+  ).length;
   const activeSchoolDaysInPeriod = (() => {
-    if (period === "week") return schoolDaysThisWeek;
-    if (period === "month") return Math.max(1, eachDayIso(`${today.slice(0, 7)}-01`, today).filter((d) => isSchoolDay(d)).length);
+    if (period === "week") return Math.max(0, fullWeekSchoolDays);
+    if (period === "month") {
+      return Math.max(
+        1,
+        eachDayIso(`${today.slice(0, 7)}-01`, today).filter((d) => isSchoolDay(d, cal.holidays, cal)).length
+      );
+    }
     return Math.max(1, Math.min(60, Math.round(curObs.length / 6) || 15));
   })();
 
   const userTargetMap = new Map<string, number>();
   for (const u of allUsers) {
-    userTargetMap.set(u.name.trim().toLowerCase(), u.dailyTarget || thresholds.defaultDailyTarget);
+    const fallbackPerDay =
+      u.role === "Principal / Headteacher" ? 1 : thresholds.defaultDailyTarget;
+    userTargetMap.set(
+      u.name.trim().toLowerCase(),
+      u.dailyTarget && u.dailyTarget > 0 ? u.dailyTarget : fallbackPerDay
+    );
   }
   const obsByPerson = new Map<string, { observer: string; lessons: number; sum: number }>();
   for (const o of curObs) {
@@ -333,14 +383,14 @@ export async function getHomeOverviewData(
   const observerProgress = Array.from(obsByPerson.entries())
     .map(([key, v]) => {
       const perDay = userTargetMap.get(key) ?? thresholds.defaultDailyTarget;
-      const target = Math.max(1, perDay * activeSchoolDaysInPeriod);
+      const target = Math.max(perDay > 0 && activeSchoolDaysInPeriod === 0 ? 0 : 1, perDay * activeSchoolDaysInPeriod);
       const avgPct = v.lessons ? Math.round((v.sum / v.lessons) * 10) / 10 : null;
       return {
         observer: v.observer,
         lessons: v.lessons,
         target,
         avgPct,
-        attainmentPct: Math.min(100, Math.round((v.lessons / target) * 100)),
+        attainmentPct: target > 0 ? Math.min(100, Math.round((v.lessons / target) * 100)) : 100,
       };
     })
     .sort((a, b) => b.lessons - a.lessons)
@@ -430,8 +480,24 @@ export async function getHomeOverviewData(
       (o.observerName || "").trim().toLowerCase() === userNameNorm &&
       o.observedDate &&
       o.observedDate >= wsToday &&
-      o.observedDate <= today
+      o.observedDate <= weToday
   ).length;
+  const myLessonsToday = allObs.filter(
+    (o) =>
+      (o.observerName || "").trim().toLowerCase() === userNameNorm &&
+      o.observedDate === today
+  ).length;
+  const myPerDayTarget = isCampusLeader
+    ? user.dailyTarget > 0
+      ? user.dailyTarget
+      : 1
+    : user.dailyTarget || thresholds.lessonsPerDay;
+  const myAdjTargets = computeAdjustedTargets({
+    dailyTarget: myPerDayTarget,
+    todayIso: today,
+    weekStart: wsToday,
+    calendar: cal,
+  });
 
   const userSectionMap = new Map<string, string>();
   for (const u of allUsers) {
@@ -453,7 +519,8 @@ export async function getHomeOverviewData(
     periodLabel: bounds.label,
     fromDate: bounds.from,
     toDate: today,
-    scope: canAll ? "all" : "mine",
+    scope: canAll ? "all" : isCampusLeader && campusScopeLabel ? "campus" : "mine",
+    campusScopeLabel,
     kpi: {
       lessons: curObs.length,
       lessonsPrev: prevObs.length,
@@ -467,7 +534,7 @@ export async function getHomeOverviewData(
       overdueActions: openActions.filter((a) => a.overdue).length,
       teachersObserved: teacherSeen.size,
       unmatchedTeachersObserved: unmatchedTeacherSeen.size,
-      teachersActive: activeTeachers.length,
+      teachersActive: scopedActiveTeachers.length,
       band,
       lessonsSpark: weeklyTrend.map((w) => w.lessons),
       scoreSpark: weeklyTrend.map((w) => w.avgPct),
@@ -502,13 +569,19 @@ export async function getHomeOverviewData(
       weekEnd: weToday,
       month: curMonth,
       dailyDays: dailyDaysSet.size,
-      schoolDays: schoolDaysThisWeek,
+      schoolDays: schoolDaysElapsedThisWeek,
       weeklyFiled,
       monthlyFiled,
       analystWeeklyUploaded,
       analystMonthlyUploaded,
       lessonsThisWeek: myLessonsWeek,
-      lessonTarget: schoolDaysThisWeek * (user.dailyTarget || thresholds.lessonsPerDay),
+      lessonTarget: myAdjTargets.weeklyTarget,
+      lessonsToday: myLessonsToday,
+      dailyTargetToday: myAdjTargets.dailyTargetToday,
+      perDayTarget: myAdjTargets.perDayTarget,
+      schoolDaysInWeek: myAdjTargets.schoolDaysInWeek,
+      holidaysInWeek: myAdjTargets.holidaysInWeek,
+      isSchoolDayToday: myAdjTargets.isSchoolDayToday,
     },
   };
 }

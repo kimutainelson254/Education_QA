@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import { redirect } from "next/navigation";
 import { AlertCircle, Shield } from "lucide-react";
 import { getEnv } from "@/lib/env";
 import { getSessionUser, type SessionUser } from "@/lib/auth/session";
@@ -35,6 +34,7 @@ async function OverviewStream({
   const canActions = perms.has("reports") || perms.has("tracker") || user.role === "HOD";
   const canTeachers = perms.has("teachers") || user.role === "HOD";
   const isAnalyst = user.role === "Data Analyst";
+  const isCampusLeader = user.role === "Principal / Headteacher";
 
   return (
     <HomeOverview
@@ -46,6 +46,7 @@ async function OverviewStream({
       canActions={canActions}
       canTeachers={canTeachers}
       isAnalyst={isAnalyst}
+      isCampusLeader={isCampusLeader}
       greeting={greeting}
     />
   );
@@ -120,9 +121,6 @@ export default async function HomePage({
         : "Good evening";
 
   if (user && env?.DB) {
-    if (user.role === "Principal / Headteacher") {
-      redirect("/observations?tab=rubric");
-    }
     return (
       <AppShell user={user} perms={Array.from(perms)}>
         <Suspense

@@ -529,8 +529,8 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                   next === "HOD" || next === "QUASO"
                     ? "3"
                     : next === "Principal / Headteacher"
-                      ? "0"
-                      : "1"
+                      ? "1"
+                      : "0"
                 );
                 if (next === "QUASO") {
                   if (!section || !(DEPARTMENT_SECTIONS as readonly string[]).includes(section)) {

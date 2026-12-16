@@ -82,7 +82,8 @@ export function ObserversWorkspace() {
   const [canEdit, setCanEdit] = useState(false);
   const [canObserveForm, setCanObserveForm] = useState(true);
   const [canViewAll, setCanViewAll] = useState(true);
-  const [scopeMode, setScopeMode] = useState<"all" | "section" | "self">("all");
+  const [canViewUnobserved, setCanViewUnobserved] = useState(true);
+  const [scopeMode, setScopeMode] = useState<"all" | "section" | "campus" | "self">("all");
   const [scopeLabel, setScopeLabel] = useState("");
   const [totalLessons, setTotalLessons] = useState(0);
   const [bands, setBands] = useState({ green: 0, amber: 0, red: 0 });
@@ -139,7 +140,8 @@ export function ObserversWorkspace() {
         canEdit?: boolean;
         canObserveForm?: boolean;
         canViewAll?: boolean;
-        scopeMode?: "all" | "section" | "self";
+        canViewUnobserved?: boolean;
+        scopeMode?: "all" | "section" | "campus" | "self";
         scopeLabel?: string;
         totalLessons?: number;
         bands?: { green: number; amber: number; red: number };
@@ -155,10 +157,12 @@ export function ObserversWorkspace() {
       setCanEdit(Boolean(json.canEdit));
       setCanObserveForm(json.canObserveForm !== false);
       const viewAll = json.canViewAll !== false;
+      const viewUnobserved = json.canViewUnobserved ?? viewAll;
       setCanViewAll(viewAll);
+      setCanViewUnobserved(viewUnobserved);
       if (json.scopeMode) setScopeMode(json.scopeMode);
       setScopeLabel(json.scopeLabel || "");
-      if (!viewAll) {
+      if (!viewUnobserved) {
         setTab((prev) => (prev === "unobserved" ? "charts" : prev));
       }
       setTotalLessons(json.totalLessons || 0);
@@ -801,7 +805,7 @@ export function ObserversWorkspace() {
             Graphics &amp; Charts
           </button>
 
-          {canViewAll ? (
+          {canViewUnobserved ? (
             <button
               type="button"
               onClick={() => setTab("unobserved")}

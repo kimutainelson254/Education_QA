@@ -13,6 +13,8 @@ import {
 import { formatDateDMY } from "@/lib/qa/date-format";
 import { ObservationRubricForm } from "./observation-rubric-form";
 import { EmptyState, PdfLink, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
+import { TargetProgressBanner, type TargetProgressProps } from "./ui/target-progress-banner";
+import { TeacherReviewPrompt } from "./teacher-review-prompt";
 
 interface ObservationRow {
   id: string;
@@ -47,10 +49,12 @@ export function ObservationsWorkspace({
   canCreate = true,
   canDelete = false,
   defaultToForm = false,
+  isCampusLeader = false,
 }: {
   canCreate?: boolean;
   canDelete?: boolean;
   defaultToForm?: boolean;
+  isCampusLeader?: boolean;
 }) {
   const sp = useSearchParams();
   const qTab = sp.get("tab");
@@ -82,6 +86,7 @@ export function ObservationsWorkspace({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deletingObs, setDeletingObs] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [targetSummary, setTargetSummary] = useState<TargetProgressProps | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -99,6 +104,7 @@ export function ObservationsWorkspace({
         total?: number;
         totalPages?: number;
         campusOptions?: string[];
+        targetSummary?: TargetProgressProps;
         error?: string;
       };
       if (!res.ok) throw new Error(json.error || "Could not load observations.");
@@ -106,6 +112,7 @@ export function ObservationsWorkspace({
       setTotal(json.total ?? 0);
       setTotalPages(json.totalPages ?? 1);
       if (json.campusOptions) setCampusOptions(json.campusOptions);
+      if (json.targetSummary) setTargetSummary(json.targetSummary);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not load observations.");
     } finally {
@@ -200,6 +207,10 @@ export function ObservationsWorkspace({
           </button>
         </div>
       </div>
+
+      {isCampusLeader ? <TeacherReviewPrompt enabled /> : null}
+
+      {canCreate && targetSummary ? <TargetProgressBanner {...targetSummary} compact /> : null}
 
       {activeTab === "rubric" && canCreate ? (
         <ObservationRubricForm onSaved={() => void load()} />

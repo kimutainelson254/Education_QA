@@ -53,9 +53,12 @@ test("computeUserPermissions assigns role and section-head permissions accuratel
     status: "Active",
   });
   assert.equal(principal.has("lesson.observation"), true);
+  assert.equal(principal.has("teachers"), true);
+  assert.equal(principal.has("observers"), true);
+  assert.equal(principal.has("teachers.edit"), false);
+  assert.equal(principal.has("observers.edit"), false);
   assert.equal(principal.has("reports"), false);
   assert.equal(principal.has("all.observations"), false);
-  assert.equal(principal.has("teachers"), false);
   assert.equal(principal.has("people.manage"), false);
   assert.equal(principal.has("verify"), false);
 

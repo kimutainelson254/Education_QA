@@ -82,7 +82,7 @@ export const DEFAULT_ROLE_PERMS: Record<UserRole, string[]> = {
     "workplan",
     "workplan.all",
   ],
-  "Principal / Headteacher": ["lesson.observation"],
+  "Principal / Headteacher": ["lesson.observation", "observers", "teachers"],
 };
 
 export const DEFAULT_SECTION_HEAD_PERMS: string[] = ["compile"];
@@ -198,6 +198,17 @@ export const SETTING_DEFAULTS = {
     holidays: [] as string[],
     holidayRanges: [] as Array<{ label?: string; start: string; end: string }>,
   },
+  teacher_reviews: {} as Record<
+    string,
+    {
+      reviewedAt: string;
+      reviewedBy: string;
+      reviewedByEmail: string;
+      campus: string;
+      addedCount?: number;
+      leftCount?: number;
+    }
+  >,
   education_manager_email: "" as string,
 };
 

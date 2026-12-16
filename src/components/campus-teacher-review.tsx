@@ -1,0 +1,528 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  CalendarClock,
+  CheckCircle2,
+  Plus,
+  RotateCcw,
+  Search,
+  UserMinus,
+  Users,
+} from "lucide-react";
+import { formatDateDMY } from "@/lib/qa/date-format";
+import { EmptyState, InfoTip, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
+
+interface ReviewTeacherRow {
+  id: string;
+  name: string;
+  campus: string;
+  section: string;
+  status: "Active" | "Left";
+  source: "D1" | "Legacy";
+  needsTwoNameCleanup: boolean;
+  twoNameHint: string | null;
+  observationsCount: number;
+  latestDate: string | null;
+  dateAdded: string | null;
+  dateLeft: string | null;
+}
+
+interface ReviewApiPayload {
+  isCampusLeader: boolean;
+  campusScope: string;
+  readOnlyPreview: boolean;
+  canReviewMutate: boolean;
+  reviewStatus: {
+    neverReviewed: boolean;
+    due: boolean;
+    daysSinceReview: number | null;
+    daysUntilNextReview: number;
+    lastReviewedAt: string | null;
+    nextDueDateIso: string | null;
+  };
+  lastReviewedBy: string | null;
+  allowedCampuses: Array<{ name: string; sections: string[] }>;
+  sections: string[];
+  teachers: ReviewTeacherRow[];
+  error?: string;
+}
+
+/**
+ * Campus-scoped Teacher Review workspace for Principals & Headteachers.
+ * Supports initial onboarding review, 5-week periodic confirmations, and
+ * anytime mid-cycle additions or removals without touching other campuses.
+ */
+export function CampusTeacherReview() {
+  const [data, setData] = useState<ReviewApiPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+
+  const [tabFilter, setTabFilter] = useState<"Active" | "Left" | "Cleanup">("Active");
+  const [sectionFilter, setSectionFilter] = useState("");
+  const [q, setQ] = useState("");
+
+  const [newName, setNewName] = useState("");
+  const [newCampus, setNewCampus] = useState("");
+  const [newSection, setNewSection] = useState("");
+
+  const [renamingRow, setRenamingRow] = useState<ReviewTeacherRow | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+
+  const [addedThisSession, setAddedThisSession] = useState(0);
+  const [leftThisSession, setLeftThisSession] = useState(0);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/people/teachers/review");
+      const json = (await res.json()) as ReviewApiPayload;
+      if (!res.ok) throw new Error(json.error || "Could not load campus teacher roster.");
+      setData(json);
+      if (json.allowedCampuses.length > 0) {
+        setNewCampus((prev) => prev || json.allowedCampuses[0].name);
+        setNewSection((prev) => prev || json.allowedCampuses[0].sections[0] || json.sections[0] || "");
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not load campus teacher roster.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [load]);
+
+  const activeCampusObj = useMemo(() => {
+    if (!data) return null;
+    return data.allowedCampuses.find((c) => c.name === newCampus) || data.allowedCampuses[0] || null;
+  }, [data, newCampus]);
+
+  const availableSections = useMemo(() => {
+    if (!data) return [];
+    if (activeCampusObj?.sections?.length) return activeCampusObj.sections;
+    return data.sections;
+  }, [data, activeCampusObj]);
+
+  const counts = useMemo(() => {
+    const rows = data?.teachers || [];
+    return {
+      active: rows.filter((r) => r.status === "Active").length,
+      left: rows.filter((r) => r.status === "Left").length,
+      cleanup: rows.filter((r) => r.status === "Active" && r.needsTwoNameCleanup).length,
+    };
+  }, [data]);
+
+  const filtered = useMemo(() => {
+    const rows = data?.teachers || [];
+    const ql = q.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (tabFilter === "Active" && r.status !== "Active") return false;
+      if (tabFilter === "Left" && r.status !== "Left") return false;
+      if (tabFilter === "Cleanup" && (r.status !== "Active" || !r.needsTwoNameCleanup)) return false;
+      if (sectionFilter && r.section !== sectionFilter) return false;
+      if (ql && !r.name.toLowerCase().includes(ql) && !r.section.toLowerCase().includes(ql)) {
+        return false;
+      }
+      return true;
+    });
+  }, [data, tabFilter, sectionFilter, q]);
+
+  async function runAction(payload: Record<string, unknown>, onSuccess?: () => void) {
+    setBusy(true);
+    setNotice("");
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/people/teachers/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json()) as { message?: string; error?: string };
+      if (!res.ok) throw new Error(json.error || "Could not update teacher roster.");
+      setNotice(json.message || "Teacher roster updated.");
+      onSuccess?.();
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not update teacher roster.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading && !data) return <SkeletonCard rows={5} />;
+  if (!data) return <UxErrorBanner title="Teacher review unavailable" reason={errorMsg || "Unable to load."} />;
+
+  const { reviewStatus, canReviewMutate, readOnlyPreview } = data;
+  const distinctSections = Array.from(new Set(data.teachers.map((t) => t.section))).sort();
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="font-serif text-2xl font-bold text-[#1B1361]">
+              Review campus teachers
+            </h1>
+            <InfoTip text="Confirm active teachers in your campus sections, mark departed teachers as Left (keeping past observation scores intact), and add newly employed teachers at any time." />
+          </div>
+          <p className="text-sm text-[#55536B]">
+            {data.campusScope || "Assigned campus"} · {counts.active} active · {counts.left} left
+            {counts.cleanup > 0 ? ` · ${counts.cleanup} need full two-name cleanup` : ""}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          disabled={busy || !canReviewMutate}
+          onClick={() =>
+            void runAction({
+              action: "confirm_review",
+              addedCount: addedThisSession,
+              leftCount: leftThisSession,
+            })
+          }
+          className="inline-flex items-center gap-2 rounded-xl bg-[#1B1361] px-4 py-2.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
+        >
+          <CheckCircle2 className="h-4 w-4 text-[#8BBD42]" strokeWidth={2} />
+          Confirm roster is up to date
+        </button>
+      </div>
+
+      {/* Review cadence status card */}
+      <div
+        className={`rounded-2xl border p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 ${
+          reviewStatus.due
+            ? "border-[#EBDDA8] bg-[#FDF8E7]"
+            : "border-[#CFE5AE] bg-[#EEF6E2]/70"
+        }`}
+      >
+        <div className="flex items-start gap-3">
+          <CalendarClock
+            className={`h-5 w-5 shrink-0 mt-0.5 ${reviewStatus.due ? "text-[#7A5F0A]" : "text-[#24400A]"}`}
+            strokeWidth={1.75}
+          />
+          <div className="text-xs space-y-0.5">
+            <p className="font-bold text-[#1B1361] text-sm">
+              {reviewStatus.neverReviewed
+                ? "Initial teacher list confirmation pending"
+                : reviewStatus.due
+                  ? "5-week scheduled teacher review is due"
+                  : "Campus teacher roster is confirmed"}
+            </p>
+            <p className="text-[#55536B]">
+              {reviewStatus.lastReviewedAt
+                ? `Last confirmed on ${formatDateDMY(reviewStatus.lastReviewedAt.slice(0, 10))}${data.lastReviewedBy ? ` by ${data.lastReviewedBy}` : ""}. Next 5-week reminder: ${reviewStatus.nextDueDateIso ? formatDateDMY(reviewStatus.nextDueDateIso) : "in 35 days"}.`
+                : "Please check the list below — mark any teachers who have left, add any newly hired teachers, then click Confirm roster is up to date."}
+            </p>
+          </div>
+        </div>
+        <StatusBadge
+          label={reviewStatus.due ? "Confirmation due" : `Next check in ${reviewStatus.daysUntilNextReview}d`}
+          tone={reviewStatus.due ? "amber" : "green"}
+        />
+      </div>
+
+      {readOnlyPreview ? (
+        <div className="rounded-2xl border border-[#CFCDE0] bg-[#EEEDF7] px-4 py-3 text-xs font-medium text-[#1B1361]">
+          Read-Only Preview mode: you are viewing what the Principal / Headteacher sees. Adding, removing, and confirming are locked in preview.
+        </div>
+      ) : null}
+
+      {notice ? (
+        <div className="flex items-center gap-2 rounded-2xl border border-[#CFE5AE] bg-[#EEF6E2] px-4 py-3 text-sm font-medium text-[#24400A]">
+          <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+          <span>{notice}</span>
+        </div>
+      ) : null}
+
+      {errorMsg ? <UxErrorBanner title="Could not update teacher roster." reason={errorMsg} /> : null}
+
+      {/* Add new teacher (scoped strictly to campus) */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void runAction(
+            { action: "add", name: newName, campus: newCampus, section: newSection },
+            () => {
+              setNewName("");
+              setAddedThisSession((n) => n + 1);
+            }
+          );
+        }}
+        className="rounded-2xl border border-[#E4E6F0] bg-white p-5 shadow-sm space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-serif text-sm font-bold text-[#1B1361] flex items-center gap-1.5">
+            <Plus className="h-4 w-4" strokeWidth={1.75} />
+            Add newly employed teacher
+          </h2>
+          <span className="text-[11px] text-[#55536B]">
+            Enter full two-part name (e.g. Amina Hassan) — titles like &ldquo;Tr.&rdquo; are blocked.
+          </span>
+        </div>
+        <div className="grid gap-2.5 sm:grid-cols-4 text-xs">
+          <input
+            type="text"
+            required
+            disabled={!canReviewMutate || busy}
+            placeholder="Teacher full name (First Second) *"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            className="rounded-xl border border-[#D4D6E4] px-3 py-2 sm:col-span-2 disabled:bg-[#F5F5F9]"
+          />
+          <select
+            required
+            disabled={!canReviewMutate || busy || data.allowedCampuses.length <= 1}
+            value={newCampus}
+            onChange={(e) => setNewCampus(e.target.value)}
+            className="rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-2 disabled:bg-[#F5F5F9]"
+          >
+            {data.allowedCampuses.length === 0 ? (
+              <option value="">No campus assigned</option>
+            ) : (
+              data.allowedCampuses.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name}
+                </option>
+              ))
+            )}
+          </select>
+          <select
+            required
+            disabled={!canReviewMutate || busy}
+            value={newSection}
+            onChange={(e) => setNewSection(e.target.value)}
+            className="rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-2 disabled:bg-[#F5F5F9]"
+          >
+            <option value="">Section *</option>
+            {availableSections.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </div>
+        <button
+          type="submit"
+          disabled={busy || !canReviewMutate}
+          className="rounded-xl bg-[#1B1361] px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
+        >
+          Add teacher to campus
+        </button>
+      </form>
+
+      {/* Inline rename helper for two-name cleanup */}
+      {renamingRow ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void runAction(
+              {
+                action: "rename",
+                id: renamingRow.id,
+                oldName: renamingRow.name,
+                campus: renamingRow.campus,
+                section: renamingRow.section,
+                newName: renameDraft,
+              },
+              () => setRenamingRow(null)
+            );
+          }}
+          className="rounded-2xl border-2 border-[#1B1361] bg-white p-4 shadow-sm space-y-2.5 text-xs"
+        >
+          <p className="font-serif text-sm font-bold text-[#1B1361]">
+            Update &ldquo;{renamingRow.name}&rdquo; to full two-part name
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="text"
+              required
+              placeholder="First and second name (e.g. Maria Hassan)"
+              value={renameDraft}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              className="flex-1 min-w-[240px] rounded-xl border border-[#D4D6E4] px-3 py-2"
+            />
+            <button
+              type="submit"
+              disabled={busy || !canReviewMutate}
+              className="rounded-xl bg-[#1B1361] px-4 py-2 font-semibold text-white disabled:opacity-50"
+            >
+              Save full name
+            </button>
+            <button
+              type="button"
+              onClick={() => setRenamingRow(null)}
+              className="rounded-xl border border-[#D4D6E4] px-3 py-2 text-[#55536B]"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : null}
+
+      {/* Filters */}
+      <div className="rounded-2xl border border-[#E4E6F0] bg-white p-4 shadow-sm flex flex-wrap items-center gap-3 text-xs">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[#55536B]" strokeWidth={1.75} />
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search campus teacher by name..."
+            className="w-full rounded-xl border border-[#D4D6E4] pl-8 pr-3 py-2"
+          />
+        </div>
+        <select
+          value={sectionFilter}
+          onChange={(e) => setSectionFilter(e.target.value)}
+          className="rounded-xl border border-[#D4D6E4] bg-white px-3 py-2"
+        >
+          <option value="">All sections</option>
+          {distinctSections.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+        <div className="inline-flex rounded-xl border border-[#E4E6F0] bg-[#F6F7FB] p-1 font-semibold">
+          {(
+            [
+              { key: "Active" as const, label: `Active (${counts.active})` },
+              { key: "Left" as const, label: `Left (${counts.left})` },
+              ...(counts.cleanup > 0
+                ? [{ key: "Cleanup" as const, label: `Name cleanup (${counts.cleanup})` }]
+                : []),
+            ] as Array<{ key: "Active" | "Left" | "Cleanup"; label: string }>
+          ).map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setTabFilter(t.key)}
+              className={`rounded-lg px-3 py-1 transition-colors ${
+                tabFilter === t.key ? "bg-[#1B1361] text-white" : "text-[#55536B]"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Campus roster list */}
+      {filtered.length === 0 ? (
+        <EmptyState
+          title="No teachers match the selected filter"
+          description="Use Add newly employed teacher above if a teacher is missing from your campus roster."
+        />
+      ) : (
+        <div className="rounded-2xl border border-[#E4E6F0] bg-white shadow-sm overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-[#E4E6F0] bg-[#FAFBFD] text-[11px] font-bold uppercase text-[#55536B]">
+              <tr>
+                <th className="py-3 px-4">Teacher</th>
+                <th className="py-3 px-3">Section</th>
+                <th className="py-3 px-3">Observations</th>
+                <th className="py-3 px-3">Status</th>
+                <th className="py-3 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F0F1F7]">
+              {filtered.map((row) => (
+                <tr key={row.id} className="hover:bg-[#FAFBFD]">
+                  <td className="py-3 px-4">
+                    <p className="font-semibold text-[#18153A] flex items-center gap-1.5">
+                      <Users className="h-3.5 w-3.5 text-[#55536B]" strokeWidth={1.75} />
+                      {row.name}
+                    </p>
+                    <p className="text-[11px] text-[#55536B]">{row.campus}</p>
+                    {row.needsTwoNameCleanup && row.status === "Active" ? (
+                      <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[#9A6700]">
+                        <AlertTriangle className="h-3 w-3 shrink-0" />
+                        Needs full two-part name
+                      </p>
+                    ) : null}
+                  </td>
+                  <td className="py-3 px-3 text-[#55536B]">{row.section}</td>
+                  <td className="py-3 px-3 tabular-nums text-[#55536B]">
+                    {row.observationsCount > 0
+                      ? `${row.observationsCount} (${row.latestDate ? formatDateDMY(row.latestDate) : ""})`
+                      : "0"}
+                  </td>
+                  <td className="py-3 px-3">
+                    <StatusBadge
+                      label={row.status === "Left" ? `Left${row.dateLeft ? ` (${formatDateDMY(row.dateLeft)})` : ""}` : "Active"}
+                      tone={row.status === "Left" ? "neutral" : "green"}
+                    />
+                  </td>
+                  <td className="py-3 px-4 text-right">
+                    <div className="inline-flex flex-wrap justify-end gap-2">
+                      {row.status === "Active" && row.needsTwoNameCleanup && canReviewMutate ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            setRenamingRow(row);
+                            setRenameDraft("");
+                          }}
+                          className="rounded-lg border border-[#EBDDA8] bg-[#FDF8E7] px-2.5 py-1 font-semibold text-[#7A5F0A] hover:bg-[#F9EEC8]"
+                        >
+                          Fix name
+                        </button>
+                      ) : null}
+                      {row.status === "Active" ? (
+                        <button
+                          type="button"
+                          disabled={busy || !canReviewMutate}
+                          onClick={() =>
+                            void runAction(
+                              {
+                                action: "mark_left",
+                                id: row.id,
+                                name: row.name,
+                                campus: row.campus,
+                                section: row.section,
+                              },
+                              () => setLeftThisSession((n) => n + 1)
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#F1B7B1] bg-[#FDECEA] px-2.5 py-1 font-semibold text-[#B42318] hover:bg-[#FAD6D2] disabled:opacity-50"
+                        >
+                          <UserMinus className="h-3 w-3" strokeWidth={1.75} />
+                          Mark Left
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy || !canReviewMutate}
+                          onClick={() =>
+                            void runAction({
+                              action: "restore_active",
+                              id: row.id,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#CFE5AE] bg-[#EEF6E2] px-2.5 py-1 font-semibold text-[#24400A] hover:bg-[#E1F0CC] disabled:opacity-50"
+                        >
+                          <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
+                          Restore Active
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

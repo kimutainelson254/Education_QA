@@ -2124,22 +2124,7 @@ export function ObservationRubricForm({
 
         <div className="app-b-info-row">
           <div className="app-b-info-group">
-            <label htmlFor="appb-observer">
-              Observer Name:
-              {currentUser?.email ? (
-                <span
-                  style={{
-                    fontWeight: 500,
-                    fontSize: 10,
-                    color: "#64748b",
-                    textTransform: "none",
-                    marginLeft: 6,
-                  }}
-                >
-                  ({currentUser.email})
-                </span>
-              ) : null}
-            </label>
+            <label htmlFor="appb-observer">Observer Name:</label>
             <select
               ref={observerRef}
               id="appb-observer"

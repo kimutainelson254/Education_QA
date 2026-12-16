@@ -236,23 +236,35 @@ export function SettingsManager() {
                 className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-2 text-sm font-medium text-[#1B1361]"
               >
                 <option value="off">HOD (Your own view)</option>
-                {previewUsers.length > 0 ? (
+                {previewUsers.some((u) => u.role !== "Principal / Headteacher") ? (
                   <optgroup label="Team Member Accounts (Exact account view)">
-                    {previewUsers.map((u) => (
-                      <option key={u.id} value={`user:${u.id}`}>
-                        {u.name} — {u.role}
-                        {u.sectionHead ? " · Section Head" : ""}
-                        {u.section ? ` (${u.section})` : ""}
-                      </option>
-                    ))}
+                    {previewUsers
+                      .filter((u) => u.role !== "Principal / Headteacher")
+                      .map((u) => (
+                        <option key={u.id} value={`user:${u.id}`}>
+                          {u.name} — {u.role}
+                          {u.sectionHead ? " · Section Head" : ""}
+                          {u.section ? ` (${u.section})` : ""}
+                        </option>
+                      ))}
                   </optgroup>
                 ) : null}
-                <optgroup label="Role Templates">
+                <optgroup label="Principals & Headteachers Preview">
+                  {previewUsers
+                    .filter((u) => u.role === "Principal / Headteacher")
+                    .map((u) => (
+                      <option key={u.id} value={`user:${u.id}`}>
+                        {u.name} — {u.section || "Principal / Headteacher"}
+                      </option>
+                    ))}
+                  <option value="headteacher">Headteacher (Campus view · Main KG template)</option>
+                  <option value="principal">Principal (Campus view · 200 Street template)</option>
+                </optgroup>
+                <optgroup label="QA & Management Role Templates">
                   <option value="quaso">QUASO Officer (Role template)</option>
                   <option value="quaso_head">QUASO · Section Head (Role template)</option>
                   <option value="data_analyst">Data Analyst (Role template)</option>
                   <option value="education_manager">Education Manager (Role template)</option>
-                  <option value="principal_headteacher">Principal / Headteacher (Role template)</option>
                 </optgroup>
               </select>
             </label>
@@ -287,6 +299,45 @@ export function SettingsManager() {
                   ? "Use HOD view"
                   : "Open Read-Only View"}
             </button>
+          </div>
+
+          <div className="pt-2 border-t border-[#E2E1EC] flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold text-[#55536B]">Quick tabs:</span>
+            {[
+              { id: "headteacher", label: "Headteacher (Campus view)" },
+              { id: "principal", label: "Principal (Campus view)" },
+              { id: "quaso", label: "QUASO Officer" },
+              { id: "quaso_head", label: "Section Head" },
+              { id: "data_analyst", label: "Data Analyst" },
+              { id: "education_manager", label: "Education Manager" },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                disabled={busyPreview}
+                onClick={async () => {
+                  setBusyPreview(true);
+                  setErrorMsg("");
+                  try {
+                    const res = await fetch("/api/auth/role-preview", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ mode: item.id }),
+                    });
+                    const json = (await res.json()) as { error?: string };
+                    if (!res.ok) throw new Error(json.error || "Could not switch preview mode.");
+                    window.location.assign("/");
+                  } catch (err) {
+                    setErrorMsg(err instanceof Error ? err.message : "Preview switch failed.");
+                  } finally {
+                    setBusyPreview(false);
+                  }
+                }}
+                className="rounded-full border border-[#D4D6E4] bg-[#F6F7FB] px-3 py-1 font-semibold text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
         </section>
       ) : null}

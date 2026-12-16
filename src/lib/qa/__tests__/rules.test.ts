@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  campusMatchesScope,
   clusterIssues,
   computeActionOverdue,
+  computeAdjustedTargets,
   computeWatchList,
   countWords,
   dailyDeadlineIso,
   damerauEditDistance,
+  evaluateTeacherReviewStatus,
   formatVerNo,
   isSchoolDay,
   isValidLuhn12,
@@ -499,4 +502,83 @@ test("App B rubrics, Luhn-12 generator, and rotational ELM codes match App_B_Obs
   assert.equal(validateTwoPartTeacherName("Tr. Maria Hassan").valid, false);
   assert.equal(validateTwoPartTeacherName("Tr. Maria Hassan").strippedName, "Maria Hassan");
   assert.equal(validateTwoPartTeacherName("Maria Hassan").valid, true);
+});
+
+test("Holiday-adjusted weekly targets, campus scoping, and 5-week teacher review cadence", () => {
+  // Week 2026-12-12 (Sat) .. 2026-12-16 (Wed): full 5 school days
+  const fullHt = computeAdjustedTargets({
+    dailyTarget: 1,
+    todayIso: "2026-12-14",
+    calendar: { holidays: [], holidayRanges: [] },
+  });
+  assert.equal(fullHt.schoolDaysInWeek, 5);
+  assert.equal(fullHt.holidaysInWeek, 0);
+  assert.equal(fullHt.dailyTargetToday, 1);
+  assert.equal(fullHt.weeklyTarget, 5);
+
+  // Two holidays inside the same week -> Headteacher drops 5 -> 3; QUASO 3/day drops 15 -> 9; 2/day drops 10 -> 6
+  const twoHolidayCal = {
+    holidays: ["2026-12-14", "2026-12-15"],
+    holidayRanges: [],
+  };
+  const htHoliday = computeAdjustedTargets({
+    dailyTarget: 1,
+    todayIso: "2026-12-14",
+    calendar: twoHolidayCal,
+  });
+  assert.equal(htHoliday.schoolDaysInWeek, 3);
+  assert.equal(htHoliday.holidaysInWeek, 2);
+  assert.equal(htHoliday.isSchoolDayToday, false);
+  assert.equal(htHoliday.dailyTargetToday, 0);
+  assert.equal(htHoliday.weeklyTarget, 3);
+
+  const quaso15 = computeAdjustedTargets({
+    dailyTarget: 3,
+    todayIso: "2026-12-16",
+    calendar: twoHolidayCal,
+  });
+  assert.equal(quaso15.dailyTargetToday, 3);
+  assert.equal(quaso15.weeklyTarget, 9);
+
+  const quaso10 = computeAdjustedTargets({
+    dailyTarget: 2,
+    todayIso: "2026-12-16",
+    calendar: twoHolidayCal,
+  });
+  assert.equal(quaso10.weeklyTarget, 6);
+
+  // Holiday range break
+  const breakWeek = computeAdjustedTargets({
+    dailyTarget: 1,
+    todayIso: "2027-03-14",
+    calendar: {
+      holidays: [],
+      holidayRanges: [{ label: "Ramadhan Break", start: "2027-03-13", end: "2027-03-17" }],
+    },
+  });
+  assert.equal(breakWeek.schoolDaysInWeek, 0);
+  assert.equal(breakWeek.weeklyTarget, 0);
+
+  // Campus scoping matching
+  assert.equal(campusMatchesScope("Sacadadiin", "Lower Primary", "Sacadadiin Campus"), true);
+  assert.equal(campusMatchesScope("New Hargeisa", "Upper Primary", "New Hargeisa Campus"), true);
+  assert.equal(campusMatchesScope("Main KG", "KG", "200 Street"), false);
+  assert.equal(campusMatchesScope("Main KG", "KG", ""), false);
+  assert.equal(campusMatchesScope("Main KG", "KG", "All"), false);
+
+  // 5-week (35-day) teacher review cycle
+  const firstLogin = evaluateTeacherReviewStatus(null, "2026-12-16");
+  assert.equal(firstLogin.neverReviewed, true);
+  assert.equal(firstLogin.due, true);
+
+  const recentReview = evaluateTeacherReviewStatus("2026-12-06T09:00:00Z", "2026-12-16");
+  assert.equal(recentReview.neverReviewed, false);
+  assert.equal(recentReview.due, false);
+  assert.equal(recentReview.daysSinceReview, 10);
+  assert.equal(recentReview.daysUntilNextReview, 25);
+  assert.equal(recentReview.nextDueDateIso, "2027-01-10");
+
+  const dueFiveWeeks = evaluateTeacherReviewStatus("2026-11-11T09:00:00Z", "2026-12-16");
+  assert.equal(dueFiveWeeks.due, true);
+  assert.equal(dueFiveWeeks.daysSinceReview, 35);
 });

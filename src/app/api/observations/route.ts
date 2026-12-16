@@ -7,7 +7,13 @@ import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { getAllSettings } from "@/lib/settings/store";
-import { reportingUnit, todayNairobiIso } from "@/lib/qa/rules";
+import {
+  campusMatchesScope,
+  computeAdjustedTargets,
+  reportingUnit,
+  todayNairobiIso,
+  weekStartFor,
+} from "@/lib/qa/rules";
 import { getRotationalElmCode, normalizeTeacherLookupKey, validateTwoPartTeacherName } from "@/lib/qa/app-b-rubrics";
 
 export async function GET(request: NextRequest) {
@@ -35,6 +41,10 @@ export async function GET(request: NextRequest) {
     auth.perms.has("all.observations") ||
     auth.user.role === "HOD" ||
     auth.user.role === "Education Manager";
+  const isCampusLeader = auth.user.role === "Principal / Headteacher";
+  const campusScope = isCampusLeader ? (auth.user.campusScope || "").trim() : "";
+
+  const [{ values: settings }] = await Promise.all([getAllSettings(env.DB)]);
 
   // Rubric indicator breakdown drawer lookup
   if (detailId) {
@@ -47,12 +57,21 @@ export async function GET(request: NextRequest) {
     if (!header) {
       return NextResponse.json({ error: "Observation not found." }, { status: 404 });
     }
-    if (
-      !canAll &&
-      (header.observerName || "").trim().toLowerCase() !== auth.user.name.trim().toLowerCase()
-    ) {
+    const isSelfHeader =
+      (header.observerName || "").trim().toLowerCase() === auth.user.name.trim().toLowerCase();
+    const isCampusHeader =
+      isCampusLeader &&
+      campusScope &&
+      campusMatchesScope(
+        header.campus,
+        header.section,
+        campusScope,
+        settings.campuses,
+        settings.new_hargeisa_units
+      );
+    if (!canAll && !isSelfHeader && !isCampusHeader) {
       return NextResponse.json(
-        { error: "You can only view rubric breakdowns for your own observations." },
+        { error: "You can only view rubric breakdowns for your own campus observations." },
         { status: 403 }
       );
     }
@@ -70,14 +89,8 @@ export async function GET(request: NextRequest) {
   const page = Math.max(1, Number(sp.get("page") || 1));
   const pageSize = 25;
 
-  const [{ values: settings }, allCountCheck] = await Promise.all([
-    getAllSettings(env.DB),
-    Promise.resolve(null),
-  ]);
-  void allCountCheck;
-
   const conditions = [];
-  if (!canAll) {
+  if (!canAll && !isCampusLeader) {
     conditions.push(sql`lower(trim(${observations.observerName})) = ${auth.user.name.trim().toLowerCase()}`);
   }
   if (q) {
@@ -117,15 +130,63 @@ export async function GET(request: NextRequest) {
     .where(whereClause)
     .orderBy(desc(observations.observedDate), desc(observations.submittedAt));
 
-  const unitMapped = rawRows.map((r) => ({
-    ...r,
-    reportingUnit: reportingUnit(
-      r.campus,
-      r.section,
-      settings.campuses,
-      settings.new_hargeisa_units
-    ),
-  }));
+  const unitMapped = rawRows
+    .map((r) => ({
+      ...r,
+      reportingUnit: reportingUnit(
+        r.campus,
+        r.section,
+        settings.campuses,
+        settings.new_hargeisa_units
+      ),
+    }))
+    .filter((r) => {
+      if (canAll || !isCampusLeader) return true;
+      const isSelf =
+        (r.observerName || "").trim().toLowerCase() === auth.user.name.trim().toLowerCase();
+      if (campusScope) {
+        return (
+          isSelf ||
+          campusMatchesScope(
+            r.campus,
+            r.section,
+            campusScope,
+            settings.campuses,
+            settings.new_hargeisa_units
+          )
+        );
+      }
+      return isSelf;
+    });
+
+  // Compute current observer's holiday-adjusted daily & weekly target summary
+  const today = todayNairobiIso();
+  const ws = weekStartFor(today);
+  const perDay = isCampusLeader
+    ? auth.user.dailyTarget > 0
+      ? auth.user.dailyTarget
+      : 1
+    : auth.user.dailyTarget || settings.thresholds.lessonsPerDay;
+  const adj = computeAdjustedTargets({
+    dailyTarget: perDay,
+    todayIso: today,
+    weekStart: ws,
+    calendar: settings.academic_calendar,
+  });
+  const myNameLow = auth.user.name.trim().toLowerCase();
+  const myObsDates = await db
+    .select({ observedDate: observations.observedDate })
+    .from(observations)
+    .where(
+      and(
+        sql`lower(trim(${observations.observerName})) = ${myNameLow}`,
+        gte(observations.observedDate, ws)
+      )
+    );
+  const lessonsToday = myObsDates.filter((r) => r.observedDate === today).length;
+  const lessonsThisWeek = myObsDates.filter(
+    (r) => r.observedDate && r.observedDate >= ws && r.observedDate <= adj.weekEnd
+  ).length;
 
   const campusFiltered = campusFilter
     ? unitMapped.filter((r) => r.reportingUnit === campusFilter)
@@ -145,6 +206,18 @@ export async function GET(request: NextRequest) {
     totalPages,
     campusOptions,
     rows: campusFiltered.slice(start, start + pageSize),
+    targetSummary: {
+      lessonsToday,
+      dailyTargetToday: adj.dailyTargetToday,
+      perDayTarget: adj.perDayTarget,
+      lessonsThisWeek,
+      weeklyTarget: adj.weeklyTarget,
+      schoolDaysInWeek: adj.schoolDaysInWeek,
+      holidaysInWeek: adj.holidaysInWeek,
+      isSchoolDayToday: adj.isSchoolDayToday,
+      weekStart: adj.weekStart,
+      weekEnd: adj.weekEnd,
+    },
   });
 }
 

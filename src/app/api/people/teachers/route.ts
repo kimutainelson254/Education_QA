@@ -7,7 +7,7 @@ import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { getAllSettings } from "@/lib/settings/store";
-import { computeWatchList, reportingUnit, todayNairobiIso } from "@/lib/qa/rules";
+import { campusMatchesScope, computeWatchList, reportingUnit, todayNairobiIso } from "@/lib/qa/rules";
 
 const TeacherActionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -76,7 +76,23 @@ export async function GET(request: NextRequest) {
   );
   const watchMap = new Map(watchRows.map((w) => [w.teacherName.trim().toLowerCase(), w]));
 
+  const isCampusLeader = auth.user.role === "Principal / Headteacher";
+  const campusScope = String(auth.user.campusScope || "").trim();
+
   const rows = roster
+    .filter((t) =>
+      isCampusLeader
+        ? campusScope
+          ? campusMatchesScope(
+              t.campus,
+              t.section,
+              campusScope,
+              settings.campuses,
+              settings.new_hargeisa_units
+            )
+          : false
+        : true
+    )
     .map((t) => {
       const stat = watchMap.get((t.normalizedName || t.name).trim().toLowerCase());
       return {
@@ -104,9 +120,21 @@ export async function GET(request: NextRequest) {
   const pagedRows = limit > 0 ? filteredRows.slice((page - 1) * limit, page * limit) : filteredRows;
   const totalPages = limit > 0 ? Math.max(1, Math.ceil(total / limit)) : 1;
 
+  const visibleCampuses = isCampusLeader
+    ? settings.campuses.filter((c) =>
+        campusMatchesScope(
+          c.name,
+          undefined,
+          campusScope,
+          settings.campuses,
+          settings.new_hargeisa_units
+        )
+      )
+    : settings.campuses;
+
   return NextResponse.json({
     canEdit: auth.perms.has("teachers.edit") || auth.user.role === "HOD",
-    campuses: settings.campuses,
+    campuses: visibleCampuses,
     sections: settings.sections,
     teachers: pagedRows,
     total,

@@ -145,7 +145,7 @@ export function AppShell({
     {
       heading: "Workspace",
       items: [
-        { href: "/", label: "Overview", icon: LayoutDashboard, show: !isPrincipalOrHeadteacher },
+        { href: "/", label: "Overview", icon: LayoutDashboard, show: true },
         { href: "/observations", label: "Lesson observations", icon: Eye, show: canObserve },
         { href: "/reports/daily", label: "Daily reports", icon: ClipboardCheck, show: canReports },
         { href: "/reports/weekly", label: "Weekly reports", icon: CalendarCheck, show: canReports },
@@ -155,10 +155,20 @@ export function AppShell({
       ],
     },
     {
-      heading: "People & Planning",
+      heading: isPrincipalOrHeadteacher ? "Campus & Teachers" : "People & Planning",
       items: [
-        { href: "/people/teachers", label: "Teachers & Watch List", icon: GraduationCap, show: canTeachers },
-        { href: "/people/observers", label: "Observers & Charts", icon: PieChart, show: canObservers },
+        {
+          href: "/people/teachers",
+          label: isPrincipalOrHeadteacher ? "Review teachers" : "Teachers & Watch List",
+          icon: GraduationCap,
+          show: canTeachers,
+        },
+        {
+          href: "/people/observers",
+          label: isPrincipalOrHeadteacher ? "Campus analytics & Charts" : "Observers & Charts",
+          icon: PieChart,
+          show: canObservers,
+        },
         { href: "/workplans", label: "Workplans", icon: Briefcase, show: canWorkplan },
       ],
     },

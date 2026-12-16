@@ -11,6 +11,7 @@ import { getAllSettings } from "@/lib/settings/store";
 import { formatDateDMY } from "@/lib/qa/date-format";
 import { recomputePeriodRollups } from "@/lib/qa/rollups";
 import {
+  campusMatchesScope,
   damerauEditDistance,
   eachDayIso,
   isSchoolDay,
@@ -89,6 +90,9 @@ export async function GET(request: NextRequest) {
     aliasMap,
   });
 
+  const isCampusLeader = auth.user.role === "Principal / Headteacher";
+  const campusScope = isCampusLeader ? (auth.user.campusScope || "").trim() : "";
+
   const mappedObs = allObs
     .filter((o) => (!from || (o.observedDate && o.observedDate >= from)) && (!to || (o.observedDate && o.observedDate <= to)))
     .map((o) => {
@@ -102,13 +106,27 @@ export async function GET(request: NextRequest) {
       };
     })
     .filter((o) => !removedNames.has(o.canonicalObserver.trim().toLowerCase()))
-    .filter((o) =>
-      matchesScopedRecord(scope, {
+    .filter((o) => {
+      if (isCampusLeader) {
+        if (campusScope) {
+          return (
+            campusMatchesScope(
+              o.campus,
+              o.section,
+              campusScope,
+              settings.campuses,
+              settings.new_hargeisa_units
+            ) || o.canonicalObserver.trim().toLowerCase() === auth.user.name.trim().toLowerCase()
+          );
+        }
+        return o.canonicalObserver.trim().toLowerCase() === auth.user.name.trim().toLowerCase();
+      }
+      return matchesScopedRecord(scope, {
         name: o.observerName,
         canonicalName: o.canonicalObserver,
         section: o.section,
-      })
-    );
+      });
+    });
 
   const campusOptions = Array.from(new Set(mappedObs.map((o) => o.reportingUnit))).sort();
   const observerOptions = Array.from(new Set(mappedObs.map((o) => o.canonicalObserver))).sort();
@@ -119,11 +137,21 @@ export async function GET(request: NextRequest) {
       (!observerFilter || o.canonicalObserver === observerFilter)
   );
 
-  // Per-observer statistics + bands
+  // Per-observer statistics + holiday-adjusted bands
+  const cal = settings.academic_calendar;
   const targetByName = new Map(
-    activeUsers.map((u) => [u.name.trim().toLowerCase(), u.dailyTarget || settings.thresholds.defaultDailyTarget])
+    activeUsers.map((u) => {
+      const fallbackPerDay =
+        u.role === "Principal / Headteacher" ? 1 : settings.thresholds.defaultDailyTarget;
+      return [
+        u.name.trim().toLowerCase(),
+        u.dailyTarget && u.dailyTarget > 0 ? u.dailyTarget : fallbackPerDay,
+      ];
+    })
   );
-  const schoolDays = from ? Math.max(1, eachDayIso(from, to).filter((d) => isSchoolDay(d)).length) : 20;
+  const schoolDays = from
+    ? Math.max(0, eachDayIso(from, to, 180).filter((d) => isSchoolDay(d, cal.holidays, cal)).length)
+    : 20;
 
   const byObs = new Map<
     string,
@@ -223,8 +251,11 @@ export async function GET(request: NextRequest) {
     .sort((a, b) => b.lessons - a.lessons);
 
   const canViewAll = scope.mode === "all";
-  const scopeLabel =
-    scope.mode === "all"
+  const isCampusScoped = isCampusLeader && Boolean(campusScope);
+  const effectiveScopeMode = isCampusScoped ? "campus" : scope.mode;
+  const scopeLabel = isCampusScoped
+    ? `Campus view (${campusScope})`
+    : scope.mode === "all"
       ? "All observers & campuses"
       : scope.mode === "section"
         ? `Section view (${scope.sectionLabel || "Your section"})`
@@ -247,8 +278,20 @@ export async function GET(request: NextRequest) {
   const observedTeacherKeys = new Set(
     filtered.map((o) => (o.teacherName || "").trim().toLowerCase()).filter(Boolean)
   );
-  const notObservedTeachers = canViewAll
+  const canViewUnobserved = canViewAll || isCampusScoped;
+  const notObservedTeachers = canViewUnobserved
     ? rosterTeachers
+        .filter((t) =>
+          isCampusScoped
+            ? campusMatchesScope(
+                t.campus,
+                t.section,
+                campusScope,
+                settings.campuses,
+                settings.new_hargeisa_units
+              )
+            : true
+        )
         .filter((t) => !observedTeacherKeys.has(t.name.trim().toLowerCase()))
         .map((t) => ({
           name: t.name,
@@ -263,7 +306,8 @@ export async function GET(request: NextRequest) {
     canEdit: auth.perms.has("observers.edit") || auth.user.role === "HOD",
     canObserveForm: auth.user.role === "HOD" || auth.perms.has("lesson.observation"),
     canViewAll,
-    scopeMode: scope.mode,
+    canViewUnobserved,
+    scopeMode: effectiveScopeMode,
     scopeLabel,
     totalLessons: filtered.length,
     bands,

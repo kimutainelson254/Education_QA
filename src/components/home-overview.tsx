@@ -22,6 +22,8 @@ import {
   StatusBadge,
 } from "./ui/feedback";
 import { FadeSection, SpotlightCard } from "./ui/motion-primitives";
+import { TargetProgressBanner } from "./ui/target-progress-banner";
+import { TeacherReviewPrompt } from "./teacher-review-prompt";
 
 const ScoreTrendAreaChart = dynamic(
   () => import("./ui/charts").then((m) => m.ScoreTrendAreaChart),
@@ -54,6 +56,7 @@ export function HomeOverview({
   canActions = true,
   canTeachers = true,
   isAnalyst = false,
+  isCampusLeader = false,
   greeting = "Good morning",
 }: {
   userName: string;
@@ -64,6 +67,7 @@ export function HomeOverview({
   canActions?: boolean;
   canTeachers?: boolean;
   isAnalyst?: boolean;
+  isCampusLeader?: boolean;
   greeting?: string;
 }) {
   const [trendMetric, setTrendMetric] = useState<"avgPct" | "lessons">("avgPct");
@@ -138,10 +142,12 @@ export function HomeOverview({
           <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#1B1361] tracking-tight">
             {liveGreeting}, {userName.split(" ")[0]}
           </h1>
-          <p className="text-sm text-[#55536B] mt-0.5">
+        <p className="text-sm text-[#55536B] mt-0.5">
             {data.scope === "all"
               ? `Department quality overview · ${data.periodLabel}`
-              : `Your teaching & campus quality overview · ${data.periodLabel}`}
+              : data.scope === "campus" && data.campusScopeLabel
+                ? `${data.campusScopeLabel} overview · ${data.periodLabel}`
+                : `Your teaching & campus quality overview · ${data.periodLabel}`}
           </p>
         </div>
 
@@ -164,6 +170,9 @@ export function HomeOverview({
           })}
         </div>
       </FadeSection>
+
+      {/* Initial onboarding / 5-week campus teacher review reminder */}
+      {isCampusLeader ? <TeacherReviewPrompt enabled /> : null}
 
       {/* Row 1: Hero KPI Cards */}
       <div className={`grid gap-4 sm:grid-cols-2 ${canActions ? "xl:grid-cols-4" : "lg:grid-cols-3"}`}>
@@ -234,7 +243,25 @@ export function HomeOverview({
         ) : null}
       </div>
 
-      {/* Row 2: Role-tailored Reports / Analyst Uploads (hidden for Education Manager) */}
+      {/* Row 2: Daily & Weekly Observation Target Progress (for active observers including Headteachers & QUASO) */}
+      {canLessonForm ? (
+        <TargetProgressBanner
+          lessonsToday={data.myWork.lessonsToday}
+          dailyTargetToday={data.myWork.dailyTargetToday}
+          perDayTarget={data.myWork.perDayTarget}
+          lessonsThisWeek={data.myWork.lessonsThisWeek}
+          weeklyTarget={data.myWork.lessonTarget}
+          schoolDaysInWeek={data.myWork.schoolDaysInWeek}
+          holidaysInWeek={data.myWork.holidaysInWeek}
+          isSchoolDayToday={data.myWork.isSchoolDayToday}
+          weekStart={data.myWork.weekStart}
+          weekEnd={data.myWork.weekEnd}
+          actionHref="/observations?tab=rubric"
+          actionLabel="New observation"
+        />
+      ) : null}
+
+      {/* Row 2b: Role-tailored Reports / Analyst Uploads (hidden for Education Manager & Campus Leaders) */}
       {canReports ? (
         <SpotlightCard className="p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">

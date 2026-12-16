@@ -13,7 +13,30 @@ export const PREVIEW_ROLES = {
   quaso_head: { label: "QUASO · Section Head", role: "QUASO", sectionHead: true },
   data_analyst: { label: "Data Analyst", role: "Data Analyst", sectionHead: false },
   education_manager: { label: "Education Manager", role: "Education Manager", sectionHead: false },
-  principal_headteacher: { label: "Principal / Headteacher", role: "Principal / Headteacher", sectionHead: false },
+  headteacher: {
+    label: "Headteacher (Campus view · Main KG)",
+    role: "Principal / Headteacher",
+    sectionHead: false,
+    section: "Headteacher",
+    campusScope: "Main KG",
+    dailyTarget: 1,
+  },
+  principal: {
+    label: "Principal (Campus view · 200 Street)",
+    role: "Principal / Headteacher",
+    sectionHead: false,
+    section: "Principal",
+    campusScope: "200 Street",
+    dailyTarget: 1,
+  },
+  principal_headteacher: {
+    label: "Principal / Headteacher (Campus view · Main KG)",
+    role: "Principal / Headteacher",
+    sectionHead: false,
+    section: "Headteacher",
+    campusScope: "Main KG",
+    dailyTarget: 1,
+  },
 } as const;
 export type PreviewRoleKey = keyof typeof PREVIEW_ROLES;
 
@@ -185,10 +208,17 @@ export async function getSessionUser(d1: D1Database): Promise<SessionUser | null
     realRole: row.role,
     previewKey: previewConfig ? previewRaw : null,
     previewLabel: previewConfig ? previewConfig.label : null,
-    section: row.section,
+    section:
+      previewConfig && "section" in previewConfig ? previewConfig.section : row.section,
     sectionHead: previewConfig ? previewConfig.sectionHead : row.sectionHead,
-    campusScope: row.campusScope,
-    dailyTarget: row.dailyTarget,
+    campusScope:
+      previewConfig && "campusScope" in previewConfig
+        ? previewConfig.campusScope
+        : row.campusScope,
+    dailyTarget:
+      previewConfig && "dailyTarget" in previewConfig
+        ? previewConfig.dailyTarget
+        : row.dailyTarget,
     status: row.status,
     lastLoginAt: row.lastLoginAt,
   };
