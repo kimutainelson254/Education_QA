@@ -113,13 +113,17 @@ export async function POST(request: NextRequest) {
     data.dailyTarget ??
     (data.role === "HOD" || data.role === "QUASO" ? thresholds.lessonsPerDay || 3 : 1);
 
+  const sectionApplies = data.role === "QUASO";
+  const cleanSection = sectionApplies ? data.section || null : null;
+  const cleanSectionHead = sectionApplies ? data.sectionHead : false;
+
   await db.insert(invitations).values({
     id: invId,
     email: data.email,
     name: data.name,
     role: data.role,
-    section: data.section || null,
-    sectionHead: data.sectionHead,
+    section: cleanSection,
+    sectionHead: cleanSectionHead,
     campusScope: data.campusScope || null,
     dailyTarget,
     tokenHash: null,
@@ -140,8 +144,8 @@ export async function POST(request: NextRequest) {
       email: data.email,
       name: data.name,
       role: data.role,
-      section: data.section || null,
-      sectionHead: data.sectionHead,
+      section: cleanSection,
+      sectionHead: cleanSectionHead,
       campusScope: data.campusScope || null,
       dailyTarget,
       expiresAt,
@@ -154,8 +158,8 @@ export async function POST(request: NextRequest) {
     recipientEmail: data.email,
     recipientName: data.name,
     role: data.role,
-    section: data.section || null,
-    sectionHead: data.sectionHead,
+    section: cleanSection,
+    sectionHead: cleanSectionHead,
     campusScope: data.campusScope || null,
     dailyTarget,
     expiresAt,

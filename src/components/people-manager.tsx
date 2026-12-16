@@ -12,9 +12,12 @@ import {
   Send,
   ShieldBan,
   ShieldCheck,
+  Trash2,
   UserCog,
   Users,
 } from "lucide-react";
+
+const DEPARTMENT_SECTIONS = ["English", "Arabic", "Somali"] as const;
 
 interface ActiveDevice {
   id: string;
@@ -111,7 +114,6 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [invitations, setInvitations] = useState<InvitationRecord[]>([]);
   const [mailerConfigured, setMailerConfigured] = useState<boolean>(true);
-  const [sectionOptions, setSectionOptions] = useState<string[]>([]);
   const [campusOptions, setCampusOptions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
@@ -123,7 +125,7 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [role, setRole] = useState<UserRecord["role"]>("QUASO");
-  const [section, setSection] = useState("");
+  const [section, setSection] = useState("English");
   const [sectionHead, setSectionHead] = useState(false);
   const [campusScope, setCampusScope] = useState("All");
   const [dailyTarget, setDailyTarget] = useState("3");
@@ -132,7 +134,7 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
   const [editingUser, setEditingUser] = useState<UserRecord | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     user: UserRecord;
-    action: "suspend" | "revoke";
+    action: "suspend" | "revoke" | "delete";
   } | null>(null);
   const [devicesOpenFor, setDevicesOpenFor] = useState<string | null>(null);
 
@@ -153,7 +155,6 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
       setUsers(data.users || []);
       setInvitations(data.invitations || []);
       setMailerConfigured(data.mailerConfigured !== false);
-      setSectionOptions(data.sectionOptions || []);
       setCampusOptions(data.campusOptions || []);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not load people directory.");
@@ -212,7 +213,7 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
       }
       setEmail("");
       setName("");
-      setSection("");
+      setSection(role === "QUASO" ? "English" : "");
       setSectionHead(false);
       await load();
     } catch (err) {
@@ -368,7 +369,7 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
 
   async function runStatusAction(
     user: UserRecord,
-    action: "suspend" | "reactivate" | "revoke"
+    action: "suspend" | "reactivate" | "revoke" | "delete"
   ) {
     setBusy(`status:${user.id}`);
     setNotice("");
@@ -383,11 +384,13 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
       if (!res.ok) throw new Error(data.error || "Could not update status.");
       setConfirmAction(null);
       setNotice(
-        action === "reactivate"
-          ? `${user.name} reactivated.`
-          : `${user.name} ${action === "revoke" ? "revoked" : "suspended"} (${
-              data.droppedSessions ?? 0
-            } active sessions closed immediately).`
+        action === "delete"
+          ? `${user.name} was removed from Accounts (${data.droppedSessions ?? 0} sessions closed). Past reports, observations, and audit logs remain intact.`
+          : action === "reactivate"
+            ? `${user.name} reactivated.`
+            : `${user.name} ${action === "revoke" ? "revoked" : "suspended"} (${
+                data.droppedSessions ?? 0
+              } active sessions closed immediately).`
       );
       await load();
     } catch (err) {
@@ -518,6 +521,12 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                 const next = e.target.value as UserRecord["role"];
                 setRole(next);
                 setDailyTarget(next === "HOD" || next === "QUASO" ? "3" : "1");
+                if (next === "QUASO") {
+                  if (!section) setSection("English");
+                } else {
+                  setSection("");
+                  setSectionHead(false);
+                }
               }}
               className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-2 text-sm font-normal"
             >
@@ -527,22 +536,31 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
               <option value="Education Manager">Education Manager</option>
             </select>
           </label>
-          <label className="space-y-1 text-xs font-semibold text-[#18153A]">
-            Section
-            <input
-              type="text"
-              list="people-section-options"
-              placeholder="e.g. Lower Primary, Secondary"
-              value={section}
-              onChange={(e) => setSection(e.target.value)}
-              className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal"
-            />
-            <datalist id="people-section-options">
-              {sectionOptions.map((s) => (
-                <option key={s} value={s} />
-              ))}
-            </datalist>
-          </label>
+          {role === "QUASO" ? (
+            <label className="space-y-1 text-xs font-semibold text-[#18153A]">
+              Section *
+              <select
+                required
+                value={section}
+                onChange={(e) => setSection(e.target.value)}
+                className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-2 text-sm font-normal"
+              >
+                <option value="">Select section...</option>
+                {DEPARTMENT_SECTIONS.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <div className="space-y-1 text-xs font-semibold text-[#18153A]">
+              <span>Section scope</span>
+              <div className="rounded-xl border border-[#E2E1EC] bg-[#F5F5F9] px-3 py-2 text-sm font-normal text-[#55536B]">
+                All sections &amp; campuses
+              </div>
+            </div>
+          )}
           <label className="space-y-1 text-xs font-semibold text-[#18153A]">
             Campus scope
             <input
@@ -571,15 +589,19 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
               className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal tabular-nums"
             />
           </label>
-          <label className="flex items-center gap-2 pt-5 text-xs font-semibold text-[#18153A]">
-            <input
-              type="checkbox"
-              checked={sectionHead}
-              onChange={(e) => setSectionHead(e.target.checked)}
-              className="h-4 w-4 rounded border-[#CFCDE0]"
-            />
-            Section Head permissions
-          </label>
+          {role === "QUASO" ? (
+            <label className="flex items-center gap-2 pt-5 text-xs font-semibold text-[#18153A]">
+              <input
+                type="checkbox"
+                checked={sectionHead}
+                onChange={(e) => setSectionHead(e.target.checked)}
+                className="h-4 w-4 rounded border-[#CFCDE0]"
+              />
+              Section Head permissions
+            </label>
+          ) : (
+            <div className="hidden lg:block" />
+          )}
           <div className="flex items-end">
             <button
               type="submit"
@@ -601,17 +623,21 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
         >
           <div className="text-sm text-[#18153A]">
             <p className="font-bold text-[#B42318]">
-              {confirmAction.action === "revoke"
-                ? `Revoke access for ${confirmAction.user.name}?`
-                : `Suspend ${confirmAction.user.name}?`}
+              {confirmAction.action === "delete"
+                ? `Delete ${confirmAction.user.name} from Accounts?`
+                : confirmAction.action === "revoke"
+                  ? `Revoke access for ${confirmAction.user.name}?`
+                  : `Suspend ${confirmAction.user.name}?`}
             </p>
             <p className="text-xs text-[#55536B] mt-1">
-              {confirmAction.action === "revoke"
-                ? `All signed-in sessions for ${confirmAction.user.email} will close immediately and future Google sign-ins will be blocked. Historical records remain intact.`
-                : `All signed-in sessions for ${confirmAction.user.email} will close immediately until you reactivate the account.`}
+              {confirmAction.action === "delete"
+                ? `Their account row and active sessions for ${confirmAction.user.email} will be deleted permanently (so they cannot sign in unless re-invited). All past reports, observations, action items, and audit logs remain intact.`
+                : confirmAction.action === "revoke"
+                  ? `All signed-in sessions for ${confirmAction.user.email} will close immediately and future Google sign-ins will be blocked. Past reports and records remain intact.`
+                  : `All signed-in sessions for ${confirmAction.user.email} will close immediately until you reactivate the account.`}
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => setConfirmAction(null)}
@@ -625,8 +651,22 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
               onClick={() => void runStatusAction(confirmAction.user, confirmAction.action)}
               className="rounded-xl bg-[#B42318] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
             >
-              {confirmAction.action === "revoke" ? "Confirm revoke" : "Confirm suspend"}
+              {confirmAction.action === "delete"
+                ? "Confirm delete"
+                : confirmAction.action === "revoke"
+                  ? "Revoke (keep in list)"
+                  : "Confirm suspend"}
             </button>
+            {confirmAction.action === "revoke" ? (
+              <button
+                type="button"
+                disabled={busy.startsWith("status:")}
+                onClick={() => void runStatusAction(confirmAction.user, "delete")}
+                className="rounded-xl border border-[#B42318] bg-white px-4 py-2 text-xs font-semibold text-[#B42318] hover:bg-[#FDF2F2] disabled:opacity-50"
+              >
+                Revoke &amp; delete account
+              </button>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -664,12 +704,15 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
               Role
               <select
                 value={editingUser.role}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const next = e.target.value as UserRecord["role"];
                   setEditingUser({
                     ...editingUser,
-                    role: e.target.value as UserRecord["role"],
-                  })
-                }
+                    role: next,
+                    section: next === "QUASO" ? editingUser.section || "English" : null,
+                    sectionHead: next === "QUASO" ? editingUser.sectionHead : false,
+                  });
+                }}
                 className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-2 text-sm font-normal"
               >
                 <option value="QUASO">QUASO</option>
@@ -678,17 +721,36 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                 <option value="Education Manager">Education Manager</option>
               </select>
             </label>
-            <label className="space-y-1 text-xs font-semibold">
-              Section
-              <input
-                type="text"
-                value={editingUser.section || ""}
-                onChange={(e) =>
-                  setEditingUser({ ...editingUser, section: e.target.value })
-                }
-                className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal"
-              />
-            </label>
+            {editingUser.role === "QUASO" ? (
+              <label className="space-y-1 text-xs font-semibold">
+                Section
+                <select
+                  value={editingUser.section || ""}
+                  onChange={(e) =>
+                    setEditingUser({ ...editingUser, section: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-2 text-sm font-normal"
+                >
+                  <option value="">Select section...</option>
+                  {DEPARTMENT_SECTIONS.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                  {editingUser.section &&
+                  !(DEPARTMENT_SECTIONS as readonly string[]).includes(editingUser.section) ? (
+                    <option value={editingUser.section}>{editingUser.section}</option>
+                  ) : null}
+                </select>
+              </label>
+            ) : (
+              <div className="space-y-1 text-xs font-semibold">
+                <span>Section scope</span>
+                <div className="rounded-xl border border-[#E2E1EC] bg-[#F5F5F9] px-3 py-2 text-sm font-normal text-[#55536B]">
+                  All sections
+                </div>
+              </div>
+            )}
             <label className="space-y-1 text-xs font-semibold">
               Campus scope
               <input
@@ -718,17 +780,23 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
             </label>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="flex items-center gap-2 text-xs font-semibold">
-              <input
-                type="checkbox"
-                checked={editingUser.sectionHead}
-                onChange={(e) =>
-                  setEditingUser({ ...editingUser, sectionHead: e.target.checked })
-                }
-                className="h-4 w-4 rounded border-[#CFCDE0]"
-              />
-              Section Head permissions
-            </label>
+            {editingUser.role === "QUASO" ? (
+              <label className="flex items-center gap-2 text-xs font-semibold">
+                <input
+                  type="checkbox"
+                  checked={editingUser.sectionHead}
+                  onChange={(e) =>
+                    setEditingUser({ ...editingUser, sectionHead: e.target.checked })
+                  }
+                  className="h-4 w-4 rounded border-[#CFCDE0]"
+                />
+                Section Head permissions
+              </label>
+            ) : (
+              <span className="text-xs text-[#55536B]">
+                This role covers all department sections.
+              </span>
+            )}
             <button
               type="submit"
               disabled={busy.startsWith("edit:")}
@@ -856,15 +924,27 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                             </button>
                           </>
                         ) : (
-                          <button
-                            type="button"
-                            disabled={busy.startsWith("status:")}
-                            onClick={() => void runStatusAction(u, "reactivate")}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#CFE5AE] bg-[#EEF6E2] px-2.5 py-1 font-semibold text-[#24400A]"
-                          >
-                            <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
-                            Reactivate
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy.startsWith("status:")}
+                              onClick={() => void runStatusAction(u, "reactivate")}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#CFE5AE] bg-[#EEF6E2] px-2.5 py-1 font-semibold text-[#24400A]"
+                            >
+                              <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
+                              Reactivate
+                            </button>
+                            {u.id !== currentUserId ? (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmAction({ user: u, action: "delete" })}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#F1B7B1] bg-[#FDECEA] px-2.5 py-1 font-semibold text-[#B42318]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                                Delete
+                              </button>
+                            ) : null}
+                          </>
                         )}
                       </div>
                     </td>

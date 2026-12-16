@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { users } from "@/db/schema";
+import { invitations, notificationPreferences, pushSubscriptions, users } from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { checkLastHodSafeguard, requireAuthorizedUser } from "@/lib/auth/permissions";
@@ -11,7 +11,7 @@ import { USER_ROLES } from "@/lib/settings/defaults";
 
 const UpdateUserSchema = z.object({
   id: z.string().trim().min(1),
-  action: z.enum(["update", "suspend", "reactivate", "revoke"]),
+  action: z.enum(["update", "suspend", "reactivate", "revoke", "delete"]),
   name: z.string().trim().min(2).max(120).optional(),
   role: z.enum(USER_ROLES).optional(),
   section: z.string().trim().max(80).nullable().optional(),
@@ -57,8 +57,15 @@ export async function PATCH(request: NextRequest) {
   const nextRole = input.role ?? target.role;
   let nextStatus = target.status;
   if (input.action === "suspend") nextStatus = "Suspended";
-  else if (input.action === "revoke") nextStatus = "Revoked";
+  else if (input.action === "revoke" || input.action === "delete") nextStatus = "Revoked";
   else if (input.action === "reactivate") nextStatus = "Active";
+
+  if (input.action === "delete" && target.id === auth.user.id) {
+    return NextResponse.json(
+      { error: "You cannot delete the account you are currently signed in with." },
+      { status: 409 }
+    );
+  }
 
   const safeguard = await checkLastHodSafeguard(env.DB, target, nextRole, nextStatus);
   if (!safeguard.allowed) {
@@ -76,6 +83,36 @@ export async function PATCH(request: NextRequest) {
     status: target.status,
     revokedAt: target.revokedAt,
   };
+
+  if (input.action === "delete") {
+    const emailLower = target.email.trim().toLowerCase();
+    const droppedSessions = await revokeAllSessionsForUser(env.DB, target.id);
+    await db
+      .update(invitations)
+      .set({ cancelledAt: nowIso })
+      .where(
+        and(
+          eq(invitations.email, emailLower),
+          isNull(invitations.acceptedAt),
+          isNull(invitations.cancelledAt)
+        )
+      );
+    await db.delete(pushSubscriptions).where(eq(pushSubscriptions.userEmail, emailLower));
+    await db.delete(notificationPreferences).where(eq(notificationPreferences.userEmail, emailLower));
+    await db.delete(users).where(eq(users.id, target.id));
+
+    await recordAudit(env.DB, {
+      actorUserId: auth.user.id,
+      actorEmail: auth.user.email,
+      action: "user_deleted",
+      entityType: "user",
+      entityId: target.id,
+      oldValue: oldSnapshot,
+      newValue: { deletedAt: nowIso, droppedSessions, preservedHistoricalRecords: true },
+    });
+
+    return NextResponse.json({ ok: true, deleted: true, droppedSessions });
+  }
 
   if (input.action === "suspend" || input.action === "revoke") {
     const revokedAt = input.action === "revoke" ? nowIso : target.revokedAt;
@@ -117,11 +154,16 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
+  const sectionApplies = nextRole === "QUASO";
   const updated = {
     name: input.name ?? target.name,
     role: nextRole,
-    section: input.section !== undefined ? input.section || null : target.section,
-    sectionHead: input.sectionHead ?? target.sectionHead,
+    section: sectionApplies
+      ? input.section !== undefined
+        ? input.section || null
+        : target.section
+      : null,
+    sectionHead: sectionApplies ? input.sectionHead ?? target.sectionHead : false,
     campusScope:
       input.campusScope !== undefined ? input.campusScope || null : target.campusScope,
     dailyTarget: input.dailyTarget ?? target.dailyTarget,
