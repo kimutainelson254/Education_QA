@@ -71,9 +71,9 @@ function renderAuthMessage(authError?: string, email?: string, dateStr?: string)
     case "missing_google_config":
       return "Google sign-in secrets are not configured yet. Ask the owner to set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.";
     case "client_secret_swapped":
-      return "Sign-in is blocked because GOOGLE_CLIENT_SECRET currently holds a Google Client ID instead of your GOCSPX- Client Secret. Run npx wrangler secret put GOOGLE_CLIENT_SECRET --env staging with your Client Secret and try again.";
+      return "Sign-in is blocked because GOOGLE_CLIENT_SECRET currently holds a Google Client ID instead of your GOCSPX- Client Secret. Update GOOGLE_CLIENT_SECRET with your Client Secret and try again.";
     case "token_exchange_failed":
-      return `Google rejected the server token exchange${dateStr ? ` (${dateStr})` : ""}. Check that GOOGLE_CLIENT_SECRET on staging matches the active GOCSPX- secret on your OAuth client, then try again.`;
+      return `Google rejected the server token exchange${dateStr ? ` (${dateStr})` : ""}. Check that GOOGLE_CLIENT_SECRET matches the active GOCSPX- secret on your OAuth client, then try again.`;
     case "id_token_verify_failed":
       return "Google returned a sign-in token, but verification did not pass. Please try again; if it repeats, inspect Cloudflare Workers logs.";
     case "state_mismatch":
@@ -109,6 +109,7 @@ export default async function HomePage({
   }
 
   const authMessage = renderAuthMessage(params.authError, params.email, params.date);
+  const isStagingEnv = Boolean(env?.APP_BASE_URL?.includes("-staging"));
   const eatHour = (new Date().getUTCHours() + 3) % 24;
   const greeting =
     eatHour >= 5 && eatHour < 12
@@ -163,7 +164,7 @@ export default async function HomePage({
             </div>
           </div>
           <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-[#C9A227]">
-            Staging
+            {isStagingEnv ? "Staging" : "Production"}
           </span>
         </div>
       </header>

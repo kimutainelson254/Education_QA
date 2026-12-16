@@ -763,7 +763,7 @@ export function AppShell({
 
             <div className="max-h-96 overflow-y-auto p-3 space-y-3 text-xs">
               {searching ? (
-                <p className="p-3 text-center text-[#55536B]">Searching staging D1...</p>
+                <p className="p-3 text-center text-[#55536B]">Searching dashboard...</p>
               ) : !results ? (
                 <div className="p-2 space-y-1.5">
                   <p className="px-2 text-[11px] font-bold uppercase text-[#55536B]">

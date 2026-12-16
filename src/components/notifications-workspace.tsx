@@ -167,7 +167,7 @@ export function NotificationsWorkspace({
       return;
     }
     if (!pushInfo?.publicKey) {
-      setErrorMsg("VAPID Web Push keys are not configured on staging yet.");
+      setErrorMsg("VAPID Web Push keys are not configured on this server yet.");
       return;
     }
     setBusy(true);

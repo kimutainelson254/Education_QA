@@ -370,7 +370,7 @@ export async function POST(request: NextRequest) {
     id: recordId,
     updated: Boolean(existing[0]),
     message: existing[0]
-      ? "Daily report updated in staging D1."
-      : "Daily report saved to staging D1.",
+      ? "Daily report updated."
+      : "Daily report saved.",
   });
 }

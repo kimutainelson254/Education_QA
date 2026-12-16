@@ -156,7 +156,7 @@ export function Phase1Console({
       setNotice(
         dryRun
           ? "Dry-run import completed (no D1 business rows changed)."
-          : "Live one-way Sheet import completed into staging D1."
+          : "Live one-way Sheet import completed into D1."
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Import failed.");
@@ -191,7 +191,7 @@ export function Phase1Console({
                   Phase 2 · Read-Only Google Sheet Sync &amp; Importer
                 </h3>
                 <p className="text-xs text-[#55536B]">
-                  Reads Sheet structure and copies rows one way into staging D1. Never writes to Google Sheets.
+                  Reads Sheet structure and copies rows one way into D1. Never writes to Google Sheets.
                 </p>
               </div>
             </div>
@@ -221,7 +221,7 @@ export function Phase1Console({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B1361] px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
               >
                 <Database className="h-4 w-4" strokeWidth={1.75} />
-                {busy === "live" ? "Importing..." : "Run Staging Import"}
+                {busy === "live" ? "Importing..." : "Run Live Sheet Import"}
               </button>
             </div>
           </div>
