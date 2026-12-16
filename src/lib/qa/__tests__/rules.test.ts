@@ -36,6 +36,7 @@ import {
   generateVerificationDigits12,
   getRotationalElmCode,
   rubricTypeForSection,
+  validateTwoPartTeacherName,
 } from "../app-b-rubrics.ts";
 
 test("school week starts Saturday, ends Wednesday, and treats Thu/Fri as weekend", () => {
@@ -490,4 +491,12 @@ test("App B rubrics, Luhn-12 generator, and rotational ELM codes match App_B_Obs
     assert.match(formatVerNo(digits), /^\d{4}-\d{4}-\d{4}$/);
     existing.add(digits);
   }
+
+  assert.equal(validateTwoPartTeacherName("Maria").valid, false);
+  assert.equal(validateTwoPartTeacherName("Tr. Maria").valid, false);
+  assert.equal(validateTwoPartTeacherName("Tr Maria").valid, false);
+  assert.equal(validateTwoPartTeacherName("Teacher Maria").valid, false);
+  assert.equal(validateTwoPartTeacherName("Tr. Maria Hassan").valid, false);
+  assert.equal(validateTwoPartTeacherName("Tr. Maria Hassan").strippedName, "Maria Hassan");
+  assert.equal(validateTwoPartTeacherName("Maria Hassan").valid, true);
 });

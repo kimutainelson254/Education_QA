@@ -170,7 +170,7 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
-  const sectionApplies = nextRole === "QUASO";
+  const sectionApplies = nextRole === "QUASO" || nextRole === "Principal / Headteacher";
   const updated = {
     name: input.name ?? target.name,
     role: nextRole,
@@ -179,7 +179,7 @@ export async function PATCH(request: NextRequest) {
         ? input.section || null
         : target.section
       : null,
-    sectionHead: sectionApplies ? input.sectionHead ?? target.sectionHead : false,
+    sectionHead: nextRole === "QUASO" ? input.sectionHead ?? target.sectionHead : false,
     campusScope:
       input.campusScope !== undefined ? input.campusScope || null : target.campusScope,
     dailyTarget: input.dailyTarget ?? target.dailyTarget,

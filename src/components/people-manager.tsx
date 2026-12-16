@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 
 const DEPARTMENT_SECTIONS = ["English", "Arabic", "Somali"] as const;
+const SCHOOL_LEADER_TITLES = ["Headteacher", "Principal"] as const;
 
 interface ActiveDevice {
   id: string;
@@ -165,7 +166,10 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
   }, []);
 
   useEffect(() => {
-    void load();
+    const t = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => window.clearTimeout(t);
   }, [load]);
 
   async function sendInvite(e: React.FormEvent) {
@@ -521,9 +525,20 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
               onChange={(e) => {
                 const next = e.target.value as UserRecord["role"];
                 setRole(next);
-                setDailyTarget(next === "HOD" || next === "QUASO" ? "3" : "1");
+                setDailyTarget(
+                  next === "HOD" || next === "QUASO"
+                    ? "3"
+                    : next === "Principal / Headteacher"
+                      ? "0"
+                      : "1"
+                );
                 if (next === "QUASO") {
-                  if (!section) setSection("English");
+                  if (!section || !(DEPARTMENT_SECTIONS as readonly string[]).includes(section)) {
+                    setSection("English");
+                  }
+                } else if (next === "Principal / Headteacher") {
+                  setSection("Headteacher");
+                  setSectionHead(false);
                 } else {
                   setSection("");
                   setSectionHead(false);
@@ -551,6 +566,22 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                 {DEPARTMENT_SECTIONS.map((s) => (
                   <option key={s} value={s}>
                     {s}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : role === "Principal / Headteacher" ? (
+            <label className="space-y-1 text-xs font-semibold text-[#18153A]">
+              Title (auto-fills rubric) *
+              <select
+                required
+                value={section || "Headteacher"}
+                onChange={(e) => setSection(e.target.value)}
+                className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-2 text-sm font-normal"
+              >
+                {SCHOOL_LEADER_TITLES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
                   </option>
                 ))}
               </select>
@@ -712,7 +743,16 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                   setEditingUser({
                     ...editingUser,
                     role: next,
-                    section: next === "QUASO" ? editingUser.section || "English" : null,
+                    section:
+                      next === "QUASO"
+                        ? (DEPARTMENT_SECTIONS as readonly string[]).includes(editingUser.section || "")
+                          ? editingUser.section
+                          : "English"
+                        : next === "Principal / Headteacher"
+                          ? (SCHOOL_LEADER_TITLES as readonly string[]).includes(editingUser.section || "")
+                            ? editingUser.section
+                            : "Headteacher"
+                          : null,
                     sectionHead: next === "QUASO" ? editingUser.sectionHead : false,
                   });
                 }}
@@ -745,6 +785,23 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                   !(DEPARTMENT_SECTIONS as readonly string[]).includes(editingUser.section) ? (
                     <option value={editingUser.section}>{editingUser.section}</option>
                   ) : null}
+                </select>
+              </label>
+            ) : editingUser.role === "Principal / Headteacher" ? (
+              <label className="space-y-1 text-xs font-semibold">
+                Title (auto-fills rubric)
+                <select
+                  value={editingUser.section || "Headteacher"}
+                  onChange={(e) =>
+                    setEditingUser({ ...editingUser, section: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-2 text-sm font-normal"
+                >
+                  {SCHOOL_LEADER_TITLES.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
                 </select>
               </label>
             ) : (

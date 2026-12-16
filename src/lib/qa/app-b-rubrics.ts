@@ -1182,3 +1182,75 @@ export function normalizeTeacherLookupKey(name: string): string {
     .toLowerCase()
     .replace(/^tr\.?\s*/i, "");
 }
+
+const TEACHER_TITLE_PREFIX_RE =
+  /^(?:tr|teacher|mr|mrs|ms|miss|dr|prof|ustad|ustaad|ustadh|sheikh|sh)\.?(?:\s+|$)/i;
+
+export interface TeacherNameValidationResult {
+  valid: boolean;
+  hasTitlePrefix: boolean;
+  partCount: number;
+  strippedName: string;
+  cleanedFullName: string;
+  message: string;
+}
+
+/**
+ * Enforces that every observed teacher has at least two proper names
+ * and does not include honorific prefixes such as "Tr.", "Tr", or "Teacher".
+ */
+export function validateTwoPartTeacherName(rawName: string): TeacherNameValidationResult {
+  const normalized = String(rawName || "").replace(/\s+/g, " ").trim();
+  const hasTitlePrefix = TEACHER_TITLE_PREFIX_RE.test(normalized);
+  let stripped = normalized;
+  while (TEACHER_TITLE_PREFIX_RE.test(stripped)) {
+    stripped = stripped.replace(TEACHER_TITLE_PREFIX_RE, "").trim();
+  }
+  const parts = stripped
+    .split(/\s+/)
+    .filter((p) => p.length > 0 && /[a-zA-Z\u0600-\u06FF]/.test(p));
+  const partCount = parts.length;
+
+  if (hasTitlePrefix && partCount < 2) {
+    return {
+      valid: false,
+      hasTitlePrefix,
+      partCount,
+      strippedName: stripped,
+      cleanedFullName: stripped,
+      message:
+        'Please remove titles such as "Tr." or "Teacher" and enter the teacher\'s full name using at least two names (First Name and Surname) before submitting.',
+    };
+  }
+  if (hasTitlePrefix) {
+    return {
+      valid: false,
+      hasTitlePrefix,
+      partCount,
+      strippedName: stripped,
+      cleanedFullName: stripped,
+      message:
+        'Please remove titles such as "Tr." or "Teacher" so only the teacher\'s full name (First Name and Surname) is recorded before submitting.',
+    };
+  }
+  if (partCount < 2) {
+    return {
+      valid: false,
+      hasTitlePrefix,
+      partCount,
+      strippedName: stripped,
+      cleanedFullName: stripped,
+      message:
+        "Please update the teacher's name to include at least two full names (First Name and Surname) instead of a single name before submitting.",
+    };
+  }
+
+  return {
+    valid: true,
+    hasTitlePrefix: false,
+    partCount,
+    strippedName: stripped,
+    cleanedFullName: stripped,
+    message: "",
+  };
+}

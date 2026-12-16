@@ -8,7 +8,7 @@ import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { getAllSettings } from "@/lib/settings/store";
 import { reportingUnit, todayNairobiIso } from "@/lib/qa/rules";
-import { getRotationalElmCode, normalizeTeacherLookupKey } from "@/lib/qa/app-b-rubrics";
+import { getRotationalElmCode, normalizeTeacherLookupKey, validateTwoPartTeacherName } from "@/lib/qa/app-b-rubrics";
 
 export async function GET(request: NextRequest) {
   const env = await getEnv();
@@ -162,6 +162,7 @@ const SaveObservationSchema = z.object({
   campus: z.string().trim().min(1, "Campus is required.").max(120),
   section: z.string().trim().min(1, "Section is required.").max(80),
   teacher: z.string().trim().min(1, "Teacher is required.").max(120),
+  originalTeacherName: z.string().trim().max(120).optional().default(""),
   newTeacher: z.boolean().optional().default(false),
   rubric: z.string().trim().max(40).optional().default(""),
   obsType: z.string().trim().min(1, "Observation Type is required.").max(40),
@@ -228,6 +229,15 @@ export async function POST(request: NextRequest) {
   }
 
   const d = parsed.data;
+  const teacherCheck = validateTwoPartTeacherName(d.teacher);
+  if (!teacherCheck.valid) {
+    return NextResponse.json(
+      { success: false, error: teacherCheck.message },
+      { status: 400 }
+    );
+  }
+  const cleanTeacherName = teacherCheck.cleanedFullName;
+
   const obsIsoDate = parseObsDateIso(d.date);
   if (!obsIsoDate) {
     return NextResponse.json(
@@ -244,7 +254,7 @@ export async function POST(request: NextRequest) {
 
   const db = getDb(env.DB);
   const elmCode = getRotationalElmCode(obsIsoDate);
-  const normTeacher = d.teacher.replace(/\s+/g, " ").trim().toLowerCase();
+  const normTeacher = cleanTeacherName.toLowerCase();
   const normObserver = d.observer.replace(/\s+/g, " ").trim().toLowerCase();
   const normTimeIn = d.timeIn.trim().toLowerCase();
 
@@ -308,7 +318,7 @@ export async function POST(request: NextRequest) {
     submittedAt: d.submittedAt || nowIso,
     campus: d.campus,
     section: d.section,
-    teacherName: d.teacher.replace(/\s+/g, " ").trim(),
+    teacherName: cleanTeacherName,
     rubric: d.rubric,
     observationType: d.obsType,
     observedDate: obsIsoDate,
@@ -346,7 +356,7 @@ export async function POST(request: NextRequest) {
       observedDate: obsIsoDate,
       campus: d.campus,
       section: d.section,
-      teacherName: d.teacher.replace(/\s+/g, " ").trim(),
+      teacherName: cleanTeacherName,
       observationType: d.obsType,
       observerName: d.observer.replace(/\s+/g, " ").trim(),
       domain: item.domain,
@@ -368,23 +378,48 @@ export async function POST(request: NextRequest) {
     await db.insert(observationDetails).values(detailRows.slice(i, i + 3));
   }
 
-  // Add newly observed manual teacher to `teachers` if absent from this campus + section
-  if (d.newTeacher) {
-    const cleanTeacherName = d.teacher.replace(/\s+/g, " ").trim();
-    const tKey = normalizeTeacherLookupKey(cleanTeacherName);
+  // Progressively clean single-name / Tr.-prefixed teachers or add newly observed manual teachers
+  const origRaw = d.originalTeacherName.replace(/\s+/g, " ").trim();
+  const isRenameCleanup = Boolean(origRaw && origRaw.toLowerCase() !== cleanTeacherName.toLowerCase());
+  if (d.newTeacher || isRenameCleanup) {
+    const newKey = normalizeTeacherLookupKey(cleanTeacherName);
     const samePlace = await db
-      .select({ id: teachers.id, normalizedName: teachers.normalizedName })
+      .select()
       .from(teachers)
       .where(and(eq(teachers.campus, d.campus), eq(teachers.section, d.section)));
-    const exists = samePlace.some(
-      (r) => normalizeTeacherLookupKey(r.normalizedName) === tKey
+    const newExists = samePlace.find(
+      (r) => normalizeTeacherLookupKey(r.normalizedName) === newKey
     );
-    if (!exists && tKey) {
+    const origMatch = isRenameCleanup
+      ? samePlace.find(
+          (r) =>
+            r.name.replace(/\s+/g, " ").trim().toLowerCase() === origRaw.toLowerCase() ||
+            normalizeTeacherLookupKey(r.normalizedName) === normalizeTeacherLookupKey(origRaw)
+        )
+      : undefined;
+
+    if (origMatch && !newExists) {
+      const prevHist = origMatch.historyText ? `${origMatch.historyText}\n` : "";
+      const aliasTag = `[alias: ${origMatch.name}]${
+        origMatch.name.toLowerCase() !== origRaw.toLowerCase() ? ` [alias: ${origRaw}]` : ""
+      }`;
+      await db
+        .update(teachers)
+        .set({
+          name: cleanTeacherName,
+          normalizedName: newKey,
+          status: "Active",
+          lastUpdated: nowIso,
+          updatedBy: d.observer.replace(/\s+/g, " ").trim(),
+          historyText: `${prevHist}Renamed from "${origMatch.name}" to "${cleanTeacherName}" on ${todayIso} via observation cleanup ${aliasTag}`,
+        })
+        .where(eq(teachers.id, origMatch.id));
+    } else if (!newExists && newKey) {
       const tId = crypto.randomUUID();
       await db.insert(teachers).values({
         id: tId,
         name: cleanTeacherName,
-        normalizedName: tKey,
+        normalizedName: newKey,
         campus: d.campus,
         section: d.section,
         status: "Active",
@@ -392,7 +427,9 @@ export async function POST(request: NextRequest) {
         dateLeft: "",
         lastUpdated: nowIso,
         updatedBy: d.observer.replace(/\s+/g, " ").trim(),
-        historyText: `Added via observation form on ${todayIso}`,
+        historyText: isRenameCleanup
+          ? `Added "${cleanTeacherName}" replacing "${origRaw}" on ${todayIso} [alias: ${origRaw}]`
+          : `Added via observation form on ${todayIso}`,
         rowHash: `app:teacher:${tId}`,
         sourceSheet: "App",
         importedAt: nowIso,

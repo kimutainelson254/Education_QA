@@ -13,8 +13,10 @@ import {
   getRotationalElmCode,
   normalizeTeacherLookupKey,
   rubricTypeForSection,
+  validateTwoPartTeacherName,
   type RubricKey,
 } from "@/lib/qa/app-b-rubrics";
+import { todayNairobiIso } from "@/lib/qa/rules";
 import {
   createZipOfObservationPdfs,
   renderAppBPdfBlob,
@@ -80,12 +82,6 @@ interface MetaResponse {
 
 function cleanName(n: string): string {
   return String(n || "").replace(/\s+/g, " ").trim();
-}
-
-function validateTeacherFullName(name: string): boolean {
-  const cleaned = cleanName(name).replace(/^(tr|mr|mrs|ms|miss|dr)\.?\s+/i, "");
-  const parts = cleaned.split(/\s+/).filter((p) => p.length > 0 && /[a-zA-Z]/.test(p));
-  return parts.length >= 2;
 }
 
 function parseDmyToIso(str: string): string {
@@ -155,6 +151,7 @@ export function ObservationRubricForm({
   const [section, setSection] = useState("");
   const [teacher, setTeacher] = useState("");
   const [manualTeacher, setManualTeacher] = useState("");
+  const [cleanedTeacherName, setCleanedTeacherName] = useState("");
   const [dateIso, setDateIso] = useState("");
   const [dateDisplay, setDateDisplay] = useState("");
   const [subject, setSubject] = useState("");
@@ -200,6 +197,7 @@ export function ObservationRubricForm({
   const sectionRef = useRef<HTMLSelectElement | null>(null);
   const teacherRef = useRef<HTMLSelectElement | null>(null);
   const manualTeacherRef = useRef<HTMLInputElement | null>(null);
+  const cleanupTeacherRef = useRef<HTMLInputElement | null>(null);
   const subjectRef = useRef<HTMLInputElement | null>(null);
   const timeInRef = useRef<HTMLInputElement | null>(null);
   const timeOutRef = useRef<HTMLInputElement | null>(null);
@@ -249,6 +247,20 @@ export function ObservationRubricForm({
   );
 
   const inputsDisabled = submittedOK;
+
+  const selectedTeacherValidation = useMemo(() => {
+    if (!teacher || teacher === "manual") return null;
+    return validateTwoPartTeacherName(teacher);
+  }, [teacher]);
+
+  const needsTeacherCleanup = Boolean(
+    selectedTeacherValidation && !selectedTeacherValidation.valid
+  );
+
+  const displayYear = useMemo(() => {
+    if (/^\d{4}/.test(dateIso)) return dateIso.slice(0, 4);
+    return todayNairobiIso().slice(0, 4);
+  }, [dateIso]);
 
   const { earned, possible, percentage } = useMemo(() => {
     let e = 0;
@@ -316,7 +328,12 @@ export function ObservationRubricForm({
       setSavedDrafts(readDraftsFromStorage());
       try {
         const raw = localStorage.getItem(AUTO_DRAFT_KEY);
-        if (!raw) return;
+        if (!raw) {
+          const today = todayNairobiIso();
+          setDateIso(today);
+          setDateDisplay(isoToDmy(today));
+          return;
+        }
         const saved = JSON.parse(raw) as {
           id?: string;
           teacher?: string;
@@ -389,7 +406,12 @@ export function ObservationRubricForm({
           setCurrentUser(json.currentUser);
           const hasAuto = Boolean(localStorage.getItem(AUTO_DRAFT_KEY));
           if (!hasAuto && json.currentUser.name) {
-            setObserver((prev) => prev || json.currentUser!.name);
+            const allKnownNames = (json.observerGroups || APP_B_OBSERVER_GROUPS).flatMap((g) => g.names);
+            const canonicalObs =
+              allKnownNames.find(
+                (n) => n.trim().toLowerCase() === json.currentUser!.name.trim().toLowerCase()
+              ) || json.currentUser.name;
+            setObserver((prev) => prev || canonicalObs);
             setObserverTitle((prev) => prev || json.currentUser!.defaultObserverTitle || "");
             if (
               json.currentUser.campusScope &&
@@ -420,10 +442,15 @@ export function ObservationRubricForm({
   const effectiveObserverGroups = useMemo(() => {
     const groups = observerGroups.map((g) => ({ ...g, names: [...g.names] }));
     if (currentUser?.name) {
-      const allKnown = new Set(groups.flatMap((g) => g.names));
-      if (!allKnown.has(currentUser.name)) {
+      const allKnown = new Set(groups.flatMap((g) => g.names.map((n) => n.trim().toLowerCase())));
+      if (!allKnown.has(currentUser.name.trim().toLowerCase())) {
+        const isPrincipal = currentUser.defaultObserverTitle === "Principal";
         const targetLabel =
-          currentUser.role === "Principal / Headteacher" ? "Headteachers" : "Quality Assurance";
+          currentUser.role === "Principal / Headteacher"
+            ? isPrincipal
+              ? "Principals"
+              : "Headteachers"
+            : "Quality Assurance";
         const grp = groups.find((g) => g.label === targetLabel) || groups[0];
         if (grp) grp.names.unshift(currentUser.name);
       }
@@ -487,6 +514,7 @@ export function ObservationRubricForm({
       campus: string;
       section: string;
       teacher: string;
+      originalTeacherName: string;
       newTeacher: boolean;
       rubric: string;
       obsType: string;
@@ -584,8 +612,15 @@ export function ObservationRubricForm({
       });
     });
 
+    const isCleanupEdit = Boolean(
+      teacher && teacher !== "manual" && !validateTwoPartTeacherName(teacher).valid
+    );
     const realTeacher =
-      teacher === "manual" ? cleanName(manualTeacher) : teacher;
+      teacher === "manual"
+        ? cleanName(manualTeacher)
+        : isCleanupEdit
+          ? cleanName(cleanedTeacherName)
+          : teacher;
     const generalText = generalRef.current
       ? (generalRef.current.innerText || "").replace(/\u00a0/g, " ").trim()
       : "";
@@ -598,6 +633,7 @@ export function ObservationRubricForm({
       campus,
       section,
       teacher: realTeacher,
+      originalTeacherName: isCleanupEdit ? teacher : "",
       newTeacher:
         teacher === "manual" &&
         Boolean(cleanName(manualTeacher)) &&
@@ -685,7 +721,11 @@ export function ObservationRubricForm({
       [
         !d.teacher,
         "Teacher",
-        teacher === "manual" ? manualTeacherRef.current : teacherRef.current,
+        teacher === "manual"
+          ? manualTeacherRef.current
+          : needsTeacherCleanup
+            ? cleanupTeacherRef.current
+            : teacherRef.current,
       ],
       [!dateOk, "Date (dd/mm/yyyy)", dateDisplayRef.current],
       [!d.subject, "Subject Observed", subjectRef.current],
@@ -720,11 +760,12 @@ export function ObservationRubricForm({
       return false;
     }
 
-    if (teacher === "manual" && !validateTeacherFullName(manualTeacher)) {
-      alert(
-        "Please ensure the teacher's name has at least two names (e.g. First Name and Last Name)."
-      );
-      manualTeacherRef.current?.focus();
+    const nameCheck = validateTwoPartTeacherName(d.teacher);
+    if (!nameCheck.valid) {
+      alert(nameCheck.message);
+      if (teacher === "manual") manualTeacherRef.current?.focus();
+      else if (needsTeacherCleanup) cleanupTeacherRef.current?.focus();
+      else teacherRef.current?.focus();
       return false;
     }
 
@@ -918,16 +959,26 @@ export function ObservationRubricForm({
         setActiveDraftId(null);
       }
 
-      // If a new manual teacher was typed, update local schoolData immediately
-      if (payload.newTeacher) {
+      // Update local schoolData immediately if a teacher was cleaned up or newly added
+      if (payload.newTeacher || (payload.originalTeacherName && payload.originalTeacherName !== payload.teacher)) {
         setSchoolData((prev) => {
           const next = { ...prev };
-          const secList = [...(next[campus]?.[section] || [])];
-          secList.push(payload.teacher);
+          let secList = [...(next[campus]?.[section] || [])];
+          if (payload.originalTeacherName) {
+            const origLower = payload.originalTeacherName.trim().toLowerCase();
+            secList = secList.filter((t) => t.trim().toLowerCase() !== origLower);
+          }
+          if (!secList.some((t) => normalizeTeacherLookupKey(t) === normalizeTeacherLookupKey(payload.teacher))) {
+            secList.push(payload.teacher);
+          }
           secList.sort((a, b) => a.localeCompare(b));
           next[campus] = { ...(next[campus] || {}), [section]: secList };
           return next;
         });
+        if (payload.originalTeacherName) {
+          setTeacher(payload.teacher);
+          setCleanedTeacherName("");
+        }
       }
 
       setStatusText({
@@ -1138,8 +1189,10 @@ export function ObservationRubricForm({
     setSection("");
     setTeacher("");
     setManualTeacher("");
-    setDateIso("");
-    setDateDisplay("");
+    setCleanedTeacherName("");
+    const today = todayNairobiIso();
+    setDateIso(today);
+    setDateDisplay(isoToDmy(today));
     setSubject("");
     setTimeIn("");
     setTimeOut("");
@@ -1356,8 +1409,19 @@ export function ObservationRubricForm({
         .app-b-btn-action:hover:not(:disabled) { background: var(--white); }
         .app-b-btn-load-drafts { background: #3498db; border-color: #3498db; color: white; }
         .app-b-btn-load-drafts:hover:not(:disabled) { background: #2980b9; border-color: #2980b9; color: white; }
-        .app-b-btn-save-draft { border: 2px solid #3498db !important; color: #3498db !important; background: transparent !important; }
-        .app-b-btn-save-draft:hover:not(:disabled) { background-color: #f0f8ff !important; }
+        .app-b-btn-save-draft {
+          border: 1.5px solid #2563eb !important;
+          color: #1d4ed8 !important;
+          background: #ffffff !important;
+          padding: 10px 18px;
+          font-size: 13.5px;
+          font-weight: 700;
+          border-radius: 6px;
+          cursor: pointer;
+          min-height: 44px;
+          transition: background-color 0.15s ease, border-color 0.15s ease;
+        }
+        .app-b-btn-save-draft:hover:not(:disabled) { background-color: #eff6ff !important; border-color: #1d4ed8 !important; }
         .app-b-info-row { display: flex; flex-wrap: wrap; border-bottom: 2px solid var(--navy); background: #fcfcfc; }
         .app-b-info-group {
           flex: 1;
@@ -1613,29 +1677,103 @@ export function ObservationRubricForm({
           cursor: text;
         }
         .app-b-root .summary-textarea:focus { background: #fdfdfd; }
-        .app-b-submit-bar { display: flex; flex-wrap: wrap; gap: 12px; padding: 20px 24px; align-items: center; }
+        .app-b-submit-bar {
+          display: flex;
+          flex-direction: column;
+          gap: 16px;
+          padding: 24px 32px;
+          background: #fafbfd;
+          border-top: 1px solid #e2e6f0;
+        }
+        .app-b-submit-actions {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 16px;
+          width: 100%;
+        }
+        .app-b-submit-group-primary,
+        .app-b-submit-group-secondary {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 12px;
+        }
         .app-b-submit-btn {
           background-color: #0f2044;
           color: #ffffff;
           border: 2px solid #c5a059;
-          padding: 12px 24px;
-          font-size: 15px;
-          font-weight: bold;
+          padding: 11px 24px;
+          min-height: 44px;
+          font-size: 14.5px;
+          font-weight: 700;
           cursor: pointer;
-          border-radius: 4px;
+          border-radius: 6px;
         }
         .app-b-submit-btn:hover:not(:disabled) { background-color: #0a152d; }
         .app-b-submit-bar button:not(.app-b-submit-btn):not(.app-b-btn-save-draft) {
           background-color: #ffffff;
           color: #0f2044;
-          border: 1px solid #0f2044;
-          padding: 11px 20px;
-          font-size: 14px;
-          font-weight: bold;
+          border: 1.5px solid #0f2044;
+          padding: 10px 18px;
+          min-height: 44px;
+          font-size: 13.5px;
+          font-weight: 700;
           cursor: pointer;
-          border-radius: 4px;
+          border-radius: 6px;
         }
         .app-b-submit-bar button:disabled { opacity: 0.45 !important; cursor: not-allowed !important; }
+        .app-b-teacher-cleanup {
+          background: #fffbeb;
+          border-bottom: 2px solid #f59e0b;
+          padding: 14px 32px;
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 14px;
+        }
+        .app-b-teacher-cleanup-msg {
+          flex: 1 1 340px;
+          font-size: 13px;
+          line-height: 1.45;
+          color: #78350f;
+        }
+        .app-b-teacher-cleanup-msg strong {
+          display: block;
+          font-size: 13.5px;
+          color: #92400e;
+          margin-bottom: 2px;
+        }
+        .app-b-teacher-cleanup-field {
+          flex: 1 1 260px;
+          max-width: 340px;
+        }
+        .app-b-teacher-cleanup-field label {
+          display: block;
+          font-size: 11px;
+          font-weight: 700;
+          text-transform: uppercase;
+          letter-spacing: 0.5px;
+          color: #92400e;
+          margin-bottom: 5px;
+        }
+        .app-b-teacher-cleanup-field input {
+          width: 100%;
+          padding: 9px 12px;
+          border: 1.5px solid #d97706;
+          border-radius: 4px;
+          background: #ffffff;
+          color: #111827;
+          font-size: 13.5px;
+          font-weight: 600;
+          outline: none;
+        }
+        .app-b-teacher-cleanup-field input:focus {
+          border-color: #14284b;
+          box-shadow: 0 0 0 2px rgba(20, 40, 75, 0.15);
+        }
         .app-b-banner {
           display: none;
           width: 100%;
@@ -1692,7 +1830,7 @@ export function ObservationRubricForm({
         </div>
 
         <div className="app-b-title-bar">
-          <h2>Teacher Observation Form 2026 - Quality Assurance</h2>
+          <h2>Teacher Observation Form {displayYear} - Quality Assurance</h2>
         </div>
 
         <div className="app-b-selection-bar">
@@ -1708,6 +1846,7 @@ export function ObservationRubricForm({
                 setSection("");
                 setTeacher("");
                 setManualTeacher("");
+                setCleanedTeacherName("");
                 setScoresMap({});
                 setExcludedMap({});
               }}
@@ -1732,6 +1871,7 @@ export function ObservationRubricForm({
                 setSection(e.target.value);
                 setTeacher("");
                 setManualTeacher("");
+                setCleanedTeacherName("");
                 setScoresMap({});
                 setExcludedMap({});
               }}
@@ -1755,8 +1895,18 @@ export function ObservationRubricForm({
               onChange={(e) => {
                 const v = e.target.value;
                 setTeacher(v);
-                if (v !== "manual") setManualTeacher("");
-                else setTimeout(() => manualTeacherRef.current?.focus(), 20);
+                if (v !== "manual") {
+                  setManualTeacher("");
+                  if (v) {
+                    const check = validateTwoPartTeacherName(v);
+                    setCleanedTeacherName(check.valid ? "" : check.strippedName);
+                  } else {
+                    setCleanedTeacherName("");
+                  }
+                } else {
+                  setCleanedTeacherName("");
+                  setTimeout(() => manualTeacherRef.current?.focus(), 20);
+                }
               }}
             >
               <option value="">Select Teacher...</option>
@@ -1801,6 +1951,33 @@ export function ObservationRubricForm({
             </button>
           ) : null}
         </div>
+
+        {needsTeacherCleanup && selectedTeacherValidation ? (
+          <div className="app-b-teacher-cleanup" role="alert">
+            <div className="app-b-teacher-cleanup-msg">
+              <strong>Teacher Full Name Update Required</strong>
+              <span>
+                “{teacher}” is currently recorded with a title or a single name.{" "}
+                {selectedTeacherValidation.message}
+              </span>
+            </div>
+            <div className="app-b-teacher-cleanup-field">
+              <label htmlFor="appb-teacher-cleanup-input">
+                Updated Teacher Full Name (First &amp; Surname) *
+              </label>
+              <input
+                ref={cleanupTeacherRef}
+                id="appb-teacher-cleanup-input"
+                type="text"
+                placeholder="e.g. Maria Hassan"
+                value={cleanedTeacherName}
+                disabled={inputsDisabled}
+                autoComplete="off"
+                onChange={(e) => setCleanedTeacherName(e.target.value)}
+              />
+            </div>
+          </div>
+        ) : null}
 
         <div className="app-b-info-row">
           <div className="app-b-info-group">
@@ -1947,7 +2124,22 @@ export function ObservationRubricForm({
 
         <div className="app-b-info-row">
           <div className="app-b-info-group">
-            <label htmlFor="appb-observer">Observer Name:</label>
+            <label htmlFor="appb-observer">
+              Observer Name:
+              {currentUser?.email ? (
+                <span
+                  style={{
+                    fontWeight: 500,
+                    fontSize: 10,
+                    color: "#64748b",
+                    textTransform: "none",
+                    marginLeft: 6,
+                  }}
+                >
+                  ({currentUser.email})
+                </span>
+              ) : null}
+            </label>
             <select
               ref={observerRef}
               id="appb-observer"
@@ -2283,74 +2475,80 @@ export function ObservationRubricForm({
             </div>
           ) : null}
 
-          <button
-            type="button"
-            className="app-b-submit-btn"
-            disabled={isSaving || submittedOK}
-            onClick={() => void handleSubmitObservation()}
-          >
-            {isSaving
-              ? "Saving to QA Database... Do not close"
-              : submittedOK
-                ? "Saved ✓"
-                : isTestMode
-                  ? "🧪 Test Submit (No DB Save)"
-                  : statusText.bad
-                    ? "Retry Submit"
-                    : "Submit Observation"}
-          </button>
+          <div className="app-b-submit-actions">
+            <div className="app-b-submit-group-primary">
+              <button
+                type="button"
+                className="app-b-submit-btn"
+                disabled={isSaving || submittedOK}
+                onClick={() => void handleSubmitObservation()}
+              >
+                {isSaving
+                  ? "Saving to QA Database... Do not close"
+                  : submittedOK
+                    ? "Saved ✓"
+                    : isTestMode
+                      ? "🧪 Test Submit (No DB Save)"
+                      : statusText.bad
+                        ? "Retry Submit"
+                        : "Submit Observation"}
+              </button>
 
-          <button
-            type="button"
-            disabled={zipBusy || (!submittedOK && !testSubmittedOK)}
-            onClick={() => void handleDownloadZip()}
-          >
-            {zipBusy
-              ? "⏳ Preparing ZIP..."
-              : zipRetryLabel
-                ? "🔄 Retry Verification & Download (.zip)"
-                : "📦 Download PDFs (.zip)"}
-          </button>
+              <button
+                type="button"
+                disabled={zipBusy || (!submittedOK && !testSubmittedOK)}
+                onClick={() => void handleDownloadZip()}
+              >
+                {zipBusy
+                  ? "⏳ Preparing ZIP..."
+                  : zipRetryLabel
+                    ? "🔄 Retry Verification & Download (.zip)"
+                    : "📦 Download PDFs (.zip)"}
+              </button>
 
-          {submittedOK || testSubmittedOK ? (
-            <button
-              type="button"
-              style={{
-                background: "#1e8449",
-                color: "#fff",
-                borderColor: "#1e8449",
-              }}
-              onClick={() => handleStartNew(false)}
-            >
-              ➕ Start New Observation
-            </button>
-          ) : null}
+              {submittedOK || testSubmittedOK ? (
+                <button
+                  type="button"
+                  style={{
+                    background: "#1e8449",
+                    color: "#fff",
+                    borderColor: "#1e8449",
+                  }}
+                  onClick={() => handleStartNew(false)}
+                >
+                  ➕ Start New Observation
+                </button>
+              ) : null}
+            </div>
 
-          <button
-            type="button"
-            className="app-b-btn-save-draft"
-            disabled={inputsDisabled}
-            onClick={handleSaveDraft}
-          >
-            💾 Save Draft
-          </button>
+            <div className="app-b-submit-group-secondary">
+              <button
+                type="button"
+                className="app-b-btn-save-draft"
+                disabled={inputsDisabled}
+                onClick={handleSaveDraft}
+              >
+                💾 Save Draft
+              </button>
 
-          <button
-            type="button"
-            onClick={() => handleStartNew(false)}
-          >
-            New Observation
-          </button>
+              <button
+                type="button"
+                onClick={() => handleStartNew(false)}
+              >
+                New Observation
+              </button>
+            </div>
+          </div>
 
           {statusText.msg ? (
-            <span style={{ color: statusText.bad ? "#c0392b" : "#1e8449", fontWeight: 600, fontSize: 13 }}>
+            <div style={{ color: statusText.bad ? "#c0392b" : "#1e8449", fontWeight: 600, fontSize: 13 }}>
               {statusText.msg}
-            </span>
+            </div>
           ) : null}
 
-          <span style={{ display: "block", marginTop: 8, fontSize: 11, color: "#888", width: "100%" }}>
+          <div style={{ fontSize: 11, color: "#64748b", width: "100%" }}>
             Form version: v13 – Native D1 · Server-Gated ZIP PDFs &amp; Duplicate Guard
-          </span>
+          </div>
         </div>
 
         <div className="app-b-footer">
