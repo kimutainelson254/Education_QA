@@ -23,7 +23,7 @@ import {
 } from "./mailer";
 import { buildEmailDispatches, evaluateDueReminders } from "./rules";
 
-const DEFAULT_BASE_URL = "https://quaso-dashboard-staging.kimutainelson254.workers.dev";
+const DEFAULT_BASE_URL = "https://quaso-dashboard.kimutainelson254.workers.dev";
 
 export async function getOrCreateUserPrefs(d1: D1Database, userEmail: string) {
   const db = getDb(d1);
@@ -250,11 +250,12 @@ export async function evaluateAndEnqueueReminders(
     }
   }
 
+  const baseUrl = (env.APP_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, "");
   const dispatches = buildEmailDispatches({
     items: emailEligible,
     alreadySentToday: alreadySentEmails,
     dailyLimit: settings.reminders.dailyEmailLimit,
-    baseUrl: DEFAULT_BASE_URL,
+    baseUrl,
   });
 
   let queuedEmails = 0;

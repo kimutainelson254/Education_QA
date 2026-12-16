@@ -30,6 +30,7 @@ export interface QuasoEnv {
   GOOGLE_CLIENT_SECRET?: string;
   GOOGLE_SA_KEY?: string;
   REPORTS_SHEET_ID?: string;
+  APP_BASE_URL?: string;
   SESSION_SECRET?: string;
   ADMIN_BOOTSTRAP_EMAIL?: string;
   API_KEY?: string;

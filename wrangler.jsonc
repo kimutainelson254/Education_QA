@@ -8,7 +8,8 @@
     "enabled": true
   },
   "vars": {
-    "REPORTS_SHEET_ID": "1yNbsvWFz1sRW7UW3TSkrqZ3PXEC_LKQoTFLY_Qg6uAk"
+    "REPORTS_SHEET_ID": "1yNbsvWFz1sRW7UW3TSkrqZ3PXEC_LKQoTFLY_Qg6uAk",
+    "APP_BASE_URL": "https://quaso-dashboard.kimutainelson254.workers.dev"
   },
   "assets": {
     "directory": ".open-next/assets",
@@ -69,7 +70,8 @@
         "enabled": true
       },
       "vars": {
-        "REPORTS_SHEET_ID": "1yNbsvWFz1sRW7UW3TSkrqZ3PXEC_LKQoTFLY_Qg6uAk"
+        "REPORTS_SHEET_ID": "1yNbsvWFz1sRW7UW3TSkrqZ3PXEC_LKQoTFLY_Qg6uAk",
+        "APP_BASE_URL": "https://quaso-dashboard-staging.kimutainelson254.workers.dev"
       },
       "triggers": {
         "crons": [
