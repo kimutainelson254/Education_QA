@@ -2,12 +2,21 @@ import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { observationDetails, observations, teachers } from "@/db/schema";
+import { users, observationDetails, observations, teachers } from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { getAllSettings } from "@/lib/settings/store";
-import { campusMatchesScope, computeWatchList, reportingUnit, todayNairobiIso } from "@/lib/qa/rules";
+import {
+  campusMatchesScope,
+  computeWatchList,
+  normalizeTeachingTrack,
+  reportingUnit,
+  resolveObservedTeacherTrack,
+  TEACHING_TRACKS,
+  teachingTrackLabel,
+  todayNairobiIso,
+} from "@/lib/qa/rules";
 
 const TeacherActionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -15,6 +24,12 @@ const TeacherActionSchema = z.discriminatedUnion("action", [
     name: z.string().trim().min(2).max(120),
     campus: z.string().trim().min(1),
     section: z.string().trim().min(1),
+    track: z.enum(TEACHING_TRACKS).optional(),
+  }),
+  z.object({
+    action: z.literal("set_track"),
+    id: z.string().trim().min(1),
+    track: z.enum(TEACHING_TRACKS),
   }),
   z.object({
     action: z.literal("transfer"),
@@ -56,11 +71,29 @@ export async function GET(request: NextRequest) {
   const limit = limitParam > 0 ? Math.min(200, Math.max(10, limitParam)) : 0;
 
   const db = getDb(env.DB);
-  const [{ values: settings }, roster, allObs] = await Promise.all([
+  const [{ values: settings }, roster, allObs, allUsers] = await Promise.all([
     getAllSettings(env.DB),
     db.select().from(teachers),
     db.select().from(observations),
+    db.select({ name: users.name, section: users.section, role: users.role }).from(users),
   ]);
+
+  const observerSectionByName = new Map<string, string>();
+  for (const u of allUsers) {
+    const nm = u.name.trim().toLowerCase();
+    const trk = normalizeTeachingTrack(u.section);
+    if (nm && trk) observerSectionByName.set(nm, trk);
+    else if (nm && u.role === "Principal / Headteacher") observerSectionByName.set(nm, "English");
+  }
+
+  const obsByTeacherKey = new Map<string, typeof allObs>();
+  for (const o of allObs) {
+    const k = (o.teacherName || "").trim().toLowerCase().replace(/\s+/g, " ");
+    if (!k) continue;
+    const arr = obsByTeacherKey.get(k);
+    if (arr) arr.push(o);
+    else obsByTeacherKey.set(k, [o]);
+  }
 
   const watchRows = computeWatchList(
     allObs
@@ -95,8 +128,20 @@ export async function GET(request: NextRequest) {
     )
     .map((t) => {
       const stat = watchMap.get((t.normalizedName || t.name).trim().toLowerCase());
+      const obsList = obsByTeacherKey.get((t.normalizedName || t.name).trim().toLowerCase()) || [];
+      const explicitTrack = normalizeTeachingTrack(t.medium);
+      const { track: inferredTrack, subjectsSample } = resolveObservedTeacherTrack(
+        obsList,
+        observerSectionByName
+      );
+      const track = explicitTrack ?? inferredTrack;
+      const trackSource = explicitTrack ? "Manual" : inferredTrack ? "Auto" : "Unassigned";
       return {
         ...t,
+        track,
+        trackLabel: teachingTrackLabel(track),
+        trackSource,
+        observedSubjectsSummary: subjectsSample.join(", "),
         observationsCount: stat?.observationsCount ?? 0,
         averagePct: stat?.averagePct ?? null,
         latestDate: stat?.latestDate ?? null,
@@ -177,6 +222,7 @@ export async function PATCH(request: NextRequest) {
       normalizedName,
       campus: input.campus,
       section: input.section,
+      medium: input.track || null,
       status: "Active",
       dateAdded: today,
       lastUpdated: nowIso,
@@ -313,6 +359,31 @@ export async function PATCH(request: NextRequest) {
       .set({ teacherName: input.name })
       .where(eq(observations.teacherName, target.name));
     return NextResponse.json({ ok: true, message: `Renamed to ${input.name}.` });
+  }
+
+  if (input.action === "set_track") {
+    await db
+      .update(teachers)
+      .set({
+        medium: input.track,
+        lastUpdated: nowIso,
+        updatedBy: auth.user.email,
+        historyText: `${target.historyText ? `${target.historyText}\n` : ""}Placed in ${input.track} track by ${auth.user.name} on ${today}`,
+      })
+      .where(eq(teachers.id, target.id));
+    await recordAudit(env.DB, {
+      actorUserId: auth.user.id,
+      actorEmail: auth.user.email,
+      action: "teacher_track_updated",
+      entityType: "teacher",
+      entityId: target.id,
+      oldValue: { track: target.medium || null },
+      newValue: { name: target.name, track: input.track },
+    });
+    return NextResponse.json({
+      ok: true,
+      message: `Updated ${target.name} to ${teachingTrackLabel(input.track)}.`,
+    });
   }
 
   // set_status

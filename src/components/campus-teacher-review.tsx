@@ -8,10 +8,12 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Sparkles,
   UserMinus,
   Users,
 } from "lucide-react";
 import { formatDateDMY } from "@/lib/qa/date-format";
+import type { TeachingTrack } from "@/lib/qa/rules";
 import { EmptyState, InfoTip, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
 
 interface ReviewTeacherRow {
@@ -21,6 +23,9 @@ interface ReviewTeacherRow {
   section: string;
   status: "Active" | "Left";
   source: "D1" | "Legacy";
+  track: TeachingTrack | null;
+  trackSource: "Manual" | "Auto" | "Unassigned";
+  observedSubjectsSummary: string;
   needsTwoNameCleanup: boolean;
   twoNameHint: string | null;
   observationsCount: number;
@@ -34,6 +39,12 @@ interface ReviewApiPayload {
   campusScope: string;
   readOnlyPreview: boolean;
   canReviewMutate: boolean;
+  trackSummary: {
+    english: number;
+    arabic: number;
+    somali: number;
+    unassigned: number;
+  };
   reviewStatus: {
     neverReviewed: boolean;
     due: boolean;
@@ -49,10 +60,17 @@ interface ReviewApiPayload {
   error?: string;
 }
 
+const TRACK_LABELS: Record<TeachingTrack, string> = {
+  English: "English Medium",
+  Arabic: "Arabic (Arabic/Tafsir/Quran)",
+  Somali: "Somali (Somali Language)",
+};
+
 /**
  * Campus-scoped Teacher Review workspace for Principals & Headteachers.
- * Supports initial onboarding review, 5-week periodic confirmations, and
- * anytime mid-cycle additions or removals without touching other campuses.
+ * Auto-arranges teachers from historical observations into English Medium,
+ * Arabic (Arabic/Tafsir/Quran), or Somali (Somali Language) and lets
+ * Headteachers edit any placement, remove leavers, and add new hires.
  */
 export function CampusTeacherReview() {
   const [data, setData] = useState<ReviewApiPayload | null>(null);
@@ -61,13 +79,15 @@ export function CampusTeacherReview() {
   const [notice, setNotice] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
-  const [tabFilter, setTabFilter] = useState<"Active" | "Left" | "Cleanup">("Active");
+  const [tabFilter, setTabFilter] = useState<"Active" | "NeedsTrack" | "Left" | "Cleanup">("Active");
   const [sectionFilter, setSectionFilter] = useState("");
+  const [trackFilter, setTrackFilter] = useState<"" | TeachingTrack | "unassigned">("");
   const [q, setQ] = useState("");
 
   const [newName, setNewName] = useState("");
   const [newCampus, setNewCampus] = useState("");
   const [newSection, setNewSection] = useState("");
+  const [newTrack, setNewTrack] = useState<TeachingTrack>("English");
 
   const [renamingRow, setRenamingRow] = useState<ReviewTeacherRow | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
@@ -116,6 +136,7 @@ export function CampusTeacherReview() {
     const rows = data?.teachers || [];
     return {
       active: rows.filter((r) => r.status === "Active").length,
+      needsTrack: rows.filter((r) => r.status === "Active" && !r.track).length,
       left: rows.filter((r) => r.status === "Left").length,
       cleanup: rows.filter((r) => r.status === "Active" && r.needsTwoNameCleanup).length,
     };
@@ -126,15 +147,25 @@ export function CampusTeacherReview() {
     const ql = q.trim().toLowerCase();
     return rows.filter((r) => {
       if (tabFilter === "Active" && r.status !== "Active") return false;
+      if (tabFilter === "NeedsTrack" && (r.status !== "Active" || Boolean(r.track))) return false;
       if (tabFilter === "Left" && r.status !== "Left") return false;
       if (tabFilter === "Cleanup" && (r.status !== "Active" || !r.needsTwoNameCleanup)) return false;
       if (sectionFilter && r.section !== sectionFilter) return false;
-      if (ql && !r.name.toLowerCase().includes(ql) && !r.section.toLowerCase().includes(ql)) {
+      if (trackFilter) {
+        if (trackFilter === "unassigned" && r.track) return false;
+        if (trackFilter !== "unassigned" && r.track !== trackFilter) return false;
+      }
+      if (
+        ql &&
+        !r.name.toLowerCase().includes(ql) &&
+        !r.section.toLowerCase().includes(ql) &&
+        !r.observedSubjectsSummary.toLowerCase().includes(ql)
+      ) {
         return false;
       }
       return true;
     });
-  }, [data, tabFilter, sectionFilter, q]);
+  }, [data, tabFilter, sectionFilter, trackFilter, q]);
 
   async function runAction(payload: Record<string, unknown>, onSuccess?: () => void) {
     setBusy(true);
@@ -161,7 +192,7 @@ export function CampusTeacherReview() {
   if (loading && !data) return <SkeletonCard rows={5} />;
   if (!data) return <UxErrorBanner title="Teacher review unavailable" reason={errorMsg || "Unable to load."} />;
 
-  const { reviewStatus, canReviewMutate, readOnlyPreview } = data;
+  const { reviewStatus, canReviewMutate, readOnlyPreview, trackSummary } = data;
   const distinctSections = Array.from(new Set(data.teachers.map((t) => t.section))).sort();
 
   return (
@@ -172,7 +203,7 @@ export function CampusTeacherReview() {
             <h1 className="font-serif text-2xl font-bold text-[#1B1361]">
               Review campus teachers
             </h1>
-            <InfoTip text="Confirm active teachers in your campus sections, mark departed teachers as Left (keeping past observation scores intact), and add newly employed teachers at any time." />
+            <InfoTip text="Place teachers in English Medium (observed by Headteachers/Principals & English QUASO), Arabic (Arabic Language/Tafsir/Quran, observed by Arabic QUASO), or Somali (observed by Somali QUASO). Past observations pre-fill tracks automatically, and you can edit any teacher's placement." />
           </div>
           <p className="text-sm text-[#55536B]">
             {data.campusScope || "Assigned campus"} · {counts.active} active · {counts.left} left
@@ -195,6 +226,38 @@ export function CampusTeacherReview() {
           <CheckCircle2 className="h-4 w-4 text-[#8BBD42]" strokeWidth={2} />
           Confirm roster is up to date
         </button>
+      </div>
+
+      {/* Track distribution summary */}
+      <div className="grid gap-3 sm:grid-cols-4 text-xs">
+        <div className="rounded-2xl border border-[#D4D6E4] bg-white p-3.5 shadow-sm">
+          <p className="font-bold text-[#1B1361]">English Medium</p>
+          <p className="mt-1 font-serif text-xl font-bold text-[#1B1361] tabular-nums">
+            {trackSummary.english}
+          </p>
+          <p className="text-[11px] text-[#55536B]">Headteachers, Principals &amp; English QUASO</p>
+        </div>
+        <div className="rounded-2xl border border-[#CFE5AE] bg-[#EEF6E2]/50 p-3.5 shadow-sm">
+          <p className="font-bold text-[#24400A]">Arabic</p>
+          <p className="mt-1 font-serif text-xl font-bold text-[#24400A] tabular-nums">
+            {trackSummary.arabic}
+          </p>
+          <p className="text-[11px] text-[#55536B]">Arabic Language, Tafsir &amp; Quran (Arabic QUASO)</p>
+        </div>
+        <div className="rounded-2xl border border-[#EBDDA8] bg-[#FDF8E7]/60 p-3.5 shadow-sm">
+          <p className="font-bold text-[#7A5F0A]">Somali</p>
+          <p className="mt-1 font-serif text-xl font-bold text-[#7A5F0A] tabular-nums">
+            {trackSummary.somali}
+          </p>
+          <p className="text-[11px] text-[#55536B]">Somali Language (Somali QUASO)</p>
+        </div>
+        <div className="rounded-2xl border border-[#E4E6F0] bg-[#FAFBFD] p-3.5 shadow-sm">
+          <p className="font-bold text-[#55536B]">Untagged</p>
+          <p className="mt-1 font-serif text-xl font-bold text-[#18153A] tabular-nums">
+            {trackSummary.unassigned}
+          </p>
+          <p className="text-[11px] text-[#55536B]">No past observations yet — choose track</p>
+        </div>
       </div>
 
       {/* Review cadence status card */}
@@ -221,7 +284,7 @@ export function CampusTeacherReview() {
             <p className="text-[#55536B]">
               {reviewStatus.lastReviewedAt
                 ? `Last confirmed on ${formatDateDMY(reviewStatus.lastReviewedAt.slice(0, 10))}${data.lastReviewedBy ? ` by ${data.lastReviewedBy}` : ""}. Next 5-week reminder: ${reviewStatus.nextDueDateIso ? formatDateDMY(reviewStatus.nextDueDateIso) : "in 35 days"}.`
-                : "Please check the list below — mark any teachers who have left, add any newly hired teachers, then click Confirm roster is up to date."}
+                : "Teachers have been pre-arranged using past observations. Correct any mistakes, add newly hired teachers, mark leavers as Left, then click Confirm roster is up to date."}
             </p>
           </div>
         </div>
@@ -233,7 +296,7 @@ export function CampusTeacherReview() {
 
       {readOnlyPreview ? (
         <div className="rounded-2xl border border-[#CFCDE0] bg-[#EEEDF7] px-4 py-3 text-xs font-medium text-[#1B1361]">
-          Read-Only Preview mode: you are viewing what the Principal / Headteacher sees. Adding, removing, and confirming are locked in preview.
+          Read-Only Preview mode: you are viewing what the Principal / Headteacher sees. Edits and confirmations are locked in preview.
         </div>
       ) : null}
 
@@ -251,7 +314,13 @@ export function CampusTeacherReview() {
         onSubmit={(e) => {
           e.preventDefault();
           void runAction(
-            { action: "add", name: newName, campus: newCampus, section: newSection },
+            {
+              action: "add",
+              name: newName,
+              campus: newCampus,
+              section: newSection,
+              track: newTrack,
+            },
             () => {
               setNewName("");
               setAddedThisSession((n) => n + 1);
@@ -266,10 +335,10 @@ export function CampusTeacherReview() {
             Add newly employed teacher
           </h2>
           <span className="text-[11px] text-[#55536B]">
-            Enter full two-part name (e.g. Amina Hassan) — titles like &ldquo;Tr.&rdquo; are blocked.
+            Enter full two-part name (e.g. Amina Hassan) and pick English Medium, Arabic, or Somali.
           </span>
         </div>
-        <div className="grid gap-2.5 sm:grid-cols-4 text-xs">
+        <div className="grid gap-2.5 sm:grid-cols-5 text-xs">
           <input
             type="text"
             required
@@ -309,6 +378,18 @@ export function CampusTeacherReview() {
                 {s}
               </option>
             ))}
+          </select>
+          <select
+            required
+            disabled={!canReviewMutate || busy}
+            aria-label="Teaching track"
+            value={newTrack}
+            onChange={(e) => setNewTrack(e.target.value as TeachingTrack)}
+            className="rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-2 disabled:bg-[#F5F5F9]"
+          >
+            <option value="English">English Medium</option>
+            <option value="Arabic">Arabic (Arabic/Tafsir/Quran)</option>
+            <option value="Somali">Somali (Somali Language)</option>
           </select>
         </div>
         <button
@@ -377,11 +458,12 @@ export function CampusTeacherReview() {
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search campus teacher by name..."
+            placeholder="Search teacher, section, or subject..."
             className="w-full rounded-xl border border-[#D4D6E4] pl-8 pr-3 py-2"
           />
         </div>
         <select
+          aria-label="Filter by section"
           value={sectionFilter}
           onChange={(e) => setSectionFilter(e.target.value)}
           className="rounded-xl border border-[#D4D6E4] bg-white px-3 py-2"
@@ -393,15 +475,30 @@ export function CampusTeacherReview() {
             </option>
           ))}
         </select>
-        <div className="inline-flex rounded-xl border border-[#E4E6F0] bg-[#F6F7FB] p-1 font-semibold">
+        <select
+          aria-label="Filter by track"
+          value={trackFilter}
+          onChange={(e) => setTrackFilter(e.target.value as "" | TeachingTrack | "unassigned")}
+          className="rounded-xl border border-[#D4D6E4] bg-white px-3 py-2"
+        >
+          <option value="">All tracks</option>
+          <option value="English">English Medium</option>
+          <option value="Arabic">Arabic</option>
+          <option value="Somali">Somali</option>
+          <option value="unassigned">Untagged only</option>
+        </select>
+        <div className="inline-flex flex-wrap rounded-xl border border-[#E4E6F0] bg-[#F6F7FB] p-1 font-semibold">
           {(
             [
-              { key: "Active" as const, label: `Active (${counts.active})` },
-              { key: "Left" as const, label: `Left (${counts.left})` },
-              ...(counts.cleanup > 0
-                ? [{ key: "Cleanup" as const, label: `Name cleanup (${counts.cleanup})` }]
+              { key: "Active", label: `Active (${counts.active})` },
+              ...(counts.needsTrack > 0
+                ? [{ key: "NeedsTrack", label: `Needs track (${counts.needsTrack})` }]
                 : []),
-            ] as Array<{ key: "Active" | "Left" | "Cleanup"; label: string }>
+              { key: "Left", label: `Left (${counts.left})` },
+              ...(counts.cleanup > 0
+                ? [{ key: "Cleanup", label: `Name cleanup (${counts.cleanup})` }]
+                : []),
+            ] as Array<{ key: "Active" | "NeedsTrack" | "Left" | "Cleanup"; label: string }>
           ).map((t) => (
             <button
               key={t.key}
@@ -430,6 +527,7 @@ export function CampusTeacherReview() {
               <tr>
                 <th className="py-3 px-4">Teacher</th>
                 <th className="py-3 px-3">Section</th>
+                <th className="py-3 px-3">Department / Track</th>
                 <th className="py-3 px-3">Observations</th>
                 <th className="py-3 px-3">Status</th>
                 <th className="py-3 px-4 text-right">Actions</th>
@@ -452,6 +550,52 @@ export function CampusTeacherReview() {
                     ) : null}
                   </td>
                   <td className="py-3 px-3 text-[#55536B]">{row.section}</td>
+                  <td className="py-3 px-3">
+                    <div className="space-y-1">
+                      <select
+                        aria-label={`Track for ${row.name}`}
+                        disabled={busy || !canReviewMutate || row.status !== "Active"}
+                        value={row.track || ""}
+                        onChange={(e) => {
+                          const val = e.target.value as TeachingTrack | "";
+                          if (!val) return;
+                          void runAction({
+                            action: "set_track",
+                            id: row.id,
+                            name: row.name,
+                            campus: row.campus,
+                            section: row.section,
+                            track: val,
+                          });
+                        }}
+                        className={`rounded-lg border px-2 py-1 text-xs font-semibold bg-white disabled:bg-[#F5F5F9] ${
+                          row.track
+                            ? "border-[#CFCDE0] text-[#1B1361]"
+                            : "border-[#EBDDA8] bg-[#FDF8E7] text-[#7A5F0A]"
+                        }`}
+                      >
+                        {!row.track ? <option value="">Select track...</option> : null}
+                        {(Object.keys(TRACK_LABELS) as TeachingTrack[]).map((trk) => (
+                          <option key={trk} value={trk}>
+                            {TRACK_LABELS[trk]}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-[10px] text-[#55536B] flex items-center gap-1">
+                        {row.trackSource === "Auto" ? (
+                          <>
+                            <Sparkles className="h-2.5 w-2.5 text-[#C9A227]" />
+                            Auto from obs
+                            {row.observedSubjectsSummary ? ` (${row.observedSubjectsSummary})` : ""}
+                          </>
+                        ) : row.trackSource === "Manual" ? (
+                          <span>Saved placement</span>
+                        ) : (
+                          <span>Awaiting placement</span>
+                        )}
+                      </p>
+                    </div>
+                  </td>
                   <td className="py-3 px-3 tabular-nums text-[#55536B]">
                     {row.observationsCount > 0
                       ? `${row.observationsCount} (${row.latestDate ? formatDateDMY(row.latestDate) : ""})`
@@ -459,7 +603,11 @@ export function CampusTeacherReview() {
                   </td>
                   <td className="py-3 px-3">
                     <StatusBadge
-                      label={row.status === "Left" ? `Left${row.dateLeft ? ` (${formatDateDMY(row.dateLeft)})` : ""}` : "Active"}
+                      label={
+                        row.status === "Left"
+                          ? `Left${row.dateLeft ? ` (${formatDateDMY(row.dateLeft)})` : ""}`
+                          : "Active"
+                      }
                       tone={row.status === "Left" ? "neutral" : "green"}
                     />
                   </td>

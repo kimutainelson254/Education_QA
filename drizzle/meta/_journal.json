@@ -50,6 +50,13 @@
       "when": 1797153756700,
       "tag": "0006_goofy_fantastic_four",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797457262715,
+      "tag": "0007_teacher_medium",
+      "breakpoints": true
     }
   ]
 }

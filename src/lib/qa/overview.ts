@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { desc } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   actionItems,
@@ -19,11 +19,16 @@ import {
   computeAdjustedTargets,
   computeWatchList,
   eachDayIso,
+  inferTeachingTrackFromObservation,
   isSchoolDay,
+  normalizeTeachingTrack,
   reportingUnit,
+  requiredTrackForUser,
+  teachingTrackLabel,
   todayNairobiIso,
   weekStartFor,
 } from "./rules";
+import { buildUnifiedTeacherRoster } from "./teacher-tracks";
 import { formatDateDMY } from "./date-format";
 
 export type OverviewPeriod = "week" | "month" | "term" | "all";
@@ -47,6 +52,8 @@ export interface HomeOverviewData {
     teachersObserved: number;
     unmatchedTeachersObserved: number;
     teachersActive: number;
+    observedTrackLabel: string | null;
+    unassignedTeachersCount: number;
     band: { green: number; amber: number; red: number };
     lessonsSpark: number[];
     scoreSpark: number[];
@@ -191,7 +198,7 @@ export async function getHomeOverviewData(
   ] = await Promise.all([
     getAllSettings(d1),
     db.select().from(observations).orderBy(desc(observations.observedDate)),
-    db.select().from(teachers).where(eq(teachers.status, "Active")),
+    db.select().from(teachers),
     db.select().from(actionItems).orderBy(desc(actionItems.createdAt)),
     db
       .select({
@@ -225,25 +232,56 @@ export async function getHomeOverviewData(
   const userNameNorm = user.name.trim().toLowerCase();
   const isCampusLeader = user.role === "Principal / Headteacher";
   const campusScopeLabel = isCampusLeader ? (user.campusScope || "").trim() || null : null;
+  const expectedTrack = requiredTrackForUser(user);
+
+  const observerSectionByName = new Map<string, string>();
+  for (const u of allUsers) {
+    const nm = u.name.trim().toLowerCase();
+    const trk = normalizeTeachingTrack(u.section);
+    if (nm && trk) observerSectionByName.set(nm, trk);
+  }
+
+  const unifiedRoster = buildUnifiedTeacherRoster({
+    d1Teachers: activeTeachers,
+    allObservations: allObs,
+    usersList: allUsers,
+  });
+  const activeUnified = unifiedRoster.filter((t) => t.status === "Active");
+  const trackByTeacherKey = new Map(activeUnified.map((t) => [t.normalizedName, t.track]));
 
   const scopedObs = canAll
     ? allObs
     : isCampusLeader && campusScopeLabel
-      ? allObs.filter(
-          (o) =>
-            campusMatchesScope(
+      ? allObs.filter((o) => {
+          const isSelf = (o.observerName || "").trim().toLowerCase() === userNameNorm;
+          if (isSelf) return true;
+          if (
+            !campusMatchesScope(
               o.campus,
               o.section,
               campusScopeLabel,
               settings.campuses,
               settings.new_hargeisa_units
-            ) || (o.observerName || "").trim().toLowerCase() === userNameNorm
-        )
+            )
+          ) {
+            return false;
+          }
+          const tKey = (o.teacherName || "").trim().toLowerCase().replace(/\s+/g, " ");
+          const knownTrack = trackByTeacherKey.get(tKey);
+          if (knownTrack) return knownTrack === "English";
+          const obsTrk = inferTeachingTrackFromObservation({
+            subject: o.subject,
+            lessonTitle: o.lessonTitle,
+            observerSection: observerSectionByName.get((o.observerName || "").trim().toLowerCase()),
+            observerTitle: o.observerTitle,
+          });
+          return obsTrk !== "Arabic" && obsTrk !== "Somali";
+        })
       : allObs.filter((o) => (o.observerName || "").trim().toLowerCase() === userNameNorm);
 
-  const scopedActiveTeachers =
+  const campusTeachers =
     isCampusLeader && campusScopeLabel
-      ? activeTeachers.filter((t) =>
+      ? activeUnified.filter((t) =>
           campusMatchesScope(
             t.campus,
             t.section,
@@ -252,7 +290,14 @@ export async function getHomeOverviewData(
             settings.new_hargeisa_units
           )
         )
-      : activeTeachers;
+      : activeUnified;
+
+  const scopedActiveTeachers = expectedTrack
+    ? campusTeachers.filter((t) => t.track === expectedTrack)
+    : campusTeachers;
+  const unassignedTeachersCount = expectedTrack
+    ? campusTeachers.filter((t) => t.track === null).length
+    : 0;
 
   const inRange = (d: string | null) => {
     if (!d) return false;
@@ -535,6 +580,8 @@ export async function getHomeOverviewData(
       teachersObserved: teacherSeen.size,
       unmatchedTeachersObserved: unmatchedTeacherSeen.size,
       teachersActive: scopedActiveTeachers.length,
+      observedTrackLabel: expectedTrack ? teachingTrackLabel(expectedTrack) : null,
+      unassignedTeachersCount,
       band,
       lessonsSpark: weeklyTrend.map((w) => w.lessons),
       scoreSpark: weeklyTrend.map((w) => w.avgPct),

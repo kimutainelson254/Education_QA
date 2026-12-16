@@ -2,21 +2,21 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { observationDetails, observations, teachers } from "@/db/schema";
+import { observationDetails, observations, teachers, users } from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { getAllSettings, saveSettingValue } from "@/lib/settings/store";
-import {
-  APP_B_SCHOOL_DATA,
-  normalizeTeacherLookupKey,
-  validateTwoPartTeacherName,
-} from "@/lib/qa/app-b-rubrics";
+import { validateTwoPartTeacherName } from "@/lib/qa/app-b-rubrics";
 import {
   campusMatchesScope,
   evaluateTeacherReviewStatus,
+  TEACHING_TRACKS,
   todayNairobiIso,
 } from "@/lib/qa/rules";
+import { buildUnifiedTeacherRoster } from "@/lib/qa/teacher-tracks";
+
+const TrackEnum = z.enum(TEACHING_TRACKS);
 
 const ReviewActionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -24,6 +24,15 @@ const ReviewActionSchema = z.discriminatedUnion("action", [
     name: z.string().trim().min(2).max(120),
     campus: z.string().trim().min(1),
     section: z.string().trim().min(1),
+    track: TrackEnum.optional().default("English"),
+  }),
+  z.object({
+    action: z.literal("set_track"),
+    id: z.string().trim().optional().default(""),
+    name: z.string().trim().min(1).max(120),
+    campus: z.string().trim().min(1),
+    section: z.string().trim().optional().default(""),
+    track: TrackEnum,
   }),
   z.object({
     action: z.literal("mark_left"),
@@ -73,17 +82,26 @@ export async function GET() {
   const readOnlyPreview = Boolean(auth.user.realRole && auth.user.realRole !== auth.user.role);
 
   const db = getDb(env.DB);
-  const [{ values: settings }, allD1Teachers, allObs] = await Promise.all([
+  const [{ values: settings }, allD1Teachers, allObs, allUsers] = await Promise.all([
     getAllSettings(env.DB),
     db.select().from(teachers),
     db
       .select({
         teacherName: observations.teacherName,
-        campus: observations.campus,
-        section: observations.section,
+        subject: observations.subject,
+        lessonTitle: observations.lessonTitle,
+        observerName: observations.observerName,
+        observerTitle: observations.observerTitle,
         observedDate: observations.observedDate,
       })
       .from(observations),
+    db
+      .select({
+        name: users.name,
+        section: users.section,
+        role: users.role,
+      })
+      .from(users),
   ]);
 
   const allowedCampuses = isCampusLeader
@@ -103,138 +121,48 @@ export async function GET() {
   const lastRecord = reviewMap[reviewScopeKey] || null;
   const reviewStatus = evaluateTeacherReviewStatus(lastRecord?.reviewedAt, todayNairobiIso());
 
-  // Track observation counts per teacher for visibility
-  const obsCountByTeacher = new Map<string, { count: number; lastDate: string }>();
-  for (const o of allObs) {
-    const key = normalizeTeacherLookupKey(o.teacherName || "");
-    if (!key) continue;
-    const prev = obsCountByTeacher.get(key) || { count: 0, lastDate: "" };
-    prev.count += 1;
-    if (o.observedDate && o.observedDate > prev.lastDate) prev.lastDate = o.observedDate;
-    obsCountByTeacher.set(key, prev);
-  }
+  const allUnified = buildUnifiedTeacherRoster({
+    d1Teachers: allD1Teachers,
+    allObservations: allObs,
+    usersList: allUsers,
+  });
 
-  // Track aliases & D1 records per campus+section
-  const suppressedAliasesByPlace = new Map<string, Set<string>>();
-  const d1KeyMap = new Map<string, typeof allD1Teachers[number]>();
-
-  for (const t of allD1Teachers) {
-    const c = String(t.campus || "").trim();
-    const s = String(t.section || "").trim();
-    const placeKey = `${c.toLowerCase()}|||${s.toLowerCase()}`;
-    d1KeyMap.set(`${placeKey}|||${exactNorm(t.name)}`, t);
-
-    let set = suppressedAliasesByPlace.get(placeKey);
-    if (!set) {
-      set = new Set<string>();
-      suppressedAliasesByPlace.set(placeKey, set);
-    }
-    const hist = String(t.historyText || "");
-    const re = /\[alias:\s*([^\]]+)\]/gi;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(hist)) !== null) {
-      const a = exactNorm(m[1]);
-      if (a) set.add(a);
-    }
-  }
-
-  interface UnifiedReviewTeacher {
-    id: string;
-    name: string;
-    campus: string;
-    section: string;
-    status: "Active" | "Left";
-    source: "D1" | "Legacy";
-    needsTwoNameCleanup: boolean;
-    twoNameHint: string | null;
-    observationsCount: number;
-    latestDate: string | null;
-    dateAdded: string | null;
-    dateLeft: string | null;
-  }
-
-  const unified: UnifiedReviewTeacher[] = [];
-  const seenKeys = new Set<string>();
-
-  const pushEntry = (item: UnifiedReviewTeacher) => {
-    if (
-      isCampusLeader &&
-      !campusMatchesScope(
-        item.campus,
-        item.section,
-        campusScope,
-        settings.campuses,
-        settings.new_hargeisa_units
+  const scopedUnified = isCampusLeader
+    ? allUnified.filter((row) =>
+        campusMatchesScope(
+          row.campus,
+          row.section,
+          campusScope,
+          settings.campuses,
+          settings.new_hargeisa_units
+        )
       )
-    ) {
-      return;
+    : allUnified;
+
+  scopedUnified.sort((a, b) => {
+    const aLeft = a.status === "Left" ? 1 : 0;
+    const bLeft = b.status === "Left" ? 1 : 0;
+    if (aLeft !== bLeft) return aLeft - bLeft;
+    const aUnassigned = a.status === "Active" && !a.track ? 0 : 1;
+    const bUnassigned = b.status === "Active" && !b.track ? 0 : 1;
+    if (aUnassigned !== bUnassigned) return aUnassigned - bUnassigned;
+    if (a.needsTwoNameCleanup !== b.needsTwoNameCleanup) {
+      return Number(b.needsTwoNameCleanup) - Number(a.needsTwoNameCleanup);
     }
-    const dedupe = `${item.campus.toLowerCase()}|||${item.section.toLowerCase()}|||${exactNorm(item.name)}`;
-    if (seenKeys.has(dedupe)) return;
-    seenKeys.add(dedupe);
-    unified.push(item);
-  };
-
-  for (const t of allD1Teachers) {
-    const campus = String(t.campus || "").trim() || "Campus not set";
-    const section = String(t.section || "").trim() || "—";
-    const name = String(t.name || "").replace(/\s+/g, " ").trim();
-    if (!name) continue;
-    const stats = obsCountByTeacher.get(normalizeTeacherLookupKey(name));
-    const check = validateTwoPartTeacherName(name);
-    pushEntry({
-      id: t.id,
-      name,
-      campus,
-      section,
-      status: t.status === "Left" ? "Left" : "Active",
-      source: "D1",
-      needsTwoNameCleanup: !check.valid,
-      twoNameHint: check.valid ? null : check.message || "Update to full two-part name",
-      observationsCount: stats?.count ?? 0,
-      latestDate: stats?.lastDate || null,
-      dateAdded: t.dateAdded || null,
-      dateLeft: t.dateLeft || null,
-    });
-  }
-
-  for (const [campus, sections] of Object.entries(APP_B_SCHOOL_DATA)) {
-    for (const [section, list] of Object.entries(sections)) {
-      const placeKey = `${campus.toLowerCase()}|||${section.toLowerCase()}`;
-      const suppressed = suppressedAliasesByPlace.get(placeKey);
-      for (const rawName of list) {
-        const clean = String(rawName || "").replace(/\s+/g, " ").trim();
-        if (!clean) continue;
-        if (suppressed?.has(exactNorm(clean))) continue;
-        if (d1KeyMap.has(`${placeKey}|||${exactNorm(clean)}`)) continue;
-        const stats = obsCountByTeacher.get(normalizeTeacherLookupKey(clean));
-        const check = validateTwoPartTeacherName(clean);
-        pushEntry({
-          id: `legacy:${campus}:${section}:${clean}`,
-          name: clean,
-          campus,
-          section,
-          status: "Active",
-          source: "Legacy",
-          needsTwoNameCleanup: !check.valid,
-          twoNameHint: check.valid ? null : check.message || "Update to full two-part name",
-          observationsCount: stats?.count ?? 0,
-          latestDate: stats?.lastDate || null,
-          dateAdded: null,
-          dateLeft: null,
-        });
-      }
-    }
-  }
-
-  unified.sort(
-    (a, b) =>
-      Number(a.status === "Left") - Number(b.status === "Left") ||
-      Number(b.needsTwoNameCleanup) - Number(a.needsTwoNameCleanup) ||
+    return (
       a.campus.localeCompare(b.campus) ||
       a.section.localeCompare(b.section) ||
       a.name.localeCompare(b.name)
-  );
+    );
+  });
+
+  const activeRows = scopedUnified.filter((r) => r.status === "Active");
+  const trackSummary = {
+    english: activeRows.filter((r) => r.track === "English").length,
+    arabic: activeRows.filter((r) => r.track === "Arabic").length,
+    somali: activeRows.filter((r) => r.track === "Somali").length,
+    unassigned: activeRows.filter((r) => !r.track).length,
+  };
 
   const canReviewMutate =
     !readOnlyPreview &&
@@ -249,10 +177,11 @@ export async function GET() {
     readOnlyPreview,
     canReviewMutate,
     reviewStatus,
+    trackSummary,
     lastReviewedBy: lastRecord?.reviewedBy || null,
     allowedCampuses,
     sections: settings.sections,
-    teachers: unified,
+    teachers: scopedUnified,
   });
 }
 
@@ -350,11 +279,12 @@ export async function POST(request: NextRequest) {
         .set({
           name: cleanName,
           section: input.section,
+          medium: input.track,
           status: "Active",
           dateLeft: null,
           lastUpdated: nowIso,
           updatedBy: auth.user.email,
-          historyText: `${existing[0].historyText ? `${existing[0].historyText}\n` : ""}Re-activated by ${auth.user.name} on ${today}`,
+          historyText: `${existing[0].historyText ? `${existing[0].historyText}\n` : ""}Re-activated (${input.track}) by ${auth.user.name} on ${today}`,
         })
         .where(eq(teachers.id, existing[0].id));
       await recordAudit(env.DB, {
@@ -363,9 +293,9 @@ export async function POST(request: NextRequest) {
         action: "teacher_restored",
         entityType: "teacher",
         entityId: existing[0].id,
-        newValue: { name: cleanName, campus: input.campus, section: input.section },
+        newValue: { name: cleanName, campus: input.campus, section: input.section, track: input.track },
       });
-      return NextResponse.json({ ok: true, message: `Restored ${cleanName} to Active.` });
+      return NextResponse.json({ ok: true, message: `Restored ${cleanName} (${input.track}).` });
     }
 
     const id = crypto.randomUUID();
@@ -375,11 +305,12 @@ export async function POST(request: NextRequest) {
       normalizedName: norm,
       campus: input.campus,
       section: input.section,
+      medium: input.track,
       status: "Active",
       dateAdded: today,
       lastUpdated: nowIso,
       updatedBy: auth.user.email,
-      historyText: `Added via teacher review by ${auth.user.name} on ${today}`,
+      historyText: `Added (${input.track}) via teacher review by ${auth.user.name} on ${today}`,
       rowHash: `app:${id}:${nowIso}`,
       sourceSheet: "App",
       importedAt: nowIso,
@@ -390,9 +321,88 @@ export async function POST(request: NextRequest) {
       action: "teacher_added",
       entityType: "teacher",
       entityId: id,
-      newValue: { name: cleanName, campus: input.campus, section: input.section },
+      newValue: { name: cleanName, campus: input.campus, section: input.section, track: input.track },
     });
-    return NextResponse.json({ ok: true, message: `Added ${cleanName} to ${input.campus}.` });
+    return NextResponse.json({
+      ok: true,
+      message: `Added ${cleanName} to ${input.campus} (${input.track}).`,
+    });
+  }
+
+  if (input.action === "set_track") {
+    if (!ensureCampusAllowed(input.campus, input.section)) {
+      return NextResponse.json(
+        { error: `You can only update teachers inside your assigned campus (${campusScope}).` },
+        { status: 403 }
+      );
+    }
+    const norm = exactNorm(input.name);
+    let existing =
+      input.id && !input.id.startsWith("legacy:")
+        ? (await db.select().from(teachers).where(eq(teachers.id, input.id)).limit(1))[0]
+        : undefined;
+    if (!existing) {
+      existing = (
+        await db
+          .select()
+          .from(teachers)
+          .where(and(eq(teachers.normalizedName, norm), eq(teachers.campus, input.campus)))
+          .limit(1)
+      )[0];
+    }
+
+    if (existing) {
+      await db
+        .update(teachers)
+        .set({
+          medium: input.track,
+          lastUpdated: nowIso,
+          updatedBy: auth.user.email,
+          historyText: `${existing.historyText ? `${existing.historyText}\n` : ""}Placed in ${input.track} track by ${auth.user.name} on ${today}`,
+        })
+        .where(eq(teachers.id, existing.id));
+      await recordAudit(env.DB, {
+        actorUserId: auth.user.id,
+        actorEmail: auth.user.email,
+        action: "teacher_track_updated",
+        entityType: "teacher",
+        entityId: existing.id,
+        oldValue: { track: existing.medium || null },
+        newValue: { name: existing.name, campus: existing.campus, track: input.track },
+      });
+    } else {
+      const id = crypto.randomUUID();
+      await db.insert(teachers).values({
+        id,
+        name: input.name,
+        normalizedName: norm,
+        campus: input.campus,
+        section: input.section || null,
+        medium: input.track,
+        status: "Active",
+        dateAdded: null,
+        dateLeft: null,
+        lastUpdated: nowIso,
+        updatedBy: auth.user.email,
+        historyText: `Placed in ${input.track} track via teacher review by ${auth.user.name} on ${today}`,
+        rowHash: `app-track:${id}:${nowIso}`,
+        sourceSheet: "App_B_Legacy",
+        importedAt: nowIso,
+      });
+      await recordAudit(env.DB, {
+        actorUserId: auth.user.id,
+        actorEmail: auth.user.email,
+        action: "teacher_track_updated",
+        entityType: "teacher",
+        entityId: id,
+        newValue: { name: input.name, campus: input.campus, section: input.section, track: input.track },
+      });
+    }
+
+    return NextResponse.json({
+      ok: true,
+      message: `Placed ${input.name} in ${input.track === "English" ? "English Medium" : input.track}.`,
+    });
   }
 
   if (input.action === "mark_left") {
@@ -446,6 +456,7 @@ export async function POST(request: NextRequest) {
         normalizedName: norm,
         campus: input.campus,
         section: input.section || null,
+        medium: null,
         status: "Left",
         dateAdded: null,
         dateLeft: today,
@@ -556,6 +567,7 @@ export async function POST(request: NextRequest) {
         normalizedName: normNew,
         campus: input.campus,
         section: input.section || null,
+        medium: null,
         status: "Active",
         dateAdded: today,
         lastUpdated: nowIso,

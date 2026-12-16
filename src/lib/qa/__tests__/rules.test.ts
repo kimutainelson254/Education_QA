@@ -11,12 +11,15 @@ import {
   damerauEditDistance,
   evaluateTeacherReviewStatus,
   formatVerNo,
+  inferTeachingTrackFromObservation,
   isSchoolDay,
   isValidLuhn12,
   lastWednesday,
   monthlyDeadlineIso,
   normalizeCampus,
   reportingUnit,
+  requiredTrackForUser,
+  resolveObservedTeacherTrack,
   scrubNamesForAi,
   weekStartFor,
   weeklyDeadlineIso,
@@ -581,4 +584,49 @@ test("Holiday-adjusted weekly targets, campus scoping, and 5-week teacher review
   const dueFiveWeeks = evaluateTeacherReviewStatus("2026-11-11T09:00:00Z", "2026-12-16");
   assert.equal(dueFiveWeeks.due, true);
   assert.equal(dueFiveWeeks.daysSinceReview, 35);
+});
+
+test("Teaching track classification from past observations and observer role scoping", () => {
+  assert.equal(
+    inferTeachingTrackFromObservation({ subject: "Arabic Language" }),
+    "Arabic"
+  );
+  assert.equal(
+    inferTeachingTrackFromObservation({ subject: "Quran", lessonTitle: "Surah Al-Mulk" }),
+    "Arabic"
+  );
+  assert.equal(
+    inferTeachingTrackFromObservation({ subject: "Tafsir" }),
+    "Arabic"
+  );
+  assert.equal(
+    inferTeachingTrackFromObservation({ subject: "Somali Language" }),
+    "Somali"
+  );
+  assert.equal(
+    inferTeachingTrackFromObservation({ subject: "Mathematics", observerTitle: "Headteacher" }),
+    "English"
+  );
+
+  const observerSections = new Map<string, string>([
+    ["hassan opio", "Arabic"],
+    ["mahdi mohamoud said", "Somali"],
+    ["english officer", "English"],
+  ]);
+  const resolvedArabic = resolveObservedTeacherTrack(
+    [
+      { subject: "Quran", observerName: "Hassan Opio", observedDate: "2026-12-10" },
+      { subject: "Tafsir", observerName: "Hassan Opio", observedDate: "2026-12-14" },
+    ],
+    observerSections
+  );
+  assert.equal(resolvedArabic.track, "Arabic");
+  assert.deepEqual(resolvedArabic.subjectsSample, ["Quran", "Tafsir"]);
+
+  assert.equal(requiredTrackForUser({ role: "Principal / Headteacher" }), "English");
+  assert.equal(requiredTrackForUser({ role: "QUASO", section: "English" }), "English");
+  assert.equal(requiredTrackForUser({ role: "QUASO", section: "Arabic" }), "Arabic");
+  assert.equal(requiredTrackForUser({ role: "QUASO", section: "Somali" }), "Somali");
+  assert.equal(requiredTrackForUser({ role: "HOD", section: "Department" }), null);
+  assert.equal(requiredTrackForUser({ role: "Education Manager" }), null);
 });

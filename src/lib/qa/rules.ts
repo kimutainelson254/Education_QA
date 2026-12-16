@@ -573,3 +573,128 @@ export function evaluateTeacherReviewStatus(
     nextDueDateIso,
   };
 }
+
+export const TEACHING_TRACKS = ["English", "Arabic", "Somali"] as const;
+export type TeachingTrack = (typeof TEACHING_TRACKS)[number];
+
+export function normalizeTeachingTrack(raw: string | null | undefined): TeachingTrack | null {
+  const s = String(raw || "").trim().toLowerCase();
+  if (!s) return null;
+  if (s === "english" || s === "english medium" || s === "eng") return "English";
+  if (s === "arabic" || s === "arabic language" || s === "tafsir" || s === "quran") return "Arabic";
+  if (s === "somali" || s === "somali language") return "Somali";
+  return null;
+}
+
+export function teachingTrackLabel(track: TeachingTrack | null | undefined): string {
+  if (track === "English") return "English Medium";
+  if (track === "Arabic") return "Arabic";
+  if (track === "Somali") return "Somali";
+  return "Unassigned";
+}
+
+const ARABIC_SUBJECT_RE =
+  /\b(arabic|arab|tafsir|tafseer|quran|qur['’]?an|tajweed|tajwid|hifz)\b/i;
+const ARABIC_SCRIPT_RE = /[\u0600-\u06FF]/;
+const SOMALI_SUBJECT_RE = /\b(somali|af[\s-]?somali|af[\s-]?soomaali|soomaali)\b/i;
+
+/**
+ * Classifies a single past observation into Arabic (Arabic Language/Tafsir/Quran),
+ * Somali (Somali Language), or English Medium. Subject/lesson keywords take
+ * precedence so cross-section visits do not mislabel a teacher; observer track acts
+ * as fallback when subject is blank or ambiguous.
+ */
+export function inferTeachingTrackFromObservation(input: {
+  subject?: string | null;
+  lessonTitle?: string | null;
+  observerSection?: string | null;
+  observerTitle?: string | null;
+}): TeachingTrack | null {
+  const text = `${input.subject || ""} ${input.lessonTitle || ""}`.replace(/\s+/g, " ").trim();
+  if (text) {
+    if (ARABIC_SUBJECT_RE.test(text) || ARABIC_SCRIPT_RE.test(text)) return "Arabic";
+    if (SOMALI_SUBJECT_RE.test(text)) return "Somali";
+  }
+
+  const obsTrack = normalizeTeachingTrack(input.observerSection);
+  if (obsTrack === "Arabic" || obsTrack === "Somali") return obsTrack;
+  const obsTitleLow = String(input.observerTitle || "").toLowerCase();
+  if (obsTitleLow.includes("arabic")) return "Arabic";
+  if (obsTitleLow.includes("somali")) return "Somali";
+  if (obsTrack === "English") return "English";
+  if (obsTitleLow.includes("principal") || obsTitleLow.includes("head")) return "English";
+
+  return text ? "English" : null;
+}
+
+/**
+ * Resolves a teacher's inferred track across all of their historical observations.
+ * Majority vote across matched observations; ties break in favor of the latest record.
+ */
+export function resolveObservedTeacherTrack(
+  obsList: Array<{
+    subject?: string | null;
+    lessonTitle?: string | null;
+    observerName?: string | null;
+    observerTitle?: string | null;
+    observedDate?: string | null;
+  }>,
+  observerSectionByName?: Map<string, string>
+): { track: TeachingTrack | null; subjectsSample: string[] } {
+  if (obsList.length === 0) return { track: null, subjectsSample: [] };
+
+  const counts: Record<TeachingTrack, number> = { English: 0, Arabic: 0, Somali: 0 };
+  const subjects: string[] = [];
+  const seenSubjects = new Set<string>();
+  let latestTrack: TeachingTrack | null = null;
+  let latestDate = "";
+
+  for (const o of obsList) {
+    const subj = String(o.subject || "").trim();
+    if (subj && !seenSubjects.has(subj.toLowerCase())) {
+      seenSubjects.add(subj.toLowerCase());
+      subjects.push(subj);
+    }
+    const obsKey = String(o.observerName || "").trim().toLowerCase();
+    const observerSection = obsKey ? observerSectionByName?.get(obsKey) : undefined;
+    const t = inferTeachingTrackFromObservation({
+      subject: o.subject,
+      lessonTitle: o.lessonTitle,
+      observerSection,
+      observerTitle: o.observerTitle,
+    });
+    if (!t) continue;
+    counts[t] += 1;
+    const d = String(o.observedDate || "");
+    if (!latestTrack || d >= latestDate) {
+      latestDate = d;
+      latestTrack = t;
+    }
+  }
+
+  const bestScore = Math.max(counts.English, counts.Arabic, counts.Somali);
+  if (bestScore === 0) return { track: null, subjectsSample: subjects.slice(0, 3) };
+
+  const winners = TEACHING_TRACKS.filter((t) => counts[t] === bestScore);
+  const track =
+    winners.length === 1
+      ? winners[0]
+      : latestTrack && winners.includes(latestTrack)
+        ? latestTrack
+        : winners[0];
+
+  return { track, subjectsSample: subjects.slice(0, 3) };
+}
+
+/**
+ * Returns the teaching track that a user is responsible for observing, or null
+ * when the user oversees all tracks (HOD, Education Manager, Data Analyst).
+ */
+export function requiredTrackForUser(user: {
+  role: string;
+  section?: string | null;
+}): TeachingTrack | null {
+  if (user.role === "Principal / Headteacher") return "English";
+  if (user.role === "QUASO") return normalizeTeachingTrack(user.section);
+  return null;
+}

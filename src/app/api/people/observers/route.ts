@@ -16,8 +16,11 @@ import {
   eachDayIso,
   isSchoolDay,
   reportingUnit,
+  requiredTrackForUser,
+  teachingTrackLabel,
   todayNairobiIso,
 } from "@/lib/qa/rules";
+import { buildUnifiedTeacherRoster } from "@/lib/qa/teacher-tracks";
 
 const MergeObserversSchema = z.object({
   action: z.literal("merge"),
@@ -61,7 +64,7 @@ export async function GET(request: NextRequest) {
       getAllSettings(env.DB),
       db.select().from(observations),
       db.select().from(observers),
-      db.select().from(teachers).where(eq(teachers.status, "Active")),
+      db.select().from(teachers),
       db.select().from(users),
       db.select().from(invitations),
     ]);
@@ -278,9 +281,16 @@ export async function GET(request: NextRequest) {
   const observedTeacherKeys = new Set(
     filtered.map((o) => (o.teacherName || "").trim().toLowerCase()).filter(Boolean)
   );
-  const canViewUnobserved = canViewAll || isCampusScoped;
+  const expectedTrack = requiredTrackForUser(auth.user);
+  const unifiedActiveTeachers = buildUnifiedTeacherRoster({
+    d1Teachers: rosterTeachers,
+    allObservations: allObs,
+    usersList: activeUsers,
+  }).filter((t) => t.status === "Active");
+
+  const canViewUnobserved = canViewAll || isCampusScoped || Boolean(expectedTrack);
   const notObservedTeachers = canViewUnobserved
-    ? rosterTeachers
+    ? unifiedActiveTeachers
         .filter((t) =>
           isCampusScoped
             ? campusMatchesScope(
@@ -292,11 +302,14 @@ export async function GET(request: NextRequest) {
               )
             : true
         )
+        .filter((t) => (expectedTrack ? t.track === expectedTrack : true))
         .filter((t) => !observedTeacherKeys.has(t.name.trim().toLowerCase()))
         .map((t) => ({
           name: t.name,
           campus: reportingUnit(t.campus, t.section, settings.campuses, settings.new_hargeisa_units),
           section: t.section || "—",
+          track: t.track,
+          trackLabel: teachingTrackLabel(t.track),
         }))
         .filter((t) => (campusFilter ? t.campus === campusFilter : true))
         .sort((a, b) => a.campus.localeCompare(b.campus) || a.name.localeCompare(b.name))
@@ -307,6 +320,7 @@ export async function GET(request: NextRequest) {
     canObserveForm: auth.user.role === "HOD" || auth.perms.has("lesson.observation"),
     canViewAll,
     canViewUnobserved,
+    expectedTrackLabel: expectedTrack ? teachingTrackLabel(expectedTrack) : null,
     scopeMode: effectiveScopeMode,
     scopeLabel,
     totalLessons: filtered.length,

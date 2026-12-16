@@ -10,6 +10,12 @@ interface ReviewSummaryResponse {
   campusScope?: string;
   readOnlyPreview?: boolean;
   canReviewMutate?: boolean;
+  trackSummary?: {
+    english: number;
+    arabic: number;
+    somali: number;
+    unassigned: number;
+  };
   reviewStatus?: {
     neverReviewed: boolean;
     due: boolean;
@@ -87,6 +93,7 @@ export function TeacherReviewPrompt({
   if (!info || !status?.due || dismissed) return null;
 
   const activeCount = (info.teachers || []).filter((t) => t.status === "Active").length;
+  const unassignedCount = info.trackSummary?.unassigned ?? 0;
   const isFirstLogin = status.neverReviewed;
 
   async function quickConfirm() {
@@ -143,8 +150,8 @@ export function TeacherReviewPrompt({
             </p>
             <p className="text-xs text-[#55536B]">
               {isFirstLogin
-                ? `You currently have ${activeCount} active teacher${activeCount === 1 ? "" : "s"} listed. Remove any teachers who left and add newly employed teachers so campus analytics stay accurate.`
-                : `It has been ${status.daysSinceReview ?? 35}+ days since the last teacher check (${activeCount} active). Verify any leavers or newly joined teachers for your sections.`}
+                ? `You currently have ${activeCount} active teacher${activeCount === 1 ? "" : "s"} listed. Remove leavers, add new hires, and check that teachers are placed in English Medium, Arabic, or Somali${unassignedCount > 0 ? ` (${unassignedCount} still untagged)` : ""}.`
+                : `It has been ${status.daysSinceReview ?? 35}+ days since the last check (${activeCount} active). Verify leavers, new hires, and English Medium / Arabic / Somali track placements${unassignedCount > 0 ? ` (${unassignedCount} untagged)` : ""}.`}
             </p>
           </div>
         </div>

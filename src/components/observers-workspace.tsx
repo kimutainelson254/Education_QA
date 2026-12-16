@@ -93,8 +93,16 @@ export function ObserversWorkspace() {
   const [campusStats, setCampusStats] = useState<CampusStatRow[]>([]);
   const [suggestions, setSuggestions] = useState<Array<{ primary: string; candidate: string }>>([]);
   const [notObserved, setNotObserved] = useState<
-    Array<{ name: string; campus: string | null; section: string | null }>
+    Array<{
+      name: string;
+      campus: string | null;
+      section: string | null;
+      track?: string | null;
+      trackLabel?: string;
+    }>
   >([]);
+  const [expectedTrackLabel, setExpectedTrackLabel] = useState<string | null>(null);
+  const [unobservedTrackFilter, setUnobservedTrackFilter] = useState<string>("");
 
   const [aiNarrative, setAiNarrative] = useState("");
   const [loadingAi, setLoadingAi] = useState(false);
@@ -150,7 +158,14 @@ export function ObserversWorkspace() {
         observerStats?: ObserverStatRow[];
         campusStats?: CampusStatRow[];
         suggestions?: Array<{ primary: string; candidate: string }>;
-        notObservedTeachers?: Array<{ name: string; campus: string | null; section: string | null }>;
+        notObservedTeachers?: Array<{
+          name: string;
+          campus: string | null;
+          section: string | null;
+          track?: string | null;
+          trackLabel?: string;
+        }>;
+        expectedTrackLabel?: string | null;
         error?: string;
       };
       if (!res.ok) throw new Error(json.error || "Could not load observer statistics.");
@@ -173,6 +188,7 @@ export function ObserversWorkspace() {
       setCampusStats(json.campusStats || []);
       setSuggestions(json.suggestions || []);
       setNotObserved(json.notObservedTeachers || []);
+      setExpectedTrackLabel(json.expectedTrackLabel || null);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not load observer statistics.");
     } finally {
@@ -569,14 +585,20 @@ export function ObserversWorkspace() {
 
   const filteredNotObserved = useMemo(() => {
     const q = unobservedQuery.trim().toLowerCase();
-    if (!q) return notObserved;
-    return notObserved.filter(
-      (t) =>
+    return notObserved.filter((t) => {
+      if (unobservedTrackFilter) {
+        if (unobservedTrackFilter === "unassigned" && t.track) return false;
+        if (unobservedTrackFilter !== "unassigned" && t.track !== unobservedTrackFilter) return false;
+      }
+      if (!q) return true;
+      return (
         t.name.toLowerCase().includes(q) ||
         (t.campus || "").toLowerCase().includes(q) ||
-        (t.section || "").toLowerCase().includes(q)
-    );
-  }, [notObserved, unobservedQuery]);
+        (t.section || "").toLowerCase().includes(q) ||
+        (t.trackLabel || "").toLowerCase().includes(q)
+      );
+    });
+  }, [notObserved, unobservedQuery, unobservedTrackFilter]);
 
   const observersPdfName = `ELM_QA_Observers_${tab}_${campus || "All_Campuses"}${
     from ? `_${formatDateDMY(from)}` : ""
@@ -1229,25 +1251,44 @@ export function ObserversWorkspace() {
               <div className="no-print rounded-2xl border border-[#E4E6F0] bg-white p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div>
                   <p className="font-bold text-[#1B1361]">
-                    Active teachers not yet observed ({filteredNotObserved.length})
+                    Active {expectedTrackLabel ? `${expectedTrackLabel} ` : ""}teachers not yet observed ({filteredNotObserved.length})
                   </p>
                   <p className="text-[#55536B]">
-                    Teachers with 0 recorded lessons in {campus || "all campuses"} for{" "}
+                    {expectedTrackLabel
+                      ? `Showing only ${expectedTrackLabel} teachers you are expected to observe`
+                      : "Teachers with 0 recorded lessons"}{" "}
+                    in {campus || "all campuses"} for{" "}
                     {from ? `${formatDateDMY(from)} – ${formatDateDMY(to)}` : "the selected semester filter"}.
                   </p>
                 </div>
-                <div className="relative min-w-[230px]">
-                  <Search
-                    className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#55536B]"
-                    strokeWidth={1.75}
-                  />
-                  <input
-                    type="text"
-                    value={unobservedQuery}
-                    onChange={(e) => setUnobservedQuery(e.target.value)}
-                    placeholder="Filter teacher or campus..."
-                    className="w-full rounded-xl border border-[#D4D6E4] pl-8 pr-3 py-1.5"
-                  />
+                <div className="flex flex-wrap items-center gap-2">
+                  {!expectedTrackLabel ? (
+                    <select
+                      aria-label="Filter unobserved teachers by track"
+                      value={unobservedTrackFilter}
+                      onChange={(e) => setUnobservedTrackFilter(e.target.value)}
+                      className="rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-1.5"
+                    >
+                      <option value="">All tracks</option>
+                      <option value="English">English Medium</option>
+                      <option value="Arabic">Arabic</option>
+                      <option value="Somali">Somali</option>
+                      <option value="unassigned">Unassigned</option>
+                    </select>
+                  ) : null}
+                  <div className="relative min-w-[230px]">
+                    <Search
+                      className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#55536B]"
+                      strokeWidth={1.75}
+                    />
+                    <input
+                      type="text"
+                      value={unobservedQuery}
+                      onChange={(e) => setUnobservedQuery(e.target.value)}
+                      placeholder="Filter teacher or campus..."
+                      className="w-full rounded-xl border border-[#D4D6E4] pl-8 pr-3 py-1.5"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1262,6 +1303,7 @@ export function ObserversWorkspace() {
                     <thead className="bg-[#EEEDF7] text-[#1B1361]">
                       <tr>
                         <th className="p-3 text-left">Teacher</th>
+                        <th className="p-3 text-left">Track</th>
                         <th className="p-3 text-left">Campus unit</th>
                         <th className="p-3 text-left">Section</th>
                         {canObserveForm ? (
@@ -1273,6 +1315,20 @@ export function ObserversWorkspace() {
                       {filteredNotObserved.map((t, idx) => (
                         <tr key={`${t.name}-${idx}`} className="hover:bg-[#F6F7FB]">
                           <td className="p-3 font-semibold text-[#18153A]">{t.name}</td>
+                          <td className="p-3">
+                            <StatusBadge
+                              label={t.trackLabel || "Unassigned"}
+                              tone={
+                                t.track === "English"
+                                  ? "navy"
+                                  : t.track === "Arabic"
+                                    ? "green"
+                                    : t.track === "Somali"
+                                      ? "amber"
+                                      : "neutral"
+                              }
+                            />
+                          </td>
                           <td className="p-3 text-[#55536B]">{t.campus || "Unassigned"}</td>
                           <td className="p-3 text-[#55536B]">{t.section || "—"}</td>
                           {canObserveForm ? (

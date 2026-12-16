@@ -443,6 +443,7 @@ export const teachers = sqliteTable(
     normalizedName: text("normalized_name").notNull(),
     campus: text("campus"),
     section: text("section"),
+    medium: text("medium"),
     status: text("status"),
     dateAdded: text("date_added"),
     dateLeft: text("date_left"),

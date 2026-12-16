@@ -109,7 +109,7 @@ export function HomeOverview({
   }, []);
 
   const lessonsDelta = !data.fromDate
-    ? `${data.kpi.teachersObserved} of ${data.kpi.teachersActive} active teachers observed`
+    ? `${data.kpi.teachersObserved} of ${data.kpi.teachersActive} ${data.kpi.observedTrackLabel ? `${data.kpi.observedTrackLabel} ` : ""}teachers observed${data.kpi.unassignedTeachersCount > 0 ? ` (${data.kpi.unassignedTeachersCount} untagged)` : ""}`
     : (() => {
         const diff = data.kpi.lessons - data.kpi.lessonsPrev;
         return `${diff >= 0 ? "+" : ""}${diff} vs previous period`;

@@ -14,11 +14,17 @@ import {
 } from "lucide-react";
 import { EmptyState, InfoTip, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
 
+import type { TeachingTrack } from "@/lib/qa/rules";
+
 interface TeacherRow {
   id: string;
   name: string;
   campus: string | null;
   section: string | null;
+  track: TeachingTrack | null;
+  trackLabel: string;
+  trackSource: "Manual" | "Auto" | "Unassigned";
+  observedSubjectsSummary: string;
   status: string | null;
   observationsCount: number;
   averagePct: number | null;
@@ -73,7 +79,10 @@ export function TeachersWorkspace() {
   }, []);
 
   useEffect(() => {
-    void load();
+    const t = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => window.clearTimeout(t);
   }, [load]);
 
   async function mutate(payload: Record<string, unknown>) {
@@ -401,6 +410,7 @@ export function TeachersWorkspace() {
               <tr>
                 <th className="p-3 text-left">Teacher</th>
                 <th className="p-3 text-left">Campus &amp; section</th>
+                <th className="p-3 text-left">Track</th>
                 <th className="p-3 text-right">Obs</th>
                 <th className="p-3 text-right">Avg %</th>
                 <th className="p-3 text-center">Status</th>
@@ -420,6 +430,39 @@ export function TeachersWorkspace() {
                   </td>
                   <td className="p-3 text-[#55536B]">
                     {t.campus || "Campus not set"} · {t.section || "—"}
+                  </td>
+                  <td className="p-3">
+                    {canEdit ? (
+                      <select
+                        aria-label={`Track for ${t.name}`}
+                        disabled={busy}
+                        value={t.track || ""}
+                        onChange={(e) => {
+                          const val = e.target.value as TeachingTrack | "";
+                          if (!val) return;
+                          void mutate({ action: "set_track", id: t.id, track: val });
+                        }}
+                        className="rounded-lg border border-[#D4D6E4] bg-white px-2 py-1 text-[11px] font-semibold text-[#1B1361]"
+                      >
+                        {!t.track ? <option value="">Unassigned</option> : null}
+                        <option value="English">English Medium</option>
+                        <option value="Arabic">Arabic</option>
+                        <option value="Somali">Somali</option>
+                      </select>
+                    ) : (
+                      <StatusBadge
+                        label={t.trackLabel || "Unassigned"}
+                        tone={
+                          t.track === "English"
+                            ? "navy"
+                            : t.track === "Arabic"
+                              ? "green"
+                              : t.track === "Somali"
+                                ? "amber"
+                                : "neutral"
+                        }
+                      />
+                    )}
                   </td>
                   <td className="p-3 text-right tabular-nums">{t.observationsCount}</td>
                   <td className="p-3 text-right tabular-nums">
