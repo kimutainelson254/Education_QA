@@ -59,7 +59,6 @@
   "triggers": {
     "crons": [
       "*/15 * * * *",
-      "0 * * * *",
       "0 6 * * *"
     ]
   },
@@ -74,11 +73,7 @@
         "APP_BASE_URL": "https://quaso-dashboard-staging.kimutainelson254.workers.dev"
       },
       "triggers": {
-        "crons": [
-          "*/15 * * * *",
-          "0 * * * *",
-          "0 6 * * *"
-        ]
+        "crons": []
       },
       "d1_databases": [
         {
