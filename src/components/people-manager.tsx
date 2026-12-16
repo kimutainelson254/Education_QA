@@ -39,6 +39,7 @@ interface UserRecord {
   revokedAt: string | null;
   lastLoginAt: string | null;
   createdAt: string;
+  isProtectedOwner?: boolean;
   activeSessions: ActiveDevice[];
 }
 
@@ -704,6 +705,7 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
               Role
               <select
                 value={editingUser.role}
+                disabled={Boolean(editingUser.isProtectedOwner || editingUser.id === currentUserId)}
                 onChange={(e) => {
                   const next = e.target.value as UserRecord["role"];
                   setEditingUser({
@@ -713,7 +715,7 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                     sectionHead: next === "QUASO" ? editingUser.sectionHead : false,
                   });
                 }}
-                className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-2 text-sm font-normal"
+                className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-2 text-sm font-normal disabled:bg-[#F5F5F9] disabled:text-[#55536B]"
               >
                 <option value="QUASO">QUASO</option>
                 <option value="HOD">HOD</option>
@@ -840,7 +842,17 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                   </td>
                 </tr>
               ) : (
-                users.map((u) => (
+                (() => {
+                  const activeHodCount = users.filter(
+                    (x) => x.role === "HOD" && x.status === "Active"
+                  ).length;
+                  return users.map((u) => {
+                    const isLastActiveHod =
+                      u.role === "HOD" && u.status === "Active" && activeHodCount <= 1;
+                    const lockAccessActions = Boolean(
+                      u.isProtectedOwner || u.id === currentUserId || isLastActiveHod
+                    );
+                    return (
                   <tr key={u.id} className="align-top">
                     <td className="p-3">
                       <p className="font-semibold text-[#18153A]">
@@ -896,7 +908,7 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                       ) : null}
                     </td>
                     <td className="p-3 text-right">
-                      <div className="inline-flex flex-wrap justify-end gap-1.5">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                         <button
                           type="button"
                           onClick={() => setEditingUser(u)}
@@ -905,7 +917,12 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                           <UserCog className="h-3.5 w-3.5" strokeWidth={1.75} />
                           Edit
                         </button>
-                        {u.status === "Active" ? (
+                        {lockAccessActions ? (
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-[#CFCDE0] bg-[#EEEDF7] px-2.5 py-1 font-semibold text-[#1B1361]">
+                            <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            {u.isProtectedOwner ? "Owner · Protected" : "Protected"}
+                          </span>
+                        ) : u.status === "Active" ? (
                           <>
                             <button
                               type="button"
@@ -934,22 +951,22 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                               <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
                               Reactivate
                             </button>
-                            {u.id !== currentUserId ? (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmAction({ user: u, action: "delete" })}
-                                className="inline-flex items-center gap-1 rounded-lg border border-[#F1B7B1] bg-[#FDECEA] px-2.5 py-1 font-semibold text-[#B42318]"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                                Delete
-                              </button>
-                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() => setConfirmAction({ user: u, action: "delete" })}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#F1B7B1] bg-[#FDECEA] px-2.5 py-1 font-semibold text-[#B42318]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                              Delete
+                            </button>
                           </>
                         )}
                       </div>
                     </td>
                   </tr>
-                ))
+                    );
+                  });
+                })()
               )}
             </tbody>
           </table>

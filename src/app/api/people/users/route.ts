@@ -54,15 +54,31 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "User account not found." }, { status: 404 });
   }
 
+  const bootstrapEmail = (env.ADMIN_BOOTSTRAP_EMAIL || "").trim().toLowerCase();
+  const isProtectedOwner = Boolean(
+    bootstrapEmail && target.email.trim().toLowerCase() === bootstrapEmail
+  );
+  const isSelf = target.id === auth.user.id;
+
   const nextRole = input.role ?? target.role;
   let nextStatus = target.status;
   if (input.action === "suspend") nextStatus = "Suspended";
   else if (input.action === "revoke" || input.action === "delete") nextStatus = "Revoked";
   else if (input.action === "reactivate") nextStatus = "Active";
 
-  if (input.action === "delete" && target.id === auth.user.id) {
+  if (isProtectedOwner && (input.action === "suspend" || input.action === "revoke" || input.action === "delete" || nextRole !== "HOD")) {
     return NextResponse.json(
-      { error: "You cannot delete the account you are currently signed in with." },
+      {
+        error:
+          "The creator/owner account is permanently protected and cannot be suspended, revoked, deleted, or demoted from HOD.",
+      },
+      { status: 409 }
+    );
+  }
+
+  if (isSelf && (input.action === "suspend" || input.action === "revoke" || input.action === "delete")) {
+    return NextResponse.json(
+      { error: "You cannot suspend, revoke, or delete the account you are currently signed in with." },
       { status: 409 }
     );
   }

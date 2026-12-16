@@ -79,8 +79,10 @@ export async function GET() {
     });
   }
 
+  const bootstrapEmail = (env.ADMIN_BOOTSTRAP_EMAIL || "").trim().toLowerCase();
   const normalizedUsers = userRows.map((u) => ({
     ...u,
+    isProtectedOwner: Boolean(bootstrapEmail && u.email.trim().toLowerCase() === bootstrapEmail),
     activeSessions: devicesByUser[u.id] || [],
   }));
 
