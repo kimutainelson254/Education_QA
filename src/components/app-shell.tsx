@@ -140,17 +140,18 @@ export function AppShell({
     window.location.assign("/settings");
   }
 
+  const isPrincipalOrHeadteacher = user.role === "Principal / Headteacher";
   const navGroups = [
     {
       heading: "Workspace",
       items: [
-        { href: "/", label: "Overview", icon: LayoutDashboard, show: true },
+        { href: "/", label: "Overview", icon: LayoutDashboard, show: !isPrincipalOrHeadteacher },
         { href: "/observations", label: "Lesson observations", icon: Eye, show: canObserve },
         { href: "/reports/daily", label: "Daily reports", icon: ClipboardCheck, show: canReports },
         { href: "/reports/weekly", label: "Weekly reports", icon: CalendarCheck, show: canReports },
         { href: "/reports/monthly", label: "Monthly reports", icon: CalendarDays, show: canMonthly },
         { href: "/actions", label: "Action items", icon: CheckSquare, show: canReports || canTracker },
-        { href: "/notifications", label: "Notifications", icon: Bell, show: true },
+        { href: "/notifications", label: "Notifications", icon: Bell, show: !isPrincipalOrHeadteacher },
       ],
     },
     {
@@ -487,24 +488,27 @@ export function AppShell({
                 </button>
               ) : null}
 
-              <button
-                type="button"
-                onClick={() => setSearchOpen(true)}
-                className="flex min-w-0 flex-1 max-w-sm items-center justify-between gap-2 overflow-hidden rounded-xl border border-[#E4E6F0] bg-[#F6F7FB] px-3.5 py-2 text-xs text-[#55536B] hover:border-[#C7C9DE] transition-colors"
-              >
-                <span className="inline-flex min-w-0 items-center gap-2">
-                  <Search className="h-3.5 w-3.5 shrink-0 text-[#55536B]" strokeWidth={1.75} />
-                  <span className="truncate">
-                    {canActions ? "Search teachers, observations, actions..." : "Search teachers, observations..."}
+              {isPrincipalOrHeadteacher ? null : (
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen(true)}
+                  className="flex min-w-0 flex-1 max-w-sm items-center justify-between gap-2 overflow-hidden rounded-xl border border-[#E4E6F0] bg-[#F6F7FB] px-3.5 py-2 text-xs text-[#55536B] hover:border-[#C7C9DE] transition-colors"
+                >
+                  <span className="inline-flex min-w-0 items-center gap-2">
+                    <Search className="h-3.5 w-3.5 shrink-0 text-[#55536B]" strokeWidth={1.75} />
+                    <span className="truncate">
+                      {canActions ? "Search teachers, observations, actions..." : "Search teachers, observations..."}
+                    </span>
                   </span>
-                </span>
-                <kbd className="hidden sm:inline-block shrink-0 rounded border border-[#D4D6E4] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#55536B]">
-                  ⌘K
-                </kbd>
-              </button>
+                  <kbd className="hidden sm:inline-block shrink-0 rounded border border-[#D4D6E4] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#55536B]">
+                    ⌘K
+                  </kbd>
+                </button>
+              )}
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
+              {isPrincipalOrHeadteacher ? null : (
               <div className="relative">
                 <button
                   type="button"
@@ -602,6 +606,7 @@ export function AppShell({
                   </div>
                 ) : null}
               </div>
+              )}
 
               {canLessonForm ? (
                 <Link

@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import { AlertCircle, Shield } from "lucide-react";
 import { getEnv } from "@/lib/env";
 import { getSessionUser, type SessionUser } from "@/lib/auth/session";
@@ -119,6 +120,9 @@ export default async function HomePage({
         : "Good evening";
 
   if (user && env?.DB) {
+    if (user.role === "Principal / Headteacher") {
+      redirect("/observations?tab=rubric");
+    }
     return (
       <AppShell user={user} perms={Array.from(perms)}>
         <Suspense
@@ -179,7 +183,7 @@ export default async function HomePage({
               Sign in to QUASO
             </h2>
             <p className="text-sm text-[#55536B]">
-              Private workspace for Quality Assurance staff, Section Heads, and the Education Manager at ELM International Schools.
+              Private workspace for Quality Assurance staff, Section Heads, Principals, Headteachers, and the Education Manager at ELM International Schools.
             </p>
           </div>
 

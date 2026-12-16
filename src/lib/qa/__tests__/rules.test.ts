@@ -31,6 +31,12 @@ import {
 import { buildEmailDispatches, evaluateDueReminders } from "../../notifications/rules.ts";
 import { DEFAULT_REMINDERS } from "../../settings/defaults.ts";
 import { isSafeMutationRequest } from "../../security/origin.ts";
+import {
+  APP_B_RUBRICS,
+  generateVerificationDigits12,
+  getRotationalElmCode,
+  rubricTypeForSection,
+} from "../app-b-rubrics.ts";
 
 test("school week starts Saturday, ends Wednesday, and treats Thu/Fri as weekend", () => {
   // 2026-12-12 is Saturday
@@ -456,4 +462,32 @@ test("DD/MM/YYYY date formatting and multi-format workplan file detection work a
   assert.equal(detectWorkplanFileType(webpBytes)?.mime, "image/webp");
   assert.equal(detectWorkplanFileType(zipBytes)?.kind, "docx");
   assert.equal(detectWorkplanFileType(badBytes), null);
+});
+
+test("App B rubrics, Luhn-12 generator, and rotational ELM codes match App_B_Observations", () => {
+  assert.equal(rubricTypeForSection("KG"), "KG");
+  assert.equal(rubricTypeForSection("Grade 1 (Lower Primary)"), "Lower");
+  assert.equal(rubricTypeForSection("Upper Primary"), "Upper");
+  assert.equal(rubricTypeForSection("Secondary"), "Secondary");
+
+  for (const key of ["KG", "Lower", "Upper", "Secondary"] as const) {
+    assert.equal(APP_B_RUBRICS[key].length, 6);
+    for (const dom of APP_B_RUBRICS[key]) {
+      assert.ok(dom.indicators.length >= 2);
+      for (const ind of dom.indicators) {
+        assert.ok(ind.scores[0] && ind.scores[1] && ind.scores[2] && ind.scores[3]);
+      }
+    }
+  }
+
+  assert.match(getRotationalElmCode("2026-12-16"), /^ELM-\d{3}$/);
+
+  const existing = new Set<string>();
+  for (let i = 0; i < 10; i++) {
+    const digits = generateVerificationDigits12(existing);
+    assert.equal(digits.length, 12);
+    assert.equal(isValidLuhn12(digits), true);
+    assert.match(formatVerNo(digits), /^\d{4}-\d{4}-\d{4}$/);
+    existing.add(digits);
+  }
 });

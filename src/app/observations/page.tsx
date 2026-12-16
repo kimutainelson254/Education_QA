@@ -23,11 +23,16 @@ export default async function ObservationsPage() {
         perms.has("all.observations") ||
         user.role === "Education Manager"));
 
+  const canCreate = user.role === "HOD" || perms.has("lesson.observation");
+
   return (
     <AppShell user={user} perms={Array.from(perms)}>
       {canObserve ? (
         <Suspense fallback={<SkeletonCard rows={6} />}>
-          <ObservationsWorkspace />
+          <ObservationsWorkspace
+            canCreate={canCreate}
+            defaultToForm={user.role === "Principal / Headteacher"}
+          />
         </Suspense>
       ) : (
         <div className="rounded-2xl border border-[#F1B7B1] bg-[#FDECEA] p-6 text-sm text-[#B42318] flex items-center gap-3">

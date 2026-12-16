@@ -13,6 +13,7 @@ export const PREVIEW_ROLES = {
   quaso_head: { label: "QUASO · Section Head", role: "QUASO", sectionHead: true },
   data_analyst: { label: "Data Analyst", role: "Data Analyst", sectionHead: false },
   education_manager: { label: "Education Manager", role: "Education Manager", sectionHead: false },
+  principal_headteacher: { label: "Principal / Headteacher", role: "Principal / Headteacher", sectionHead: false },
 } as const;
 export type PreviewRoleKey = keyof typeof PREVIEW_ROLES;
 

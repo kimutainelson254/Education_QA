@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq, gte, like, lt, or, sql } from "drizzle-orm";
+import { z } from "zod";
 import { getDb } from "@/db";
-import { observationDetails, observations } from "@/db/schema";
+import { observationDetails, observations, teachers } from "@/db/schema";
 import { getEnv } from "@/lib/env";
+import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { getAllSettings } from "@/lib/settings/store";
-import { reportingUnit } from "@/lib/qa/rules";
+import { reportingUnit, todayNairobiIso } from "@/lib/qa/rules";
+import { getRotationalElmCode, normalizeTeacherLookupKey } from "@/lib/qa/app-b-rubrics";
 
 export async function GET(request: NextRequest) {
   const env = await getEnv();
@@ -142,5 +145,281 @@ export async function GET(request: NextRequest) {
     totalPages,
     campusOptions,
     rows: campusFiltered.slice(start, start + pageSize),
+  });
+}
+
+const ObservationItemSchema = z.object({
+  domain: z.string().trim().min(1).max(200),
+  indicator: z.string().trim().min(1).max(200),
+  score: z.union([z.number(), z.string()]).optional().nullable(),
+  status: z.enum(["Scored", "Excluded", "Not rated"]),
+  remark: z.string().max(4000).optional().default(""),
+});
+
+const SaveObservationSchema = z.object({
+  id: z.string().trim().max(80).optional(),
+  submittedAt: z.string().trim().max(40).optional(),
+  campus: z.string().trim().min(1, "Campus is required.").max(120),
+  section: z.string().trim().min(1, "Section is required.").max(80),
+  teacher: z.string().trim().min(1, "Teacher is required.").max(120),
+  newTeacher: z.boolean().optional().default(false),
+  rubric: z.string().trim().max(40).optional().default(""),
+  obsType: z.string().trim().min(1, "Observation Type is required.").max(40),
+  date: z.string().trim().min(1, "Date is required.").max(20),
+  timeIn: z.string().trim().regex(/^\d{2}:\d{2}$/, "Time In must be HH:MM."),
+  timeOut: z.string().trim().regex(/^\d{2}:\d{2}$/, "Time Out must be HH:MM."),
+  observer: z.string().trim().min(1, "Observer Name is required.").max(120),
+  observerTitle: z.string().trim().min(1, "Observer Title is required.").max(80),
+  subject: z.string().trim().min(1, "Subject Observed is required.").max(120),
+  className: z.string().trim().min(1, "Class is required.").max(120),
+  lessonTitle: z.string().trim().min(1, "Lesson Title is required.").max(300),
+  learners: z.coerce.number().int().min(1, "No. of Learners must be at least 1.").max(999),
+  earned: z.coerce.number().min(0).max(500),
+  possible: z.coerce.number().min(0).max(500),
+  percentage: z.union([z.number(), z.string()]).optional().nullable(),
+  rated: z.coerce.number().int().min(0).max(100),
+  excluded: z.coerce.number().int().min(0).max(100),
+  notRated: z.coerce.number().int().min(0).max(100),
+  general: z.string().max(8000).optional().default(""),
+  items: z.array(ObservationItemSchema).min(1).max(60),
+});
+
+function parseObsDateIso(raw: string): string | null {
+  const s = String(raw || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const dmy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!dmy) return null;
+  const dd = Number(dmy[1]);
+  const mm = Number(dmy[2]);
+  const yyyy = Number(dmy[3]);
+  const chk = new Date(Date.UTC(yyyy, mm - 1, dd));
+  if (chk.getUTCFullYear() !== yyyy || chk.getUTCMonth() !== mm - 1 || chk.getUTCDate() !== dd) {
+    return null;
+  }
+  return `${yyyy}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+}
+
+export async function POST(request: NextRequest) {
+  const env = await getEnv();
+  const auth = await requireAuthorizedUser(env.DB);
+  if ("response" in auth) return auth.response;
+
+  const canLessonForm = auth.user.role === "HOD" || auth.perms.has("lesson.observation");
+  if (!canLessonForm) {
+    return NextResponse.json(
+      { success: false, error: "Your account does not have permission to submit lesson observations." },
+      { status: 403 }
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ success: false, error: "Invalid JSON payload." }, { status: 400 });
+  }
+
+  const parsed = SaveObservationSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { success: false, error: parsed.error.issues[0]?.message || "Please complete all required fields." },
+      { status: 400 }
+    );
+  }
+
+  const d = parsed.data;
+  const obsIsoDate = parseObsDateIso(d.date);
+  if (!obsIsoDate) {
+    return NextResponse.json(
+      { success: false, error: "Please enter a valid Date (dd/mm/yyyy)." },
+      { status: 400 }
+    );
+  }
+  if (d.timeOut <= d.timeIn) {
+    return NextResponse.json(
+      { success: false, error: "Time Out must be later than Time In." },
+      { status: 400 }
+    );
+  }
+
+  const db = getDb(env.DB);
+  const elmCode = getRotationalElmCode(obsIsoDate);
+  const normTeacher = d.teacher.replace(/\s+/g, " ").trim().toLowerCase();
+  const normObserver = d.observer.replace(/\s+/g, " ").trim().toLowerCase();
+  const normTimeIn = d.timeIn.trim().toLowerCase();
+
+  // Duplicate guard matching App_B_Observations/Code.js (matching id OR same observer + teacher + date + timeIn)
+  const existingOnDate = await db
+    .select({
+      id: observations.id,
+      observerName: observations.observerName,
+      teacherName: observations.teacherName,
+      observedDate: observations.observedDate,
+      timeIn: observations.timeIn,
+    })
+    .from(observations)
+    .where(eq(observations.observedDate, obsIsoDate));
+
+  const dupByNaturalKey = existingOnDate.find(
+    (r) =>
+      String(r.observerName || "").replace(/\s+/g, " ").trim().toLowerCase() === normObserver &&
+      String(r.teacherName || "").replace(/\s+/g, " ").trim().toLowerCase() === normTeacher &&
+      String(r.timeIn || "").trim().toLowerCase() === normTimeIn
+  );
+  if (dupByNaturalKey) {
+    return NextResponse.json({
+      success: true,
+      id: dupByNaturalKey.id,
+      duplicate: true,
+      elmCode,
+    });
+  }
+
+  const cleanId =
+    d.id && /^obs_[a-z0-9_-]{4,40}$/i.test(d.id)
+      ? d.id
+      : `obs_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+  const dupById = await db
+    .select({ id: observations.id })
+    .from(observations)
+    .where(eq(observations.id, cleanId))
+    .limit(1);
+  if (dupById[0]) {
+    return NextResponse.json({
+      success: true,
+      id: dupById[0].id,
+      duplicate: true,
+      elmCode,
+    });
+  }
+
+  const nowIso = new Date().toISOString();
+  const todayIso = todayNairobiIso();
+  const pctNum =
+    d.percentage === "" || d.percentage === null || d.percentage === undefined
+      ? d.possible > 0
+        ? Math.round((d.earned / d.possible) * 1000) / 10
+        : 0
+      : Number(d.percentage);
+
+  await db.insert(observations).values({
+    id: cleanId,
+    submittedAt: d.submittedAt || nowIso,
+    campus: d.campus,
+    section: d.section,
+    teacherName: d.teacher.replace(/\s+/g, " ").trim(),
+    rubric: d.rubric,
+    observationType: d.obsType,
+    observedDate: obsIsoDate,
+    timeIn: d.timeIn,
+    timeOut: d.timeOut,
+    observerName: d.observer.replace(/\s+/g, " ").trim(),
+    observerTitle: d.observerTitle,
+    scoreEarned: d.earned,
+    scorePossible: d.possible,
+    percentage: Number.isFinite(pctNum) ? pctNum : 0,
+    indicatorsRated: d.rated,
+    indicatorsExcluded: d.excluded,
+    indicatorsNotRated: d.notRated,
+    generalRemarks: d.general,
+    subject: d.subject,
+    className: d.className,
+    lessonTitle: d.lessonTitle,
+    learnersCount: d.learners,
+    rubricPdfUrl: "",
+    rubricPdfFileId: null,
+    rowHash: `app:obs:${cleanId}`,
+    sourceSheet: "App",
+    importedAt: nowIso,
+  });
+
+  // Insert observation_details in small chunks (<=3 rows * 21 cols = 63 params < D1 100-param limit)
+  const detailRows = d.items.map((item, idx) => {
+    const scoreNum =
+      item.score === "" || item.score === null || item.score === undefined
+        ? null
+        : Number(item.score);
+    return {
+      id: `${cleanId}:d${idx}`,
+      observationId: cleanId,
+      observedDate: obsIsoDate,
+      campus: d.campus,
+      section: d.section,
+      teacherName: d.teacher.replace(/\s+/g, " ").trim(),
+      observationType: d.obsType,
+      observerName: d.observer.replace(/\s+/g, " ").trim(),
+      domain: item.domain,
+      indicator: item.indicator,
+      score: scoreNum !== null && Number.isFinite(scoreNum) ? scoreNum : null,
+      status: item.status,
+      remark: item.remark || "",
+      subject: d.subject,
+      className: d.className,
+      lessonTitle: d.lessonTitle,
+      learnersCount: d.learners,
+      rowHash: `app:obsdet:${cleanId}:${idx}`,
+      sourceSheet: "App",
+      importedAt: nowIso,
+    };
+  });
+
+  for (let i = 0; i < detailRows.length; i += 3) {
+    await db.insert(observationDetails).values(detailRows.slice(i, i + 3));
+  }
+
+  // Add newly observed manual teacher to `teachers` if absent from this campus + section
+  if (d.newTeacher) {
+    const cleanTeacherName = d.teacher.replace(/\s+/g, " ").trim();
+    const tKey = normalizeTeacherLookupKey(cleanTeacherName);
+    const samePlace = await db
+      .select({ id: teachers.id, normalizedName: teachers.normalizedName })
+      .from(teachers)
+      .where(and(eq(teachers.campus, d.campus), eq(teachers.section, d.section)));
+    const exists = samePlace.some(
+      (r) => normalizeTeacherLookupKey(r.normalizedName) === tKey
+    );
+    if (!exists && tKey) {
+      const tId = crypto.randomUUID();
+      await db.insert(teachers).values({
+        id: tId,
+        name: cleanTeacherName,
+        normalizedName: tKey,
+        campus: d.campus,
+        section: d.section,
+        status: "Active",
+        dateAdded: todayIso,
+        dateLeft: "",
+        lastUpdated: nowIso,
+        updatedBy: d.observer.replace(/\s+/g, " ").trim(),
+        historyText: `Added via observation form on ${todayIso}`,
+        rowHash: `app:teacher:${tId}`,
+        sourceSheet: "App",
+        importedAt: nowIso,
+      });
+    }
+  }
+
+  await recordAudit(env.DB, {
+    actorUserId: auth.user.id,
+    actorEmail: auth.user.email,
+    action: "observation_submitted",
+    entityType: "observation",
+    entityId: cleanId,
+    newValue: {
+      teacher: d.teacher,
+      campus: d.campus,
+      section: d.section,
+      date: obsIsoDate,
+      observer: d.observer,
+      percentage: pctNum,
+    },
+  });
+
+  return NextResponse.json({
+    success: true,
+    id: cleanId,
+    duplicate: false,
+    elmCode,
   });
 }

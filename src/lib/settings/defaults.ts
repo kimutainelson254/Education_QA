@@ -4,7 +4,13 @@
  * those are managed dynamically via People & Access and Settings in D1.
  */
 
-export const USER_ROLES = ["HOD", "QUASO", "Data Analyst", "Education Manager"] as const;
+export const USER_ROLES = [
+  "HOD",
+  "QUASO",
+  "Data Analyst",
+  "Education Manager",
+  "Principal / Headteacher",
+] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 export interface CampusConfig {
@@ -76,6 +82,7 @@ export const DEFAULT_ROLE_PERMS: Record<UserRole, string[]> = {
     "workplan",
     "workplan.all",
   ],
+  "Principal / Headteacher": ["lesson.observation"],
 };
 
 export const DEFAULT_SECTION_HEAD_PERMS: string[] = ["compile"];

@@ -5,14 +5,12 @@ import { useSearchParams } from "next/navigation";
 import {
   BookOpen,
   Download,
-  ExternalLink,
   Eye,
-  Info,
   Search,
   X,
 } from "lucide-react";
-import { APP_B_OBSERVATION_URL } from "@/lib/qa/rules";
 import { formatDateDMY } from "@/lib/qa/date-format";
+import { ObservationRubricForm } from "./observation-rubric-form";
 import { EmptyState, PdfLink, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
 
 interface ObservationRow {
@@ -44,13 +42,25 @@ interface DetailRow {
   remark: string | null;
 }
 
-export function ObservationsWorkspace() {
+export function ObservationsWorkspace({
+  canCreate = true,
+  defaultToForm = false,
+}: {
+  canCreate?: boolean;
+  defaultToForm?: boolean;
+}) {
   const sp = useSearchParams();
-  const initialTab = sp.get("tab") === "rubric" ? "rubric" : "explorer";
+  const qTab = sp.get("tab");
+  const initialTab: "explorer" | "rubric" = !canCreate
+    ? "explorer"
+    : qTab === "rubric" || (!qTab && defaultToForm)
+      ? "rubric"
+      : "explorer";
   const initialQ = sp.get("q") || "";
   const initialBand = sp.get("band") || "";
 
-  const [activeTab, setActiveTab] = useState<"explorer" | "rubric">(initialTab);
+  const [tabOverride, setTabOverride] = useState<"explorer" | "rubric" | null>(null);
+  const activeTab: "explorer" | "rubric" = !canCreate ? "explorer" : (tabOverride ?? initialTab);
   const [q, setQ] = useState(initialQ);
   const [campus, setCampus] = useState("");
   const [band, setBand] = useState(initialBand);
@@ -66,10 +76,6 @@ export function ObservationsWorkspace() {
   const [selectedObs, setSelectedObs] = useState<ObservationRow | null>(null);
   const [details, setDetails] = useState<DetailRow[]>([]);
   const [loadingDetail, setLoadingDetail] = useState(false);
-
-  useEffect(() => {
-    setActiveTab(sp.get("tab") === "rubric" ? "rubric" : "explorer");
-  }, [sp]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -102,8 +108,11 @@ export function ObservationsWorkspace() {
   }, [q, campus, band, page]);
 
   useEffect(() => {
-    if (activeTab === "explorer") void load();
-  }, [activeTab, load]);
+    const t = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [load]);
 
   async function openDetail(obs: ObservationRow) {
     setSelectedObs(obs);
@@ -134,21 +143,23 @@ export function ObservationsWorkspace() {
         </div>
 
         <div className="inline-flex rounded-2xl border border-[#E4E6F0] bg-white p-1.5 shadow-sm text-xs font-semibold">
+          {canCreate ? (
+            <button
+              type="button"
+              onClick={() => setTabOverride("rubric")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 transition-colors ${
+                activeTab === "rubric"
+                  ? "bg-[#C9A227] text-[#1B1361]"
+                  : "text-[#55536B] hover:bg-[#FDF8E7]"
+              }`}
+            >
+              <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
+              New observation
+            </button>
+          ) : null}
           <button
             type="button"
-            onClick={() => setActiveTab("rubric")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 transition-colors ${
-              activeTab === "rubric"
-                ? "bg-[#C9A227] text-[#1B1361]"
-                : "text-[#55536B] hover:bg-[#FDF8E7]"
-            }`}
-          >
-            <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
-            New observation
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("explorer")}
+            onClick={() => setTabOverride("explorer")}
             className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 transition-colors ${
               activeTab === "explorer"
                 ? "bg-[#1B1361] text-white"
@@ -161,37 +172,8 @@ export function ObservationsWorkspace() {
         </div>
       </div>
 
-      {activeTab === "rubric" ? (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#CFCDE0] bg-[#EEEDF7] p-4 text-xs text-[#1B1361]">
-            <div className="flex items-start gap-2.5">
-              <Info className="h-4 w-4 shrink-0 mt-0.5" strokeWidth={1.75} />
-              <div>
-                <p className="font-bold">Parallel Run Mode — Live Observation App (App B)</p>
-                <p className="text-[#45407A] mt-0.5">
-                  Headteachers and QA officers continue submitting rubric scores here during the parallel run. Every saved observation automatically syncs into this dashboard within 15 minutes.
-                </p>
-              </div>
-            </div>
-            <a
-              href={APP_B_OBSERVATION_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B1361] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 shrink-0"
-            >
-              Open full screen <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} />
-            </a>
-          </div>
-
-          <div className="overflow-hidden rounded-2xl border border-[#E4E6F0] bg-white shadow-sm">
-            <iframe
-              title="ELM Lesson Observation Form (App B)"
-              src={APP_B_OBSERVATION_URL}
-              className="h-[76vh] w-full border-0"
-              allow="clipboard-write"
-            />
-          </div>
-        </div>
+      {activeTab === "rubric" && canCreate ? (
+        <ObservationRubricForm onSaved={() => void load()} />
       ) : (
         <div className="space-y-4">
           {/* Filter bar */}

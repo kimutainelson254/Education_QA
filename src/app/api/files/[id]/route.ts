@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { asc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { storedFileChunks, storedFiles } from "@/db/schema";
+import { observations, storedFileChunks, storedFiles } from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
@@ -27,6 +27,27 @@ export async function GET(
       { error: "Database backup files are restricted to the Head of QA." },
       { status: 403 }
     );
+  }
+
+  if (auth.user.role === "Principal / Headteacher") {
+    const ownerEmailMatch =
+      (file.uploadedByEmail || "").trim().toLowerCase() === auth.user.email.trim().toLowerCase();
+    if (!ownerEmailMatch) {
+      const linkedObs = await db
+        .select({ observerName: observations.observerName })
+        .from(observations)
+        .where(eq(observations.rubricPdfFileId, id))
+        .limit(1);
+      const isMine =
+        linkedObs[0] &&
+        (linkedObs[0].observerName || "").trim().toLowerCase() === auth.user.name.trim().toLowerCase();
+      if (!isMine) {
+        return NextResponse.json(
+          { error: "You can only download observation PDFs from your own records." },
+          { status: 403 }
+        );
+      }
+    }
   }
 
   const chunks = await db

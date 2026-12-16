@@ -45,7 +45,11 @@ export async function getAllSettings(d1: D1Database): Promise<{
     if ((SETTING_KEYS as string[]).includes(r.key)) {
       const k = r.key as SettingKey;
       try {
-        (values as Record<string, unknown>)[k] = JSON.parse(r.valueJson);
+        const parsed = JSON.parse(r.valueJson);
+        (values as Record<string, unknown>)[k] =
+          k === "role_perms" && parsed && typeof parsed === "object" && !Array.isArray(parsed)
+            ? { ...SETTING_DEFAULTS.role_perms, ...(parsed as Record<string, string[]>) }
+            : parsed;
       } catch {
         // Fallback to default if stored JSON is malformed
       }
@@ -64,7 +68,14 @@ export async function getSettingValue<K extends SettingKey>(
   const rows = await db.select().from(appSettings).where(eq(appSettings.key, key)).limit(1);
   if (rows[0]) {
     try {
-      return JSON.parse(rows[0].valueJson) as (typeof SETTING_DEFAULTS)[K];
+      const parsed = JSON.parse(rows[0].valueJson);
+      if (key === "role_perms" && parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return {
+          ...SETTING_DEFAULTS.role_perms,
+          ...(parsed as Record<string, string[]>),
+        } as (typeof SETTING_DEFAULTS)[K];
+      }
+      return parsed as (typeof SETTING_DEFAULTS)[K];
     } catch {
       return SETTING_DEFAULTS[key];
     }

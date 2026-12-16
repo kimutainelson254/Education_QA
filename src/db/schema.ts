@@ -8,7 +8,7 @@ export const users = sqliteTable("users", {
   id: text("id").primaryKey(),
   email: text("email").notNull().unique(),
   name: text("name").notNull(),
-  role: text("role").notNull(), // HOD | QUASO | Data Analyst | Education Manager
+  role: text("role").notNull(), // HOD | QUASO | Data Analyst | Education Manager | Principal / Headteacher
   section: text("section"),
   sectionHead: integer("section_head", { mode: "boolean" }).notNull().default(false),
   campusScope: text("campus_scope"),

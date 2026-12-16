@@ -30,7 +30,7 @@ interface UserRecord {
   id: string;
   email: string;
   name: string;
-  role: "HOD" | "QUASO" | "Data Analyst" | "Education Manager";
+  role: "HOD" | "QUASO" | "Data Analyst" | "Education Manager" | "Principal / Headteacher";
   section: string | null;
   sectionHead: boolean;
   campusScope: string | null;
@@ -535,6 +535,7 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
               <option value="HOD">HOD</option>
               <option value="Data Analyst">Data Analyst</option>
               <option value="Education Manager">Education Manager</option>
+              <option value="Principal / Headteacher">Principal / Headteacher</option>
             </select>
           </label>
           {role === "QUASO" ? (
@@ -721,6 +722,7 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                 <option value="HOD">HOD</option>
                 <option value="Data Analyst">Data Analyst</option>
                 <option value="Education Manager">Education Manager</option>
+                <option value="Principal / Headteacher">Principal / Headteacher</option>
               </select>
             </label>
             {editingUser.role === "QUASO" ? (

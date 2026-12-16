@@ -252,6 +252,7 @@ export function SettingsManager() {
                   <option value="quaso_head">QUASO · Section Head (Role template)</option>
                   <option value="data_analyst">Data Analyst (Role template)</option>
                   <option value="education_manager">Education Manager (Role template)</option>
+                  <option value="principal_headteacher">Principal / Headteacher (Role template)</option>
                 </optgroup>
               </select>
             </label>
