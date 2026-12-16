@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq, gte, like, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { observationDetails, observations, teachers } from "@/db/schema";
+import { observationDetails, observations, storedFileChunks, storedFiles, teachers } from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
@@ -422,4 +422,60 @@ export async function POST(request: NextRequest) {
     duplicate: false,
     elmCode,
   });
+}
+
+export async function DELETE(request: NextRequest) {
+  const env = await getEnv();
+  const auth = await requireAuthorizedUser(env.DB);
+  if ("response" in auth) return auth.response;
+
+  if (auth.user.role !== "HOD") {
+    return NextResponse.json(
+      { error: "Only the Head of QA (HOD) can delete observation records." },
+      { status: 403 }
+    );
+  }
+
+  const id = (request.nextUrl.searchParams.get("id") || "").trim();
+  if (!id) {
+    return NextResponse.json({ error: "Observation id is required." }, { status: 400 });
+  }
+
+  const db = getDb(env.DB);
+  const rows = await db
+    .select()
+    .from(observations)
+    .where(eq(observations.id, id))
+    .limit(1);
+  const existing = rows[0];
+  if (!existing) {
+    return NextResponse.json({ error: "Observation not found." }, { status: 404 });
+  }
+
+  await db.delete(observationDetails).where(eq(observationDetails.observationId, id));
+  if (existing.rubricPdfFileId) {
+    await db
+      .delete(storedFileChunks)
+      .where(eq(storedFileChunks.fileId, existing.rubricPdfFileId));
+    await db.delete(storedFiles).where(eq(storedFiles.id, existing.rubricPdfFileId));
+  }
+  await db.delete(observations).where(eq(observations.id, id));
+
+  await recordAudit(env.DB, {
+    actorUserId: auth.user.id,
+    actorEmail: auth.user.email,
+    action: "observation_deleted",
+    entityType: "observation",
+    entityId: id,
+    oldValue: {
+      teacherName: existing.teacherName,
+      campus: existing.campus,
+      section: existing.section,
+      observedDate: existing.observedDate,
+      observerName: existing.observerName,
+      percentage: existing.percentage,
+    },
+  });
+
+  return NextResponse.json({ success: true, deletedId: id });
 }

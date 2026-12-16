@@ -7,6 +7,7 @@ import {
   Download,
   Eye,
   Search,
+  Trash2,
   X,
 } from "lucide-react";
 import { formatDateDMY } from "@/lib/qa/date-format";
@@ -44,9 +45,11 @@ interface DetailRow {
 
 export function ObservationsWorkspace({
   canCreate = true,
+  canDelete = false,
   defaultToForm = false,
 }: {
   canCreate?: boolean;
+  canDelete?: boolean;
   defaultToForm?: boolean;
 }) {
   const sp = useSearchParams();
@@ -76,6 +79,9 @@ export function ObservationsWorkspace({
   const [selectedObs, setSelectedObs] = useState<ObservationRow | null>(null);
   const [details, setDetails] = useState<DetailRow[]>([]);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletingObs, setDeletingObs] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -116,6 +122,8 @@ export function ObservationsWorkspace({
 
   async function openDetail(obs: ObservationRow) {
     setSelectedObs(obs);
+    setConfirmDeleteOpen(false);
+    setDeleteError("");
     setDetails([]);
     setLoadingDetail(true);
     try {
@@ -126,6 +134,27 @@ export function ObservationsWorkspace({
       }
     } finally {
       setLoadingDetail(false);
+    }
+  }
+
+  async function handleDeleteObservation() {
+    if (!selectedObs || !canDelete || deletingObs) return;
+    setDeletingObs(true);
+    setDeleteError("");
+    try {
+      const res = await fetch(
+        `/api/observations?id=${encodeURIComponent(selectedObs.id)}`,
+        { method: "DELETE" }
+      );
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(json.error || "Could not delete observation.");
+      setSelectedObs(null);
+      setConfirmDeleteOpen(false);
+      await load();
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Could not delete observation.");
+    } finally {
+      setDeletingObs(false);
     }
   }
 
@@ -370,15 +399,62 @@ export function ObservationsWorkspace({
                   {selectedObs.observerName}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedObs(null)}
-                aria-label="Close breakdown"
-                className="rounded-xl border border-[#E4E6F0] p-2 text-[#55536B] hover:bg-[#F6F7FB]"
-              >
-                <X className="h-4 w-4" strokeWidth={1.75} />
-              </button>
+              <div className="flex items-center gap-2">
+                {canDelete ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeleteError("");
+                      setConfirmDeleteOpen((v) => !v);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#F1B7B1] bg-[#FDECEA] px-3 py-2 text-xs font-semibold text-[#B42318] hover:bg-[#FADBD8]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    Delete
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => setSelectedObs(null)}
+                  aria-label="Close breakdown"
+                  className="rounded-xl border border-[#E4E6F0] p-2 text-[#55536B] hover:bg-[#F6F7FB]"
+                >
+                  <X className="h-4 w-4" strokeWidth={1.75} />
+                </button>
+              </div>
             </div>
+
+            {confirmDeleteOpen && canDelete ? (
+              <div className="rounded-xl border border-[#F1B7B1] bg-[#FDECEA] p-4 text-xs text-[#7A1B12] space-y-2.5">
+                <p className="font-bold">Delete this observation permanently?</p>
+                <p>
+                  This removes the observation record for{" "}
+                  <strong>{selectedObs.teacherName}</strong> ({formatDateDMY(selectedObs.observedDate)}), its
+                  indicator breakdown scores, and any attached PDF copy.
+                </p>
+                {deleteError ? (
+                  <p className="font-semibold text-[#B42318]">{deleteError}</p>
+                ) : null}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={deletingObs}
+                    onClick={() => void handleDeleteObservation()}
+                    className="rounded-lg bg-[#B42318] px-3 py-1.5 font-semibold text-white hover:opacity-95 disabled:opacity-50"
+                  >
+                    {deletingObs ? "Deleting..." : "Confirm delete"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingObs}
+                    onClick={() => setConfirmDeleteOpen(false)}
+                    className="rounded-lg border border-[#D4D6E4] bg-white px-3 py-1.5 font-semibold text-[#18153A]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : null}
 
             <div className="grid grid-cols-3 gap-3 text-xs">
               <div className="rounded-xl bg-[#F6F7FB] p-3">

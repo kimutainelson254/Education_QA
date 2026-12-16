@@ -31,6 +31,7 @@ export default async function ObservationsPage() {
         <Suspense fallback={<SkeletonCard rows={6} />}>
           <ObservationsWorkspace
             canCreate={canCreate}
+            canDelete={user.role === "HOD"}
             defaultToForm={user.role === "Principal / Headteacher"}
           />
         </Suspense>
