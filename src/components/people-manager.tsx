@@ -569,8 +569,8 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
               <option value="HOD">HOD</option>
               <option value="Data Analyst">Data Analyst</option>
               <option value="Education Manager">Education Manager</option>
-              <option value="Headteacher">Headteacher (Primary &amp; KG)</option>
-              <option value="Principal">Principal (Secondary)</option>
+              <option value="Headteacher">Headteacher</option>
+              <option value="Principal">Principal</option>
             </select>
           </label>
           {role === "QUASO" ? (
@@ -800,8 +800,8 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                 <option value="HOD">HOD</option>
                 <option value="Data Analyst">Data Analyst</option>
                 <option value="Education Manager">Education Manager</option>
-                <option value="Headteacher">Headteacher (Primary &amp; KG)</option>
-                <option value="Principal">Principal (Secondary)</option>
+                <option value="Headteacher">Headteacher</option>
+                <option value="Principal">Principal</option>
                 {editingUser.role === "Principal / Headteacher" ? (
                   <option value="Principal / Headteacher">Principal / Headteacher (Legacy)</option>
                 ) : null}

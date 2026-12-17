@@ -262,7 +262,7 @@ export function SettingsManager() {
                       ))}
                   </optgroup>
                 ) : null}
-                <optgroup label="Principals (Secondary) & Headteachers (Primary & KG)">
+                <optgroup label="Principals & Headteachers Preview">
                   {previewUsers
                     .filter(
                       (u) =>
@@ -275,8 +275,8 @@ export function SettingsManager() {
                         {u.name} — {u.role}
                       </option>
                     ))}
-                  <option value="headteacher">Headteacher (Primary &amp; KG · Main KG template)</option>
-                  <option value="principal">Principal (Secondary · Masalaha Secondary template)</option>
+                  <option value="headteacher">Headteacher — Main KG</option>
+                  <option value="principal">Principal — Masalaha Secondary</option>
                 </optgroup>
                 <optgroup label="QA & Management Role Templates">
                   <option value="quaso">QUASO Officer (Role template)</option>
@@ -322,8 +322,8 @@ export function SettingsManager() {
           <div className="pt-2 border-t border-[#E2E1EC] flex flex-wrap items-center gap-2 text-xs">
             <span className="font-semibold text-[#55536B]">Quick tabs:</span>
             {[
-              { id: "headteacher", label: "Headteacher (Primary & KG)" },
-              { id: "principal", label: "Principal (Secondary)" },
+              { id: "headteacher", label: "Headteacher" },
+              { id: "principal", label: "Principal" },
               { id: "quaso", label: "QUASO Officer" },
               { id: "quaso_head", label: "Section Head" },
               { id: "data_analyst", label: "Data Analyst" },

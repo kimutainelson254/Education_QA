@@ -14,7 +14,7 @@ export const PREVIEW_ROLES = {
   data_analyst: { label: "Data Analyst", role: "Data Analyst", sectionHead: false },
   education_manager: { label: "Education Manager", role: "Education Manager", sectionHead: false },
   headteacher: {
-    label: "Headteacher (Primary & KG · Main KG)",
+    label: "Headteacher · Main KG",
     name: "Main KG Headteacher",
     role: "Headteacher",
     sectionHead: false,
@@ -23,7 +23,7 @@ export const PREVIEW_ROLES = {
     dailyTarget: 1,
   },
   principal: {
-    label: "Principal (Secondary · Masalaha Secondary)",
+    label: "Principal · Masalaha Secondary",
     name: "Masalaha Secondary Principal",
     role: "Principal",
     sectionHead: false,
@@ -32,7 +32,7 @@ export const PREVIEW_ROLES = {
     dailyTarget: 1,
   },
   principal_headteacher: {
-    label: "Headteacher (Primary & KG · Main KG)",
+    label: "Headteacher · Main KG",
     name: "Main KG Headteacher",
     role: "Headteacher",
     sectionHead: false,
