@@ -6,6 +6,7 @@ import { observationDetails, observations, teachers, users } from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
+import { isSchoolLeaderRole } from "@/lib/settings/defaults";
 import { getAllSettings, saveSettingValue } from "@/lib/settings/store";
 import { validateTwoPartTeacherName } from "@/lib/qa/app-b-rubrics";
 import {
@@ -65,7 +66,7 @@ function exactNorm(v: string | null | undefined): string {
 }
 
 function reviewKeyForUser(role: string, campusScope: string | null | undefined): string {
-  if (role === "Principal / Headteacher") {
+  if (isSchoolLeaderRole(role)) {
     const clean = String(campusScope || "").trim().toLowerCase();
     return clean ? `campus:${clean}` : "campus:unassigned";
   }
@@ -77,7 +78,7 @@ export async function GET() {
   const auth = await requireAuthorizedUser(env.DB, "teachers");
   if ("response" in auth) return auth.response;
 
-  const isCampusLeader = auth.user.role === "Principal / Headteacher";
+  const isCampusLeader = isSchoolLeaderRole(auth.user.role);
   const campusScope = String(auth.user.campusScope || "").trim();
   const readOnlyPreview = Boolean(auth.user.realRole && auth.user.realRole !== auth.user.role);
 
@@ -197,7 +198,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const isCampusLeader = auth.user.role === "Principal / Headteacher";
+  const isCampusLeader = isSchoolLeaderRole(auth.user.role);
   const campusScope = String(auth.user.campusScope || "").trim();
   const canEdit =
     (isCampusLeader && Boolean(campusScope)) ||

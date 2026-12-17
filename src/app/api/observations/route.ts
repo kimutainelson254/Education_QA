@@ -6,6 +6,7 @@ import { observationDetails, observations, storedFileChunks, storedFiles, teache
 import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
+import { isSchoolLeaderRole } from "@/lib/settings/defaults";
 import { getAllSettings } from "@/lib/settings/store";
 import {
   campusMatchesScope,
@@ -41,7 +42,7 @@ export async function GET(request: NextRequest) {
     auth.perms.has("all.observations") ||
     auth.user.role === "HOD" ||
     auth.user.role === "Education Manager";
-  const isCampusLeader = auth.user.role === "Principal / Headteacher";
+  const isCampusLeader = isSchoolLeaderRole(auth.user.role);
   const campusScope = isCampusLeader ? (auth.user.campusScope || "").trim() : "";
 
   const [{ values: settings }] = await Promise.all([getAllSettings(env.DB)]);

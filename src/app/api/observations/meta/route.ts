@@ -12,6 +12,8 @@ import {
 } from "@/lib/qa/app-b-rubrics";
 
 function inferObserverTitle(name: string, role: string, section?: string | null): string {
+  if (role === "Principal") return "Principal";
+  if (role === "Headteacher") return "Headteacher";
   if (role === "Principal / Headteacher") {
     if (section === "Principal" || section === "Headteacher") return section;
     const exactTitle = APP_B_OBSERVER_TITLES[name.trim()];

@@ -13,7 +13,10 @@ export function computeUserPermissions(
   }
 ): Set<string> {
   if (user.status !== "Active") return new Set();
-  const base = matrix.rolePerms[user.role] || [];
+  const base =
+    matrix.rolePerms[user.role] ||
+    (user.role === "Principal / Headteacher" ? matrix.rolePerms.Headteacher : undefined) ||
+    [];
   const merged = new Set(base);
   if (user.sectionHead) {
     for (const p of matrix.sectionHeadPerms) {

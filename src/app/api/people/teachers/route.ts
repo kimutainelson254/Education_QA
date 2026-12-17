@@ -6,6 +6,7 @@ import { users, observationDetails, observations, teachers } from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
+import { isSchoolLeaderRole } from "@/lib/settings/defaults";
 import { getAllSettings } from "@/lib/settings/store";
 import {
   campusMatchesScope,
@@ -83,7 +84,7 @@ export async function GET(request: NextRequest) {
     const nm = u.name.trim().toLowerCase();
     const trk = normalizeTeachingTrack(u.section);
     if (nm && trk) observerSectionByName.set(nm, trk);
-    else if (nm && u.role === "Principal / Headteacher") observerSectionByName.set(nm, "English");
+    else if (nm && isSchoolLeaderRole(u.role)) observerSectionByName.set(nm, "English");
   }
 
   const obsByTeacherKey = new Map<string, typeof allObs>();
@@ -109,7 +110,7 @@ export async function GET(request: NextRequest) {
   );
   const watchMap = new Map(watchRows.map((w) => [w.teacherName.trim().toLowerCase(), w]));
 
-  const isCampusLeader = auth.user.role === "Principal / Headteacher";
+  const isCampusLeader = isSchoolLeaderRole(auth.user.role);
   const campusScope = String(auth.user.campusScope || "").trim();
 
   const rows = roster

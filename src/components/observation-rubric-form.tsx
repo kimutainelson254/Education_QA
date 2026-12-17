@@ -444,13 +444,17 @@ export function ObservationRubricForm({
     if (currentUser?.name) {
       const allKnown = new Set(groups.flatMap((g) => g.names.map((n) => n.trim().toLowerCase())));
       if (!allKnown.has(currentUser.name.trim().toLowerCase())) {
-        const isPrincipal = currentUser.defaultObserverTitle === "Principal";
-        const targetLabel =
-          currentUser.role === "Principal / Headteacher"
-            ? isPrincipal
-              ? "Principals"
-              : "Headteachers"
-            : "Quality Assurance";
+        const isPrincipal =
+          currentUser.role === "Principal" || currentUser.defaultObserverTitle === "Principal";
+        const isLeader =
+          isPrincipal ||
+          currentUser.role === "Headteacher" ||
+          currentUser.role === "Principal / Headteacher";
+        const targetLabel = isLeader
+          ? isPrincipal
+            ? "Principals"
+            : "Headteachers"
+          : "Quality Assurance";
         const grp = groups.find((g) => g.label === targetLabel) || groups[0];
         if (grp) grp.names.unshift(currentUser.name);
       }

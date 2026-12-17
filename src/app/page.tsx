@@ -3,6 +3,7 @@ import { AlertCircle, Shield } from "lucide-react";
 import { getEnv } from "@/lib/env";
 import { getSessionUser, type SessionUser } from "@/lib/auth/session";
 import { getUserPermissions } from "@/lib/auth/permissions";
+import { isSchoolLeaderRole } from "@/lib/settings/defaults";
 import { getHomeOverviewData } from "@/lib/qa/overview";
 import { formatDateDMY } from "@/lib/qa/date-format";
 import { AppShell } from "@/components/app-shell";
@@ -34,7 +35,7 @@ async function OverviewStream({
   const canActions = perms.has("reports") || perms.has("tracker") || user.role === "HOD";
   const canTeachers = perms.has("teachers") || user.role === "HOD";
   const isAnalyst = user.role === "Data Analyst";
-  const isCampusLeader = user.role === "Principal / Headteacher";
+  const isCampusLeader = isSchoolLeaderRole(user.role);
 
   return (
     <HomeOverview

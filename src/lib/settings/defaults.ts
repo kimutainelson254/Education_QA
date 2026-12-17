@@ -9,9 +9,20 @@ export const USER_ROLES = [
   "QUASO",
   "Data Analyst",
   "Education Manager",
-  "Principal / Headteacher",
+  "Headteacher",
+  "Principal",
 ] as const;
 export type UserRole = (typeof USER_ROLES)[number];
+
+/** Includes legacy combined string so historical DB rows stay valid alongside separated roles. */
+export const ALL_VALID_USER_ROLES = [
+  ...USER_ROLES,
+  "Principal / Headteacher",
+] as const;
+
+export function isSchoolLeaderRole(role: string | null | undefined): boolean {
+  return role === "Headteacher" || role === "Principal" || role === "Principal / Headteacher";
+}
 
 export interface CampusConfig {
   name: string;
@@ -82,7 +93,8 @@ export const DEFAULT_ROLE_PERMS: Record<UserRole, string[]> = {
     "workplan",
     "workplan.all",
   ],
-  "Principal / Headteacher": ["lesson.observation", "observers", "teachers"],
+  Headteacher: ["lesson.observation", "observers", "teachers"],
+  Principal: ["lesson.observation", "observers", "teachers"],
 };
 
 export const DEFAULT_SECTION_HEAD_PERMS: string[] = ["compile"];

@@ -10,6 +10,7 @@ import {
   users,
   weeklyReports,
 } from "@/db/schema";
+import { isSchoolLeaderRole } from "@/lib/settings/defaults";
 import type { SessionUser } from "@/lib/auth/session";
 import { getAllSettings } from "@/lib/settings/store";
 import {
@@ -230,7 +231,7 @@ export async function getHomeOverviewData(
 
   const thresholds = settings.thresholds;
   const userNameNorm = user.name.trim().toLowerCase();
-  const isCampusLeader = user.role === "Principal / Headteacher";
+  const isCampusLeader = isSchoolLeaderRole(user.role);
   const campusScopeLabel = isCampusLeader ? (user.campusScope || "").trim() || null : null;
   const expectedTrack = requiredTrackForUser(user);
 
@@ -407,8 +408,7 @@ export async function getHomeOverviewData(
 
   const userTargetMap = new Map<string, number>();
   for (const u of allUsers) {
-    const fallbackPerDay =
-      u.role === "Principal / Headteacher" ? 1 : thresholds.defaultDailyTarget;
+    const fallbackPerDay = isSchoolLeaderRole(u.role) ? 1 : thresholds.defaultDailyTarget;
     userTargetMap.set(
       u.name.trim().toLowerCase(),
       u.dailyTarget && u.dailyTarget > 0 ? u.dailyTarget : fallbackPerDay

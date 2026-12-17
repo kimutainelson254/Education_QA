@@ -7,13 +7,13 @@ import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { checkLastHodSafeguard, requireAuthorizedUser } from "@/lib/auth/permissions";
 import { revokeAllSessionsForUser } from "@/lib/auth/session";
-import { USER_ROLES } from "@/lib/settings/defaults";
+import { ALL_VALID_USER_ROLES } from "@/lib/settings/defaults";
 
 const UpdateUserSchema = z.object({
   id: z.string().trim().min(1),
   action: z.enum(["update", "suspend", "reactivate", "revoke", "delete"]),
   name: z.string().trim().min(2).max(120).optional(),
-  role: z.enum(USER_ROLES).optional(),
+  role: z.enum(ALL_VALID_USER_ROLES).optional(),
   section: z.string().trim().max(80).nullable().optional(),
   sectionHead: z.boolean().optional(),
   campusScope: z.string().trim().max(120).nullable().optional(),

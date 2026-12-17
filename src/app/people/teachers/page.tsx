@@ -3,6 +3,7 @@ import { ShieldAlert } from "lucide-react";
 import { getEnv } from "@/lib/env";
 import { getSessionUser } from "@/lib/auth/session";
 import { getUserPermissions } from "@/lib/auth/permissions";
+import { isSchoolLeaderRole } from "@/lib/settings/defaults";
 import { AppShell } from "@/components/app-shell";
 import { TeachersWorkspace } from "@/components/teachers-workspace";
 import { CampusTeacherReview } from "@/components/campus-teacher-review";
@@ -19,7 +20,7 @@ export default async function TeachersPage() {
   return (
     <AppShell user={user} perms={Array.from(perms)}>
       {perms.has("teachers") || user.role === "HOD" ? (
-        user.role === "Principal / Headteacher" ? (
+        isSchoolLeaderRole(user.role) ? (
           <CampusTeacherReview />
         ) : (
           <TeachersWorkspace />

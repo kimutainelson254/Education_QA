@@ -20,7 +20,12 @@ import {
 } from "lucide-react";
 
 const DEPARTMENT_SECTIONS = ["English", "Arabic", "Somali"] as const;
-const SCHOOL_LEADER_TITLES = ["Headteacher", "Principal"] as const;
+const SECONDARY_KEYWORDS = ["secondary"];
+
+function isSecondaryCampusName(name: string): boolean {
+  const low = name.toLowerCase();
+  return SECONDARY_KEYWORDS.some((kw) => low.includes(kw));
+}
 
 interface ActiveDevice {
   id: string;
@@ -33,7 +38,14 @@ interface UserRecord {
   id: string;
   email: string;
   name: string;
-  role: "HOD" | "QUASO" | "Data Analyst" | "Education Manager" | "Principal / Headteacher";
+  role:
+    | "HOD"
+    | "QUASO"
+    | "Data Analyst"
+    | "Education Manager"
+    | "Headteacher"
+    | "Principal"
+    | "Principal / Headteacher";
   section: string | null;
   sectionHead: boolean;
   campusScope: string | null;
@@ -529,10 +541,11 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
               onChange={(e) => {
                 const next = e.target.value as UserRecord["role"];
                 setRole(next);
+                const nextIsLeader = next === "Headteacher" || next === "Principal";
                 setDailyTarget(
                   next === "HOD" || next === "QUASO"
                     ? "3"
-                    : next === "Principal / Headteacher"
+                    : nextIsLeader
                       ? "1"
                       : "0"
                 );
@@ -540,12 +553,14 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                   if (!section || !(DEPARTMENT_SECTIONS as readonly string[]).includes(section)) {
                     setSection("English");
                   }
-                } else if (next === "Principal / Headteacher") {
-                  setSection("Headteacher");
-                  setSectionHead(false);
                 } else {
                   setSection("");
                   setSectionHead(false);
+                }
+                if (nextIsLeader && campusScope === "All") {
+                  setCampusScope("");
+                } else if (!nextIsLeader && !campusScope) {
+                  setCampusScope("All");
                 }
               }}
               className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-2 text-sm font-normal"
@@ -554,7 +569,8 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
               <option value="HOD">HOD</option>
               <option value="Data Analyst">Data Analyst</option>
               <option value="Education Manager">Education Manager</option>
-              <option value="Principal / Headteacher">Principal / Headteacher</option>
+              <option value="Headteacher">Headteacher (Primary &amp; KG)</option>
+              <option value="Principal">Principal (Secondary)</option>
             </select>
           </label>
           {role === "QUASO" ? (
@@ -574,22 +590,13 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                 ))}
               </select>
             </label>
-          ) : role === "Principal / Headteacher" ? (
-            <label className="space-y-1 text-xs font-semibold text-[#18153A]">
-              Title (auto-fills rubric) *
-              <select
-                required
-                value={section || "Headteacher"}
-                onChange={(e) => setSection(e.target.value)}
-                className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-2 text-sm font-normal"
-              >
-                {SCHOOL_LEADER_TITLES.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </label>
+          ) : role === "Headteacher" || role === "Principal" ? (
+            <div className="space-y-1 text-xs font-semibold text-[#18153A]">
+              <span>School level</span>
+              <div className="rounded-xl border border-[#E2E1EC] bg-[#F5F5F9] px-3 py-2 text-sm font-normal text-[#1B1361]">
+                {role === "Principal" ? "Secondary school" : "Primary & Kindergarten"}
+              </div>
+            </div>
           ) : (
             <div className="space-y-1 text-xs font-semibold text-[#18153A]">
               <span>Section scope</span>
@@ -599,11 +606,28 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
             </div>
           )}
           <label className="space-y-1 text-xs font-semibold text-[#18153A]">
-            Campus scope
+            {role === "Headteacher"
+              ? "Primary / KG campus *"
+              : role === "Principal"
+                ? "Secondary school *"
+                : "Campus scope"}
             <input
               type="text"
-              list="people-campus-options"
-              placeholder="All or campus name"
+              required={role === "Headteacher" || role === "Principal"}
+              list={
+                role === "Principal"
+                  ? "people-secondary-campus-options"
+                  : role === "Headteacher"
+                    ? "people-primary-campus-options"
+                    : "people-campus-options"
+              }
+              placeholder={
+                role === "Principal"
+                  ? "Pick Secondary school"
+                  : role === "Headteacher"
+                    ? "Pick Primary or KG campus"
+                    : "All or campus name"
+              }
               value={campusScope}
               onChange={(e) => setCampusScope(e.target.value)}
               className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal"
@@ -613,6 +637,20 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
               {campusOptions.map((c) => (
                 <option key={c} value={c} />
               ))}
+            </datalist>
+            <datalist id="people-primary-campus-options">
+              {campusOptions
+                .filter((c) => !isSecondaryCampusName(c) || c.toLowerCase().includes("new hargeisa"))
+                .map((c) => (
+                  <option key={c} value={c} />
+                ))}
+            </datalist>
+            <datalist id="people-secondary-campus-options">
+              {campusOptions
+                .filter((c) => isSecondaryCampusName(c) || c.toLowerCase().includes("new hargeisa"))
+                .map((c) => (
+                  <option key={c} value={c} />
+                ))}
             </datalist>
           </label>
           <label className="space-y-1 text-xs font-semibold text-[#18153A]">
@@ -752,11 +790,7 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                         ? (DEPARTMENT_SECTIONS as readonly string[]).includes(editingUser.section || "")
                           ? editingUser.section
                           : "English"
-                        : next === "Principal / Headteacher"
-                          ? (SCHOOL_LEADER_TITLES as readonly string[]).includes(editingUser.section || "")
-                            ? editingUser.section
-                            : "Headteacher"
-                          : null,
+                        : null,
                     sectionHead: next === "QUASO" ? editingUser.sectionHead : false,
                   });
                 }}
@@ -766,7 +800,11 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                 <option value="HOD">HOD</option>
                 <option value="Data Analyst">Data Analyst</option>
                 <option value="Education Manager">Education Manager</option>
-                <option value="Principal / Headteacher">Principal / Headteacher</option>
+                <option value="Headteacher">Headteacher (Primary &amp; KG)</option>
+                <option value="Principal">Principal (Secondary)</option>
+                {editingUser.role === "Principal / Headteacher" ? (
+                  <option value="Principal / Headteacher">Principal / Headteacher (Legacy)</option>
+                ) : null}
               </select>
             </label>
             {editingUser.role === "QUASO" ? (
@@ -791,23 +829,13 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                   ) : null}
                 </select>
               </label>
-            ) : editingUser.role === "Principal / Headteacher" ? (
-              <label className="space-y-1 text-xs font-semibold">
-                Title (auto-fills rubric)
-                <select
-                  value={editingUser.section || "Headteacher"}
-                  onChange={(e) =>
-                    setEditingUser({ ...editingUser, section: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-2 text-sm font-normal"
-                >
-                  {SCHOOL_LEADER_TITLES.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            ) : editingUser.role === "Headteacher" || editingUser.role === "Principal" ? (
+              <div className="space-y-1 text-xs font-semibold">
+                <span>School level</span>
+                <div className="rounded-xl border border-[#E2E1EC] bg-[#F5F5F9] px-3 py-2 text-sm font-normal text-[#1B1361]">
+                  {editingUser.role === "Principal" ? "Secondary school" : "Primary & Kindergarten"}
+                </div>
+              </div>
             ) : (
               <div className="space-y-1 text-xs font-semibold">
                 <span>Section scope</span>
@@ -820,6 +848,13 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
               Campus scope
               <input
                 type="text"
+                list={
+                  editingUser.role === "Principal"
+                    ? "people-secondary-campus-options"
+                    : editingUser.role === "Headteacher"
+                      ? "people-primary-campus-options"
+                      : "people-campus-options"
+                }
                 value={editingUser.campusScope || ""}
                 onChange={(e) =>
                   setEditingUser({ ...editingUser, campusScope: e.target.value })

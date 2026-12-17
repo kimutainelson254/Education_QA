@@ -3,6 +3,7 @@ import {
   normalizeTeacherLookupKey,
   validateTwoPartTeacherName,
 } from "./app-b-rubrics";
+import { isSchoolLeaderRole } from "../settings/defaults";
 import {
   normalizeTeachingTrack,
   resolveObservedTeacherTrack,
@@ -74,7 +75,7 @@ export function buildUnifiedTeacherRoster(params: {
     if (!cleanName) continue;
     const trk = normalizeTeachingTrack(u.section);
     if (trk) observerSectionByName.set(cleanName, trk);
-    else if (u.role === "Principal / Headteacher") observerSectionByName.set(cleanName, "English");
+    else if (isSchoolLeaderRole(u.role)) observerSectionByName.set(cleanName, "English");
   }
 
   // Group past observations by normalized teacher lookup key

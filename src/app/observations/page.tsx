@@ -4,6 +4,7 @@ import { ShieldAlert } from "lucide-react";
 import { getEnv } from "@/lib/env";
 import { getSessionUser } from "@/lib/auth/session";
 import { getUserPermissions } from "@/lib/auth/permissions";
+import { isSchoolLeaderRole } from "@/lib/settings/defaults";
 import { AppShell } from "@/components/app-shell";
 import { ObservationsWorkspace } from "@/components/observations-workspace";
 import { SkeletonCard } from "@/components/ui/feedback";
@@ -32,8 +33,8 @@ export default async function ObservationsPage() {
           <ObservationsWorkspace
             canCreate={canCreate}
             canDelete={user.role === "HOD"}
-            defaultToForm={user.role === "Principal / Headteacher"}
-            isCampusLeader={user.role === "Principal / Headteacher"}
+            defaultToForm={isSchoolLeaderRole(user.role)}
+            isCampusLeader={isSchoolLeaderRole(user.role)}
           />
         </Suspense>
       ) : (

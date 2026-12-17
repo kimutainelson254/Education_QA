@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { formatDateDMY } from "@/lib/qa/date-format";
+import { isSchoolLeaderRole } from "@/lib/settings/defaults";
 import { motion, useReducedMotion } from "motion/react";
 import {
   Activity,
@@ -140,7 +141,7 @@ export function AppShell({
     window.location.assign("/settings");
   }
 
-  const isPrincipalOrHeadteacher = user.role === "Principal / Headteacher";
+  const isPrincipalOrHeadteacher = isSchoolLeaderRole(user.role);
   const navGroups = [
     {
       heading: "Workspace",

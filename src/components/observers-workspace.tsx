@@ -106,9 +106,22 @@ interface SectionCoverageRow {
   red: number;
 }
 
+interface TrackCoverageRow {
+  track: string;
+  trackLabel: string;
+  totalTeachers: number;
+  observedTeachers: number;
+  coveragePct: number;
+  lessons: number;
+  avgPct: number;
+  green: number;
+  amber: number;
+  red: number;
+}
+
 type ObserversTab = "coverage" | "observer" | "campus" | "charts" | "unobserved";
 type PeriodPreset = "all" | "week" | "month" | "term" | "custom";
-type SingleChartAxis = "teachers" | "sections" | "observers";
+type SingleChartAxis = "teachers" | "sections" | "tracks" | "observers";
 
 export function ObserversWorkspace() {
   const [tab, setTab] = useState<ObserversTab>("observer");
@@ -121,6 +134,7 @@ export function ObserversWorkspace() {
   const [observer, setObserver] = useState("");
   const [unobservedQuery, setUnobservedQuery] = useState("");
   const [coverageSectionFilter, setCoverageSectionFilter] = useState("");
+  const [coverageTrackFilter, setCoverageTrackFilter] = useState("");
   const [coverageStatusFilter, setCoverageStatusFilter] = useState<"all" | "observed" | "unobserved">("all");
   const [coverageQuery, setCoverageQuery] = useState("");
 
@@ -139,6 +153,7 @@ export function ObserversWorkspace() {
   const [teacherStats, setTeacherStats] = useState<TeacherChartStatRow[]>([]);
   const [teacherCoverage, setTeacherCoverage] = useState<TeacherCoverageRow[]>([]);
   const [sectionCoverageStats, setSectionCoverageStats] = useState<SectionCoverageRow[]>([]);
+  const [trackCoverageStats, setTrackCoverageStats] = useState<TrackCoverageRow[]>([]);
   const [suggestions, setSuggestions] = useState<Array<{ primary: string; candidate: string }>>([]);
   const [notObserved, setNotObserved] = useState<
     Array<{
@@ -218,6 +233,7 @@ export function ObserversWorkspace() {
         teacherStats?: TeacherChartStatRow[];
         teacherCoverage?: TeacherCoverageRow[];
         sectionCoverageStats?: SectionCoverageRow[];
+        trackCoverageStats?: TrackCoverageRow[];
         suggestions?: Array<{ primary: string; candidate: string }>;
         notObservedTeachers?: Array<{
           name: string;
@@ -255,6 +271,7 @@ export function ObserversWorkspace() {
       setTeacherStats(json.teacherStats || []);
       setTeacherCoverage(json.teacherCoverage || []);
       setSectionCoverageStats(json.sectionCoverageStats || []);
+      setTrackCoverageStats(json.trackCoverageStats || []);
       setSuggestions(json.suggestions || []);
       setNotObserved(json.notObservedTeachers || []);
       setExpectedTrackLabel(json.expectedTrackLabel || null);
@@ -430,31 +447,44 @@ export function ObserversWorkspace() {
       lessons: o.lessons,
       avgPct: o.avgPct,
     }));
+    const trackBarRows = trackCoverageStats
+      .filter((t) => t.lessons > 0)
+      .map((t) => ({
+        campus: t.trackLabel,
+        lessons: t.lessons,
+        avgPct: t.avgPct,
+      }));
 
     const effectiveAxis: SingleChartAxis =
       singleChartAxis === "sections" && sectionBarRows.length > 0
         ? "sections"
-        : singleChartAxis === "observers" && observerBarRows.length > 0
-          ? "observers"
-          : teacherBarRows.length > 0
-            ? "teachers"
-            : observerBarRows.length > 0
-              ? "observers"
-              : "sections";
+        : singleChartAxis === "tracks" && trackBarRows.length > 0
+          ? "tracks"
+          : singleChartAxis === "observers" && observerBarRows.length > 0
+            ? "observers"
+            : teacherBarRows.length > 0
+              ? "teachers"
+              : observerBarRows.length > 0
+                ? "observers"
+                : "sections";
 
     const chosenRows =
       effectiveAxis === "sections"
         ? sectionBarRows
-        : effectiveAxis === "observers"
-          ? observerBarRows
-          : teacherBarRows;
+        : effectiveAxis === "tracks"
+          ? trackBarRows
+          : effectiveAxis === "observers"
+            ? observerBarRows
+            : teacherBarRows;
 
     const axisWord =
       effectiveAxis === "sections"
         ? "Section"
-        : effectiveAxis === "observers"
-          ? "Observer"
-          : "Teacher";
+        : effectiveAxis === "tracks"
+          ? "Track"
+          : effectiveAxis === "observers"
+            ? "Observer"
+            : "Teacher";
 
     const scoreSorted = [...chosenRows].sort((a, b) => b.avgPct - a.avgPct);
     const obsCount = teacherCoverage.filter((t) => t.observationsCount > 0).length;
@@ -509,6 +539,7 @@ export function ObserversWorkspace() {
     campusStats,
     teacherStats,
     sectionCoverageStats,
+    trackCoverageStats,
     observerStats,
     teacherCoverage,
     singleChartAxis,
@@ -1284,6 +1315,12 @@ export function ObserversWorkspace() {
               const qLow = coverageQuery.trim().toLowerCase();
               const filteredCoverage = teacherCoverage.filter((t) => {
                 if (coverageSectionFilter && t.section !== coverageSectionFilter) return false;
+                if (coverageTrackFilter) {
+                  if (coverageTrackFilter === "unassigned" && t.track) return false;
+                  if (coverageTrackFilter !== "unassigned" && t.track !== coverageTrackFilter) {
+                    return false;
+                  }
+                }
                 if (coverageStatusFilter === "observed" && t.observationsCount === 0) return false;
                 if (coverageStatusFilter === "unobserved" && t.observationsCount > 0) return false;
                 if (
@@ -1328,6 +1365,57 @@ export function ObserversWorkspace() {
                       </p>
                     </div>
                   </div>
+
+                  {/* Track Breakdown Cards (shows English Medium + Arabic QUASO + Somali QUASO for campus leaders) */}
+                  {!expectedTrackLabel && trackCoverageStats.length > 0 ? (
+                    <div className="grid gap-3 sm:grid-cols-3 text-xs">
+                      {trackCoverageStats.map((trk) => {
+                        const selected = coverageTrackFilter === trk.track;
+                        const subLabel =
+                          trk.track === "English"
+                            ? "Headteacher / Principal & English QUASO"
+                            : trk.track === "Arabic"
+                              ? "QUASO Arabic (Arabic, Tafsir, Quran)"
+                              : "QUASO Somali (Somali Language)";
+                        return (
+                          <button
+                            key={trk.track}
+                            type="button"
+                            onClick={() =>
+                              setCoverageTrackFilter(selected ? "" : trk.track)
+                            }
+                            className={`text-left rounded-2xl border p-4 transition-all shadow-sm space-y-1.5 ${
+                              selected
+                                ? "border-2 border-[#C9A227] bg-[#FDF8E7]"
+                                : "border-[#E4E6F0] bg-white hover:border-[#CFCDE0]"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-serif text-sm font-bold text-[#1B1361]">
+                                {trk.trackLabel}
+                              </span>
+                              <StatusBadge
+                                label={trk.lessons > 0 ? `${trk.avgPct}% avg` : "No obs yet"}
+                                tone={
+                                  trk.lessons === 0
+                                    ? "neutral"
+                                    : trk.avgPct >= 85
+                                      ? "green"
+                                      : trk.avgPct < 50
+                                        ? "red"
+                                        : "amber"
+                                }
+                              />
+                            </div>
+                            <p className="text-[11px] text-[#55536B]">{subLabel}</p>
+                            <p className="text-[11px] font-semibold text-[#18153A] tabular-nums">
+                              {trk.lessons} lesson(s) · {trk.observedTeachers} / {trk.totalTeachers} teachers observed ({trk.coveragePct}%)
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
 
                   {/* Interactive per-section breakdown cards */}
                   {sectionCoverageStats.length > 0 ? (
@@ -1395,6 +1483,21 @@ export function ObserversWorkspace() {
                           </option>
                         ))}
                       </select>
+
+                      {!expectedTrackLabel ? (
+                        <select
+                          aria-label="Filter teacher coverage by track"
+                          value={coverageTrackFilter}
+                          onChange={(e) => setCoverageTrackFilter(e.target.value)}
+                          className="rounded-xl border border-[#D4D6E4] bg-white px-3 py-1.5 font-semibold text-[#1B1361]"
+                        >
+                          <option value="">All school tracks</option>
+                          <option value="English">English Medium</option>
+                          <option value="Arabic">Arabic (QUASO Arabic)</option>
+                          <option value="Somali">Somali (QUASO Somali)</option>
+                          <option value="unassigned">Untagged</option>
+                        </select>
+                      ) : null}
 
                       <div className="inline-flex rounded-xl border border-[#E4E6F0] bg-[#F6F7FB] p-1 font-semibold">
                         {(
@@ -1559,6 +1662,7 @@ export function ObserversWorkspace() {
                             [
                               { key: "teachers", label: "By Teacher" },
                               { key: "sections", label: "By Section" },
+                              { key: "tracks", label: "By Track" },
                               { key: "observers", label: "By Observer" },
                             ] as const
                           ).map((ax) => (

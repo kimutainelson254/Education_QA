@@ -318,7 +318,7 @@ export function CampusTeacherReview() {
 
       {readOnlyPreview ? (
         <div className="rounded-2xl border border-[#CFCDE0] bg-[#EEEDF7] px-4 py-3 text-xs font-medium text-[#1B1361]">
-          Read-Only Preview mode: you are viewing what the Principal / Headteacher sees. Edits and confirmations are locked in preview.
+          Read-Only Preview mode: you are viewing what the school head (Headteacher / Principal) sees. Edits and confirmations are locked in preview.
         </div>
       ) : null}
 

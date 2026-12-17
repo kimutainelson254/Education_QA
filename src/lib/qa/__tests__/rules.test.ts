@@ -623,7 +623,8 @@ test("Teaching track classification from past observations and observer role sco
   assert.equal(resolvedArabic.track, "Arabic");
   assert.deepEqual(resolvedArabic.subjectsSample, ["Quran", "Tafsir"]);
 
-  assert.equal(requiredTrackForUser({ role: "Principal / Headteacher" }), "English");
+  assert.equal(requiredTrackForUser({ role: "Headteacher" }), "English");
+  assert.equal(requiredTrackForUser({ role: "Principal" }), "English");
   assert.equal(requiredTrackForUser({ role: "QUASO", section: "English" }), "English");
   assert.equal(requiredTrackForUser({ role: "QUASO", section: "Arabic" }), "Arabic");
   assert.equal(requiredTrackForUser({ role: "QUASO", section: "Somali" }), "Somali");

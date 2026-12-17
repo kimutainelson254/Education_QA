@@ -6,14 +6,14 @@ import { invitations, users } from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
-import { USER_ROLES } from "@/lib/settings/defaults";
+import { ALL_VALID_USER_ROLES, isSchoolLeaderRole } from "@/lib/settings/defaults";
 import { getSettingValue } from "@/lib/settings/store";
 import { sendInvitationEmail, sendTestMailerEmail } from "@/lib/notifications/service";
 
 const CreateInviteSchema = z.object({
   email: z.string().trim().email("Enter a valid Google email address.").transform((v) => v.toLowerCase()),
   name: z.string().trim().min(2, "Enter the person's full name.").max(120),
-  role: z.enum(USER_ROLES),
+  role: z.enum(ALL_VALID_USER_ROLES),
   section: z.string().trim().max(80).optional().default(""),
   sectionHead: z.boolean().optional().default(false),
   campusScope: z.string().trim().max(120).optional().default(""),
@@ -113,7 +113,7 @@ export async function POST(request: NextRequest) {
     data.dailyTarget ??
     (data.role === "HOD" || data.role === "QUASO"
       ? thresholds.lessonsPerDay || 3
-      : data.role === "Principal / Headteacher"
+      : isSchoolLeaderRole(data.role)
         ? 1
         : 0);
 

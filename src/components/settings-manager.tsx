@@ -121,7 +121,10 @@ export function SettingsManager() {
   }, []);
 
   useEffect(() => {
-    void load();
+    const t = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => window.clearTimeout(t);
   }, [load]);
 
   async function saveSetting(key: string, value: unknown) {
@@ -236,10 +239,20 @@ export function SettingsManager() {
                 className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-2 text-sm font-medium text-[#1B1361]"
               >
                 <option value="off">HOD (Your own view)</option>
-                {previewUsers.some((u) => u.role !== "Principal / Headteacher") ? (
+                {previewUsers.some(
+                  (u) =>
+                    u.role !== "Headteacher" &&
+                    u.role !== "Principal" &&
+                    u.role !== "Principal / Headteacher"
+                ) ? (
                   <optgroup label="Team Member Accounts (Exact account view)">
                     {previewUsers
-                      .filter((u) => u.role !== "Principal / Headteacher")
+                      .filter(
+                        (u) =>
+                          u.role !== "Headteacher" &&
+                          u.role !== "Principal" &&
+                          u.role !== "Principal / Headteacher"
+                      )
                       .map((u) => (
                         <option key={u.id} value={`user:${u.id}`}>
                           {u.name} — {u.role}
@@ -249,16 +262,21 @@ export function SettingsManager() {
                       ))}
                   </optgroup>
                 ) : null}
-                <optgroup label="Principals & Headteachers Preview">
+                <optgroup label="Principals (Secondary) & Headteachers (Primary & KG)">
                   {previewUsers
-                    .filter((u) => u.role === "Principal / Headteacher")
+                    .filter(
+                      (u) =>
+                        u.role === "Headteacher" ||
+                        u.role === "Principal" ||
+                        u.role === "Principal / Headteacher"
+                    )
                     .map((u) => (
                       <option key={u.id} value={`user:${u.id}`}>
-                        {u.name} — {u.section || "Principal / Headteacher"}
+                        {u.name} — {u.role}
                       </option>
                     ))}
-                  <option value="headteacher">Headteacher (Campus view · Main KG template)</option>
-                  <option value="principal">Principal (Campus view · 200 Street template)</option>
+                  <option value="headteacher">Headteacher (Primary &amp; KG · Main KG template)</option>
+                  <option value="principal">Principal (Secondary · Masalaha Secondary template)</option>
                 </optgroup>
                 <optgroup label="QA & Management Role Templates">
                   <option value="quaso">QUASO Officer (Role template)</option>
@@ -304,8 +322,8 @@ export function SettingsManager() {
           <div className="pt-2 border-t border-[#E2E1EC] flex flex-wrap items-center gap-2 text-xs">
             <span className="font-semibold text-[#55536B]">Quick tabs:</span>
             {[
-              { id: "headteacher", label: "Headteacher (Campus view)" },
-              { id: "principal", label: "Principal (Campus view)" },
+              { id: "headteacher", label: "Headteacher (Primary & KG)" },
+              { id: "principal", label: "Principal (Secondary)" },
               { id: "quaso", label: "QUASO Officer" },
               { id: "quaso_head", label: "Section Head" },
               { id: "data_analyst", label: "Data Analyst" },

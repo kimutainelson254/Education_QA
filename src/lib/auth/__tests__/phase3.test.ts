@@ -47,8 +47,23 @@ test("computeUserPermissions assigns role and section-head permissions accuratel
   assert.equal(em.has("audit.view"), false);
   assert.equal(em.has("compile"), false);
 
+  const headteacher = computeUserPermissions({
+    role: "Headteacher",
+    sectionHead: false,
+    status: "Active",
+  });
+  assert.equal(headteacher.has("lesson.observation"), true);
+  assert.equal(headteacher.has("teachers"), true);
+  assert.equal(headteacher.has("observers"), true);
+  assert.equal(headteacher.has("teachers.edit"), false);
+  assert.equal(headteacher.has("observers.edit"), false);
+  assert.equal(headteacher.has("reports"), false);
+  assert.equal(headteacher.has("all.observations"), false);
+  assert.equal(headteacher.has("people.manage"), false);
+  assert.equal(headteacher.has("verify"), false);
+
   const principal = computeUserPermissions({
-    role: "Principal / Headteacher",
+    role: "Principal",
     sectionHead: false,
     status: "Active",
   });
@@ -56,11 +71,7 @@ test("computeUserPermissions assigns role and section-head permissions accuratel
   assert.equal(principal.has("teachers"), true);
   assert.equal(principal.has("observers"), true);
   assert.equal(principal.has("teachers.edit"), false);
-  assert.equal(principal.has("observers.edit"), false);
   assert.equal(principal.has("reports"), false);
-  assert.equal(principal.has("all.observations"), false);
-  assert.equal(principal.has("people.manage"), false);
-  assert.equal(principal.has("verify"), false);
 
   const hod = computeUserPermissions({
     role: "HOD",

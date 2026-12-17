@@ -2,6 +2,7 @@ import {
   DEFAULT_CAMPUSES,
   DEFAULT_NEW_HARGEISA_UNITS,
   DEFAULT_NO_CAMPUS,
+  isSchoolLeaderRole,
   type CampusConfig,
   type NewHargeisaUnitConfig,
 } from "../settings/defaults.ts";
@@ -694,7 +695,7 @@ export function requiredTrackForUser(user: {
   role: string;
   section?: string | null;
 }): TeachingTrack | null {
-  if (user.role === "Principal / Headteacher") return "English";
+  if (isSchoolLeaderRole(user.role)) return "English";
   if (user.role === "QUASO") return normalizeTeachingTrack(user.section);
   return null;
 }

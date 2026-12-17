@@ -6,6 +6,7 @@ import { observations, storedFileChunks, storedFiles } from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
+import { isSchoolLeaderRole } from "@/lib/settings/defaults";
 
 const CHUNK_SIZE = 200_000;
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
@@ -75,7 +76,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (
-    auth.user.role === "Principal / Headteacher" &&
+    isSchoolLeaderRole(auth.user.role) &&
     (obsRows[0].observerName || "").trim().toLowerCase() !== auth.user.name.trim().toLowerCase()
   ) {
     return NextResponse.json(

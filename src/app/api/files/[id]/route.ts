@@ -5,6 +5,7 @@ import { observations, storedFileChunks, storedFiles } from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
+import { isSchoolLeaderRole } from "@/lib/settings/defaults";
 
 export async function GET(
   _request: NextRequest,
@@ -29,7 +30,7 @@ export async function GET(
     );
   }
 
-  if (auth.user.role === "Principal / Headteacher") {
+  if (isSchoolLeaderRole(auth.user.role)) {
     const ownerEmailMatch =
       (file.uploadedByEmail || "").trim().toLowerCase() === auth.user.email.trim().toLowerCase();
     if (!ownerEmailMatch) {
