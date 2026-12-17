@@ -15,6 +15,7 @@ export const PREVIEW_ROLES = {
   education_manager: { label: "Education Manager", role: "Education Manager", sectionHead: false },
   headteacher: {
     label: "Headteacher (Campus view · Main KG)",
+    name: "Main KG Headteacher",
     role: "Principal / Headteacher",
     sectionHead: false,
     section: "Headteacher",
@@ -23,6 +24,7 @@ export const PREVIEW_ROLES = {
   },
   principal: {
     label: "Principal (Campus view · 200 Street)",
+    name: "200 Street Principal",
     role: "Principal / Headteacher",
     sectionHead: false,
     section: "Principal",
@@ -31,6 +33,7 @@ export const PREVIEW_ROLES = {
   },
   principal_headteacher: {
     label: "Principal / Headteacher (Campus view · Main KG)",
+    name: "Main KG Headteacher",
     role: "Principal / Headteacher",
     sectionHead: false,
     section: "Headteacher",
@@ -203,7 +206,7 @@ export async function getSessionUser(d1: D1Database): Promise<SessionUser | null
   return {
     id: row.userId,
     email: row.email,
-    name: row.name,
+    name: previewConfig && "name" in previewConfig ? previewConfig.name : row.name,
     role: previewConfig ? previewConfig.role : row.role,
     realRole: row.role,
     previewKey: previewConfig ? previewRaw : null,

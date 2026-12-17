@@ -142,21 +142,16 @@ export async function GET(request: NextRequest) {
     }))
     .filter((r) => {
       if (canAll || !isCampusLeader) return true;
-      const isSelf =
-        (r.observerName || "").trim().toLowerCase() === auth.user.name.trim().toLowerCase();
       if (campusScope) {
-        return (
-          isSelf ||
-          campusMatchesScope(
-            r.campus,
-            r.section,
-            campusScope,
-            settings.campuses,
-            settings.new_hargeisa_units
-          )
+        return campusMatchesScope(
+          r.campus,
+          r.section,
+          campusScope,
+          settings.campuses,
+          settings.new_hargeisa_units
         );
       }
-      return isSelf;
+      return (r.observerName || "").trim().toLowerCase() === auth.user.name.trim().toLowerCase();
     });
 
   // Compute current observer's holiday-adjusted daily & weekly target summary

@@ -18,6 +18,16 @@ interface ObserversPrintReportProps {
   totalLessons: number;
   bands: { green: number; amber: number; red: number };
   campusStats: ObserversPrintCampusRow[];
+  barRows?: ObserversPrintCampusRow[];
+  donut2Rows?: Array<{ label: string; value: number; color?: string }>;
+  donut2Total?: number;
+  donut2Sublabel?: string;
+  chartTitles?: {
+    c1?: string;
+    c2?: string;
+    c3?: string;
+    c4?: string;
+  };
   instantNarrative: string;
   aiNarrative: string;
   captions: {
@@ -56,14 +66,18 @@ function PrintVectorDonut({
   const total = nonZero.reduce((sum, s) => sum + s.value, 0);
   const gap = nonZero.length > 1 ? 1.8 : 0;
 
-  let offset = 0;
-  const segments = nonZero.map((s) => {
+  const segments = nonZero.reduce<
+    Array<DonutSlice & { drawLen: number; offset: number }>
+  >((acc, s) => {
     const rawLen = (s.value / Math.max(1, total)) * circumference;
     const drawLen = Math.max(0.5, rawLen - gap);
-    const seg = { ...s, drawLen, offset };
-    offset += rawLen;
-    return seg;
-  });
+    const prevEnd =
+      acc.length > 0
+        ? acc[acc.length - 1].offset + (acc[acc.length - 1].value / Math.max(1, total)) * circumference
+        : 0;
+    acc.push({ ...s, drawLen, offset: prevEnd });
+    return acc;
+  }, []);
 
   return (
     <div
@@ -207,16 +221,29 @@ export function ObserversPrintReport({
   totalLessons,
   bands,
   campusStats,
+  barRows,
+  donut2Rows,
+  donut2Total,
+  donut2Sublabel = "Total",
+  chartTitles,
   instantNarrative,
   aiNarrative,
   captions,
 }: ObserversPrintReportProps) {
   const isUnified = scope === "all";
-  const campusSlices: DonutSlice[] = campusStats.map((c, idx) => ({
-    label: c.campus,
-    value: c.lessons,
-    color: SHARE_PALETTE[idx % SHARE_PALETTE.length],
-  }));
+  const effectiveBarRows = barRows ?? campusStats;
+  const campusSlices: DonutSlice[] = donut2Rows
+    ? donut2Rows.map((d, idx) => ({
+        label: d.label,
+        value: d.value,
+        color: d.color || SHARE_PALETTE[idx % SHARE_PALETTE.length],
+      }))
+    : campusStats.map((c, idx) => ({
+        label: c.campus,
+        value: c.lessons,
+        color: SHARE_PALETTE[idx % SHARE_PALETTE.length],
+      }));
+  const donut2Denominator = donut2Total ?? totalLessons;
 
   const bandSlices: DonutSlice[] = [
     { label: "Green (>= 85%)", value: bands.green, color: "#4D7C0F" },
@@ -224,11 +251,16 @@ export function ObserversPrintReport({
     { label: "Red (< 50%)", value: bands.red, color: "#B91C1C" },
   ];
 
+  const t1 = chartTitles?.c1 || "1. Lessons Observed";
+  const t2 = chartTitles?.c2 || "2. Share of Observations";
+  const t3 = chartTitles?.c3 || "3. Score Band Distribution";
+  const t4 = chartTitles?.c4 || "4. Average Score (%)";
+
   const singleTitles: Record<1 | 2 | 3 | 4, string> = {
-    1: "1. Lessons Observed by Campus Unit",
-    2: "2. Share of Observations by Campus Unit",
-    3: "3. Score Band Distribution",
-    4: "4. Average Observation Score (%) by Campus",
+    1: t1,
+    2: t2,
+    3: t3,
+    4: t4,
   };
 
   const renderCard1 = (compact: boolean) => (
@@ -243,9 +275,9 @@ export function ObserversPrintReport({
             compact ? "text-[11px] mb-1.5" : "text-base mb-4"
           }`}
         >
-          1. Lessons Observed
+          {t1}
         </h3>
-        <PrintHorizontalBars rows={campusStats} mode="lessons" compact={compact} />
+        <PrintHorizontalBars rows={effectiveBarRows} mode="lessons" compact={compact} />
       </div>
       <p
         className={`mt-1.5 rounded border-l-[3px] border-[#1B1361] bg-[#F8F9FC] text-[#374151] leading-snug ${
@@ -269,31 +301,32 @@ export function ObserversPrintReport({
             compact ? "text-[11px] mb-1.5" : "text-base mb-4"
           }`}
         >
-          2. Share of Observations
+          {t2}
         </h3>
         <div className={`flex items-center ${compact ? "gap-3" : "gap-8 justify-center py-4"}`}>
           <PrintVectorDonut
             slices={campusSlices}
-            centerValue={totalLessons.toLocaleString("en-GB")}
-            centerSublabel="Total"
+            centerValue={donut2Denominator.toLocaleString("en-GB")}
+            centerSublabel={donut2Sublabel}
             sizePx={compact ? 116 : 210}
           />
           <div className={`flex-1 min-w-0 ${compact ? "space-y-[2.5px]" : "space-y-2 max-w-md"}`}>
-            {campusStats.map((item, idx) => {
-              const pct = totalLessons > 0 ? Math.round((item.lessons / totalLessons) * 100) : 0;
+            {campusSlices.map((item) => {
+              const pct =
+                donut2Denominator > 0 ? Math.round((item.value / donut2Denominator) * 100) : 0;
               return (
-                <div key={item.campus} className="flex items-center justify-between gap-2">
+                <div key={item.label} className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span
                       className={`shrink-0 rounded-sm ${compact ? "h-2 w-2" : "h-3 w-3"}`}
-                      style={{ backgroundColor: SHARE_PALETTE[idx % SHARE_PALETTE.length] }}
+                      style={{ backgroundColor: item.color }}
                     />
                     <span
                       className={`truncate font-semibold text-[#18153A] ${
                         compact ? "text-[8.5px] leading-tight" : "text-xs"
                       }`}
                     >
-                      {item.campus}
+                      {item.label}
                     </span>
                   </div>
                   <span
@@ -301,7 +334,7 @@ export function ObserversPrintReport({
                       compact ? "text-[8.5px]" : "text-xs"
                     }`}
                   >
-                    {item.lessons} ({pct}%)
+                    {item.value} ({pct}%)
                   </span>
                 </div>
               );
@@ -397,9 +430,9 @@ export function ObserversPrintReport({
             compact ? "text-[11px] mb-1.5" : "text-base mb-4"
           }`}
         >
-          4. Average Score (%)
+          {t4}
         </h3>
-        <PrintHorizontalBars rows={campusStats} mode="avgPct" compact={compact} />
+        <PrintHorizontalBars rows={effectiveBarRows} mode="avgPct" compact={compact} />
       </div>
       <p
         className={`mt-1.5 rounded border-l-[3px] border-[#C9A227] bg-[#F8F9FC] text-[#374151] leading-snug ${

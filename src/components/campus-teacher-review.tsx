@@ -8,9 +8,11 @@ import {
   Plus,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   UserMinus,
   Users,
+  X,
 } from "lucide-react";
 import { formatDateDMY } from "@/lib/qa/date-format";
 import type { TeachingTrack } from "@/lib/qa/rules";
@@ -91,6 +93,9 @@ export function CampusTeacherReview() {
 
   const [renamingRow, setRenamingRow] = useState<ReviewTeacherRow | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
+  const [manageOpen, setManageOpen] = useState(false);
+  const [manageQuery, setManageQuery] = useState("");
+  const [manageConfirmRow, setManageConfirmRow] = useState<ReviewTeacherRow | null>(null);
 
   const [addedThisSession, setAddedThisSession] = useState(0);
   const [leftThisSession, setLeftThisSession] = useState(0);
@@ -211,21 +216,38 @@ export function CampusTeacherReview() {
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={busy || !canReviewMutate}
-          onClick={() =>
-            void runAction({
-              action: "confirm_review",
-              addedCount: addedThisSession,
-              leftCount: leftThisSession,
-            })
-          }
-          className="inline-flex items-center gap-2 rounded-xl bg-[#1B1361] px-4 py-2.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
-        >
-          <CheckCircle2 className="h-4 w-4 text-[#8BBD42]" strokeWidth={2} />
-          Confirm roster is up to date
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {canReviewMutate ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setManageConfirmRow(null);
+                setManageQuery("");
+                setManageOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-2.5 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Manage teachers
+            </button>
+          ) : null}
+          <button
+            type="button"
+            disabled={busy || !canReviewMutate}
+            onClick={() =>
+              void runAction({
+                action: "confirm_review",
+                addedCount: addedThisSession,
+                leftCount: leftThisSession,
+              })
+            }
+            className="inline-flex items-center gap-2 rounded-xl bg-[#1B1361] px-4 py-2.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
+          >
+            <CheckCircle2 className="h-4 w-4 text-[#8BBD42]" strokeWidth={2} />
+            Confirm roster is up to date
+          </button>
+        </div>
       </div>
 
       {/* Track distribution summary */}
@@ -625,43 +647,10 @@ export function CampusTeacherReview() {
                         >
                           Fix name
                         </button>
-                      ) : null}
-                      {row.status === "Active" ? (
-                        <button
-                          type="button"
-                          disabled={busy || !canReviewMutate}
-                          onClick={() =>
-                            void runAction(
-                              {
-                                action: "mark_left",
-                                id: row.id,
-                                name: row.name,
-                                campus: row.campus,
-                                section: row.section,
-                              },
-                              () => setLeftThisSession((n) => n + 1)
-                            )
-                          }
-                          className="inline-flex items-center gap-1 rounded-lg border border-[#F1B7B1] bg-[#FDECEA] px-2.5 py-1 font-semibold text-[#B42318] hover:bg-[#FAD6D2] disabled:opacity-50"
-                        >
-                          <UserMinus className="h-3 w-3" strokeWidth={1.75} />
-                          Mark Left
-                        </button>
                       ) : (
-                        <button
-                          type="button"
-                          disabled={busy || !canReviewMutate}
-                          onClick={() =>
-                            void runAction({
-                              action: "restore_active",
-                              id: row.id,
-                            })
-                          }
-                          className="inline-flex items-center gap-1 rounded-lg border border-[#CFE5AE] bg-[#EEF6E2] px-2.5 py-1 font-semibold text-[#24400A] hover:bg-[#E1F0CC] disabled:opacity-50"
-                        >
-                          <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
-                          Restore Active
-                        </button>
+                        <span className="text-[11px] text-[#55536B]">
+                          {row.status === "Left" ? "Left" : "In roster"}
+                        </span>
                       )}
                     </div>
                   </td>
@@ -671,6 +660,153 @@ export function CampusTeacherReview() {
           </table>
         </div>
       )}
+
+      {/* Manage teachers modal (safe two-step Mark Left / Restore Active) */}
+      {manageOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Manage campus teacher status"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+        >
+          <div className="w-full max-w-2xl rounded-2xl border border-[#D4D6E4] bg-white p-5 shadow-xl space-y-4 text-xs max-h-[85vh] flex flex-col">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-serif text-base font-bold text-[#1B1361]">
+                  Manage campus teachers (Mark Left / Restore)
+                </h2>
+                <p className="text-[#55536B]">
+                  Moving a teacher to Left removes them from active rosters while keeping all historical observation scores intact.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setManageOpen(false);
+                  setManageConfirmRow(null);
+                }}
+                className="rounded-lg p-1 text-[#55536B] hover:bg-[#EEEDF7]"
+                aria-label="Close modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {manageConfirmRow ? (
+              <div className="rounded-xl border-2 border-[#F1B7B1] bg-[#FDECEA] p-4 space-y-3">
+                <p className="font-serif text-sm font-bold text-[#B42318]">
+                  {manageConfirmRow.status === "Active"
+                    ? `Confirm marking "${manageConfirmRow.name}" as Left?`
+                    : `Restore "${manageConfirmRow.name}" to Active?`}
+                </p>
+                <p className="text-[#55536B]">
+                  {manageConfirmRow.campus} · {manageConfirmRow.section} ·{" "}
+                  {manageConfirmRow.observationsCount} past observation(s) will remain preserved.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      const target = manageConfirmRow;
+                      if (target.status === "Active") {
+                        void runAction(
+                          {
+                            action: "mark_left",
+                            id: target.id,
+                            name: target.name,
+                            campus: target.campus,
+                            section: target.section,
+                          },
+                          () => {
+                            setLeftThisSession((n) => n + 1);
+                            setManageConfirmRow(null);
+                          }
+                        );
+                      } else {
+                        void runAction(
+                          {
+                            action: "restore_active",
+                            id: target.id,
+                          },
+                          () => setManageConfirmRow(null)
+                        );
+                      }
+                    }}
+                    className={`rounded-xl px-4 py-2 font-semibold text-white disabled:opacity-50 ${
+                      manageConfirmRow.status === "Active" ? "bg-[#B42318]" : "bg-[#24400A]"
+                    }`}
+                  >
+                    {manageConfirmRow.status === "Active" ? "Confirm Mark Left" : "Confirm Restore Active"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setManageConfirmRow(null)}
+                    className="rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 font-semibold text-[#18153A]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="relative">
+              <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[#55536B]" strokeWidth={1.75} />
+              <input
+                type="search"
+                value={manageQuery}
+                onChange={(e) => setManageQuery(e.target.value)}
+                placeholder="Search teacher by name or section..."
+                className="w-full rounded-xl border border-[#D4D6E4] pl-8 pr-3 py-2"
+              />
+            </div>
+
+            <div className="overflow-y-auto flex-1 divide-y divide-[#F0F1F7] rounded-xl border border-[#E4E6F0]">
+              {data.teachers
+                .filter((r) => {
+                  const mq = manageQuery.trim().toLowerCase();
+                  if (!mq) return true;
+                  return (
+                    r.name.toLowerCase().includes(mq) ||
+                    r.section.toLowerCase().includes(mq)
+                  );
+                })
+                .map((row) => (
+                  <div key={row.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#18153A] truncate">{row.name}</p>
+                      <p className="text-[11px] text-[#55536B]">
+                        {row.section} · {row.status}
+                        {row.observationsCount > 0 ? ` · ${row.observationsCount} obs` : ""}
+                      </p>
+                    </div>
+                    {row.status === "Active" ? (
+                      <button
+                        type="button"
+                        disabled={busy || !canReviewMutate}
+                        onClick={() => setManageConfirmRow(row)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#F1B7B1] bg-[#FDECEA] px-2.5 py-1 font-semibold text-[#B42318] hover:bg-[#FAD6D2] disabled:opacity-50"
+                      >
+                        <UserMinus className="h-3 w-3" strokeWidth={1.75} />
+                        Mark Left
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busy || !canReviewMutate}
+                        onClick={() => setManageConfirmRow(row)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#CFE5AE] bg-[#EEF6E2] px-2.5 py-1 font-semibold text-[#24400A] hover:bg-[#E1F0CC] disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
+                        Restore Active
+                      </button>
+                    )}
+                  </div>
+                ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

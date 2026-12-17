@@ -7,10 +7,14 @@ import {
   Download,
   GitMerge,
   Plus,
+  RotateCcw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   UserCheck,
+  UserMinus,
   UserX,
+  X,
 } from "lucide-react";
 import { EmptyState, InfoTip, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
 
@@ -50,6 +54,9 @@ export function TeachersWorkspace() {
   const [editing, setEditing] = useState<TeacherRow | null>(null);
   const [mergePrimary, setMergePrimary] = useState("");
   const [mergeDup, setMergeDup] = useState("");
+  const [manageOpen, setManageOpen] = useState(false);
+  const [manageQuery, setManageQuery] = useState("");
+  const [manageConfirmTeacher, setManageConfirmTeacher] = useState<TeacherRow | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -149,15 +156,30 @@ export function TeachersWorkspace() {
             Export CSV
           </a>
           {canEdit ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void mutate({ action: "auto_assign_campuses" })}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
-            >
-              <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
-              Auto-assign missing campuses
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void mutate({ action: "auto_assign_campuses" })}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+              >
+                <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Auto-assign missing campuses
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setManageConfirmTeacher(null);
+                  setManageQuery("");
+                  setManageOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Manage teachers
+              </button>
+            </>
           ) : null}
         </div>
       </div>
@@ -475,27 +497,13 @@ export function TeachersWorkspace() {
                     />
                   </td>
                   {canEdit ? (
-                    <td className="p-3 text-right whitespace-nowrap space-x-1.5">
+                    <td className="p-3 text-right whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => setEditing(t)}
                         className="rounded-lg border border-[#CFCDE0] px-2.5 py-1 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
                       >
                         Edit
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          void mutate({
-                            action: "set_status",
-                            id: t.id,
-                            status: t.status === "Active" ? "Left" : "Active",
-                          })
-                        }
-                        className="rounded-lg border border-[#D4D6E4] px-2.5 py-1 font-semibold text-[#55536B]"
-                      >
-                        {t.status === "Active" ? "Mark left" : "Restore"}
                       </button>
                     </td>
                   ) : null}
@@ -505,6 +513,138 @@ export function TeachersWorkspace() {
           </table>
         </div>
       )}
+
+      {/* Manage teachers modal (safe two-step Mark Left / Restore Active) */}
+      {manageOpen && canEdit ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Manage teachers status"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+        >
+          <div className="w-full max-w-2xl rounded-2xl border border-[#D4D6E4] bg-white p-5 shadow-xl space-y-4 text-xs max-h-[85vh] flex flex-col">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-serif text-base font-bold text-[#1B1361]">
+                  Manage teachers (Mark Left / Restore)
+                </h2>
+                <p className="text-[#55536B]">
+                  Destructive roster status actions live here so teachers cannot be marked Left by mistake from the main table.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setManageOpen(false);
+                  setManageConfirmTeacher(null);
+                }}
+                className="rounded-lg p-1 text-[#55536B] hover:bg-[#EEEDF7]"
+                aria-label="Close modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {manageConfirmTeacher ? (
+              <div className="rounded-xl border-2 border-[#F1B7B1] bg-[#FDECEA] p-4 space-y-3">
+                <p className="font-serif text-sm font-bold text-[#B42318]">
+                  {manageConfirmTeacher.status === "Active"
+                    ? `Confirm marking "${manageConfirmTeacher.name}" as Left?`
+                    : `Restore "${manageConfirmTeacher.name}" to Active?`}
+                </p>
+                <p className="text-[#55536B]">
+                  {manageConfirmTeacher.campus || "Campus not set"} · {manageConfirmTeacher.section || "—"} ·{" "}
+                  {manageConfirmTeacher.observationsCount} past observation(s) will remain preserved.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      const target = manageConfirmTeacher;
+                      await mutate({
+                        action: "set_status",
+                        id: target.id,
+                        status: target.status === "Active" ? "Left" : "Active",
+                      });
+                      setManageConfirmTeacher(null);
+                    }}
+                    className={`rounded-xl px-4 py-2 font-semibold text-white disabled:opacity-50 ${
+                      manageConfirmTeacher.status === "Active" ? "bg-[#B42318]" : "bg-[#24400A]"
+                    }`}
+                  >
+                    {manageConfirmTeacher.status === "Active"
+                      ? "Confirm Mark Left"
+                      : "Confirm Restore Active"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setManageConfirmTeacher(null)}
+                    className="rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 font-semibold text-[#18153A]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#55536B]" strokeWidth={1.75} />
+              <input
+                type="search"
+                value={manageQuery}
+                onChange={(e) => setManageQuery(e.target.value)}
+                placeholder="Search teacher by name or campus..."
+                className="w-full rounded-xl border border-[#D4D6E4] pl-8 pr-3 py-2"
+              />
+            </div>
+
+            <div className="overflow-y-auto flex-1 divide-y divide-[#F0F1F7] rounded-xl border border-[#E4E6F0]">
+              {teachers
+                .filter((t) => {
+                  const mq = manageQuery.trim().toLowerCase();
+                  if (!mq) return true;
+                  return (
+                    t.name.toLowerCase().includes(mq) ||
+                    (t.campus || "").toLowerCase().includes(mq) ||
+                    (t.section || "").toLowerCase().includes(mq)
+                  );
+                })
+                .map((t) => (
+                  <div key={t.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#18153A] truncate">{t.name}</p>
+                      <p className="text-[11px] text-[#55536B]">
+                        {t.campus || "Campus not set"} · {t.section || "—"} · {t.status || "Active"}
+                      </p>
+                    </div>
+                    {t.status === "Active" ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setManageConfirmTeacher(t)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#F1B7B1] bg-[#FDECEA] px-2.5 py-1 font-semibold text-[#B42318] hover:bg-[#FAD6D2] disabled:opacity-50"
+                      >
+                        <UserMinus className="h-3 w-3" strokeWidth={1.75} />
+                        Mark left
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setManageConfirmTeacher(t)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#CFE5AE] bg-[#EEF6E2] px-2.5 py-1 font-semibold text-[#24400A] hover:bg-[#E1F0CC] disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
+                        Restore
+                      </button>
+                    )}
+                  </div>
+                ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

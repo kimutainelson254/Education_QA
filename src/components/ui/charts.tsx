@@ -313,10 +313,15 @@ export function LessonsObservedHorizontalChart({
  */
 export function ShareOfObservationsDonutChart({
   data,
+  centerSublabel = "Total",
+  centerValue,
 }: {
-  data: Array<{ campus: string; lessons: number }>;
+  data: Array<{ campus: string; lessons: number; color?: string }>;
+  centerSublabel?: string;
+  centerValue?: number;
 }) {
   const total = data.reduce((s, d) => s + d.lessons, 0);
+  const displayTotal = centerValue ?? total;
   const top = data.slice(0, 12);
   return (
     <div className="flex flex-col sm:flex-row items-center gap-4">
@@ -336,7 +341,11 @@ export function ShareOfObservationsDonutChart({
               {(top.length ? top : [{ campus: "No data", lessons: 1 }]).map((entry, idx) => (
                 <Cell
                   key={entry.campus}
-                  fill={total > 0 ? SHARE_PALETTE[idx % SHARE_PALETTE.length] : "#E4E6F0"}
+                  fill={
+                    total > 0
+                      ? entry.color || SHARE_PALETTE[idx % SHARE_PALETTE.length]
+                      : "#E4E6F0"
+                  }
                 />
               ))}
             </Pie>
@@ -355,9 +364,9 @@ export function ShareOfObservationsDonutChart({
         </ResponsiveContainer>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
           <span className="font-serif text-xl font-bold text-[#1B1361] tabular-nums">
-            {total.toLocaleString("en-GB")}
+            {displayTotal.toLocaleString("en-GB")}
           </span>
-          <span className="text-[10px] font-medium text-[#55536B]">Total</span>
+          <span className="text-[10px] font-medium text-[#55536B]">{centerSublabel}</span>
         </div>
       </div>
 
@@ -369,7 +378,7 @@ export function ShareOfObservationsDonutChart({
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   className="h-2.5 w-2.5 rounded-sm shrink-0"
-                  style={{ backgroundColor: SHARE_PALETTE[idx % SHARE_PALETTE.length] }}
+                  style={{ backgroundColor: item.color || SHARE_PALETTE[idx % SHARE_PALETTE.length] }}
                 />
                 <span className="truncate font-semibold text-[#18153A]">{item.campus}</span>
               </div>

@@ -253,8 +253,6 @@ export async function getHomeOverviewData(
     ? allObs
     : isCampusLeader && campusScopeLabel
       ? allObs.filter((o) => {
-          const isSelf = (o.observerName || "").trim().toLowerCase() === userNameNorm;
-          if (isSelf) return true;
           if (
             !campusMatchesScope(
               o.campus,

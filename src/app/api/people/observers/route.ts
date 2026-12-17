@@ -10,11 +10,14 @@ import { matchesScopedRecord, resolveUserObservationScope } from "@/lib/auth/sco
 import { getAllSettings } from "@/lib/settings/store";
 import { formatDateDMY } from "@/lib/qa/date-format";
 import { recomputePeriodRollups } from "@/lib/qa/rollups";
+import { normalizeTeacherLookupKey } from "@/lib/qa/app-b-rubrics";
 import {
   campusMatchesScope,
   damerauEditDistance,
   eachDayIso,
+  inferTeachingTrackFromObservation,
   isSchoolDay,
+  normalizeTeachingTrack,
   reportingUnit,
   requiredTrackForUser,
   teachingTrackLabel,
@@ -95,6 +98,24 @@ export async function GET(request: NextRequest) {
 
   const isCampusLeader = auth.user.role === "Principal / Headteacher";
   const campusScope = isCampusLeader ? (auth.user.campusScope || "").trim() : "";
+  const expectedTrack = requiredTrackForUser(auth.user);
+
+  const observerSectionByName = new Map<string, string>();
+  for (const u of activeUsers) {
+    const nm = u.name.trim().toLowerCase();
+    const trk = normalizeTeachingTrack(u.section);
+    if (nm && trk) observerSectionByName.set(nm, trk);
+    else if (nm && u.role === "Principal / Headteacher") observerSectionByName.set(nm, "English");
+  }
+
+  const unifiedActiveTeachers = buildUnifiedTeacherRoster({
+    d1Teachers: rosterTeachers,
+    allObservations: allObs,
+    usersList: activeUsers,
+  }).filter((t) => t.status === "Active");
+  const trackByTeacherKey = new Map(
+    unifiedActiveTeachers.map((t) => [normalizeTeacherLookupKey(t.name), t.track])
+  );
 
   const mappedObs = allObs
     .filter((o) => (!from || (o.observedDate && o.observedDate >= from)) && (!to || (o.observedDate && o.observedDate <= to)))
@@ -111,18 +132,30 @@ export async function GET(request: NextRequest) {
     .filter((o) => !removedNames.has(o.canonicalObserver.trim().toLowerCase()))
     .filter((o) => {
       if (isCampusLeader) {
-        if (campusScope) {
-          return (
-            campusMatchesScope(
-              o.campus,
-              o.section,
-              campusScope,
-              settings.campuses,
-              settings.new_hargeisa_units
-            ) || o.canonicalObserver.trim().toLowerCase() === auth.user.name.trim().toLowerCase()
-          );
+        if (!campusScope) {
+          return o.canonicalObserver.trim().toLowerCase() === auth.user.name.trim().toLowerCase();
         }
-        return o.canonicalObserver.trim().toLowerCase() === auth.user.name.trim().toLowerCase();
+        if (
+          !campusMatchesScope(
+            o.campus,
+            o.section,
+            campusScope,
+            settings.campuses,
+            settings.new_hargeisa_units
+          )
+        ) {
+          return false;
+        }
+        const tKey = normalizeTeacherLookupKey(o.teacherName || "");
+        const knownTrack = trackByTeacherKey.get(tKey);
+        if (knownTrack) return knownTrack === "English";
+        const inferred = inferTeachingTrackFromObservation({
+          subject: o.subject,
+          lessonTitle: o.lessonTitle,
+          observerSection: observerSectionByName.get(o.canonicalObserver.trim().toLowerCase()),
+          observerTitle: o.observerTitle,
+        });
+        return inferred !== "Arabic" && inferred !== "Somali";
       }
       return matchesScopedRecord(scope, {
         name: o.observerName,
@@ -177,6 +210,22 @@ export async function GET(request: NextRequest) {
   >();
   const bands = { green: 0, amber: 0, red: 0 };
 
+  const obsByTeacher = new Map<
+    string,
+    {
+      teacher: string;
+      campus: string;
+      section: string;
+      lessons: number;
+      sumPct: number;
+      green: number;
+      amber: number;
+      red: number;
+      lastDate: string;
+      observers: Set<string>;
+    }
+  >();
+
   for (const o of filtered) {
     const pct = Number(o.percentage ?? 0);
     const isGreen = pct >= settings.thresholds.greenScoreMin;
@@ -221,6 +270,31 @@ export async function GET(request: NextRequest) {
     else if (isRed) cp.red++;
     else cp.amber++;
     byCampus.set(o.reportingUnit, cp);
+
+    const cleanTName = String(o.teacherName || "").trim();
+    const tLookup = normalizeTeacherLookupKey(cleanTName);
+    if (tLookup) {
+      const tb = obsByTeacher.get(tLookup) || {
+        teacher: cleanTName,
+        campus: o.reportingUnit,
+        section: o.section || "—",
+        lessons: 0,
+        sumPct: 0,
+        green: 0,
+        amber: 0,
+        red: 0,
+        lastDate: "",
+        observers: new Set<string>(),
+      };
+      tb.lessons++;
+      tb.sumPct += pct;
+      if (isGreen) tb.green++;
+      else if (isRed) tb.red++;
+      else tb.amber++;
+      tb.observers.add(o.canonicalObserver);
+      if (o.observedDate && o.observedDate > tb.lastDate) tb.lastDate = o.observedDate;
+      obsByTeacher.set(tLookup, tb);
+    }
   }
 
   const observerStats = Array.from(byObs.values())
@@ -278,18 +352,21 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  const observedTeacherKeys = new Set(
-    filtered.map((o) => (o.teacherName || "").trim().toLowerCase()).filter(Boolean)
-  );
-  const expectedTrack = requiredTrackForUser(auth.user);
-  const unifiedActiveTeachers = buildUnifiedTeacherRoster({
-    d1Teachers: rosterTeachers,
-    allObservations: allObs,
-    usersList: activeUsers,
-  }).filter((t) => t.status === "Active");
+  const teacherStats = Array.from(obsByTeacher.values())
+    .map((t) => ({
+      teacher: t.teacher,
+      campus: t.campus,
+      section: t.section,
+      lessons: t.lessons,
+      avgPct: t.lessons ? Math.round((t.sumPct / t.lessons) * 10) / 10 : 0,
+      green: t.green,
+      amber: t.amber,
+      red: t.red,
+    }))
+    .sort((a, b) => b.lessons - a.lessons || b.avgPct - a.avgPct);
 
   const canViewUnobserved = canViewAll || isCampusScoped || Boolean(expectedTrack);
-  const notObservedTeachers = canViewUnobserved
+  const scopedRosterForCoverage = canViewUnobserved
     ? unifiedActiveTeachers
         .filter((t) =>
           isCampusScoped
@@ -303,17 +380,106 @@ export async function GET(request: NextRequest) {
             : true
         )
         .filter((t) => (expectedTrack ? t.track === expectedTrack : true))
-        .filter((t) => !observedTeacherKeys.has(t.name.trim().toLowerCase()))
         .map((t) => ({
-          name: t.name,
-          campus: reportingUnit(t.campus, t.section, settings.campuses, settings.new_hargeisa_units),
-          section: t.section || "—",
-          track: t.track,
-          trackLabel: teachingTrackLabel(t.track),
+          ...t,
+          unit: reportingUnit(t.campus, t.section, settings.campuses, settings.new_hargeisa_units),
         }))
-        .filter((t) => (campusFilter ? t.campus === campusFilter : true))
-        .sort((a, b) => a.campus.localeCompare(b.campus) || a.name.localeCompare(b.name))
+        .filter((t) => (campusFilter ? t.unit === campusFilter : true))
     : [];
+
+  const teacherCoverage = scopedRosterForCoverage
+    .map((t) => {
+      const stats = obsByTeacher.get(normalizeTeacherLookupKey(t.name));
+      return {
+        name: t.name,
+        campus: t.unit,
+        section: t.section || "—",
+        track: t.track,
+        trackLabel: teachingTrackLabel(t.track),
+        observationsCount: stats?.lessons ?? 0,
+        avgPct: stats && stats.lessons > 0 ? Math.round((stats.sumPct / stats.lessons) * 10) / 10 : null,
+        green: stats?.green ?? 0,
+        amber: stats?.amber ?? 0,
+        red: stats?.red ?? 0,
+        lastDate: stats?.lastDate || null,
+        observers: stats ? Array.from(stats.observers) : [],
+      };
+    })
+    .sort(
+      (a, b) =>
+        a.section.localeCompare(b.section) ||
+        a.observationsCount - b.observationsCount ||
+        a.name.localeCompare(b.name)
+    );
+
+  const sectionAgg = new Map<
+    string,
+    {
+      section: string;
+      totalTeachers: number;
+      observedTeachers: number;
+      lessons: number;
+      sumPct: number;
+      scoredLessons: number;
+      green: number;
+      amber: number;
+      red: number;
+    }
+  >();
+  for (const row of teacherCoverage) {
+    const secKey = row.section || "—";
+    const cur = sectionAgg.get(secKey) || {
+      section: secKey,
+      totalTeachers: 0,
+      observedTeachers: 0,
+      lessons: 0,
+      sumPct: 0,
+      scoredLessons: 0,
+      green: 0,
+      amber: 0,
+      red: 0,
+    };
+    cur.totalTeachers++;
+    if (row.observationsCount > 0) {
+      cur.observedTeachers++;
+      cur.lessons += row.observationsCount;
+      cur.green += row.green;
+      cur.amber += row.amber;
+      cur.red += row.red;
+      if (row.avgPct !== null) {
+        cur.sumPct += row.avgPct * row.observationsCount;
+        cur.scoredLessons += row.observationsCount;
+      }
+    }
+    sectionAgg.set(secKey, cur);
+  }
+  const sectionCoverageStats = Array.from(sectionAgg.values())
+    .map((s) => ({
+      section: s.section,
+      totalTeachers: s.totalTeachers,
+      observedTeachers: s.observedTeachers,
+      unobservedTeachers: s.totalTeachers - s.observedTeachers,
+      coveragePct: s.totalTeachers
+        ? Math.round((s.observedTeachers / s.totalTeachers) * 100)
+        : 0,
+      lessons: s.lessons,
+      avgPct: s.scoredLessons ? Math.round((s.sumPct / s.scoredLessons) * 10) / 10 : 0,
+      green: s.green,
+      amber: s.amber,
+      red: s.red,
+    }))
+    .sort((a, b) => b.totalTeachers - a.totalTeachers);
+
+  const notObservedTeachers = teacherCoverage
+    .filter((t) => t.observationsCount === 0)
+    .map((t) => ({
+      name: t.name,
+      campus: t.campus,
+      section: t.section,
+      track: t.track,
+      trackLabel: t.trackLabel,
+    }))
+    .sort((a, b) => a.campus.localeCompare(b.campus) || a.name.localeCompare(b.name));
 
   return NextResponse.json({
     canEdit: auth.perms.has("observers.edit") || auth.user.role === "HOD",
@@ -329,6 +495,9 @@ export async function GET(request: NextRequest) {
     observerOptions,
     observerStats,
     campusStats,
+    teacherStats,
+    teacherCoverage,
+    sectionCoverageStats,
     suggestions,
     notObservedTeachers,
   });

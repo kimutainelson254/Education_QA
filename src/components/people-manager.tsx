@@ -12,9 +12,11 @@ import {
   Send,
   ShieldBan,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   UserCog,
   Users,
+  X,
 } from "lucide-react";
 
 const DEPARTMENT_SECTIONS = ["English", "Arabic", "Somali"] as const;
@@ -138,6 +140,8 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
     user: UserRecord;
     action: "suspend" | "revoke" | "delete";
   } | null>(null);
+  const [manageUsersOpen, setManageUsersOpen] = useState(false);
+  const [selectedManageUserId, setSelectedManageUserId] = useState("");
   const [devicesOpenFor, setDevicesOpenFor] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -871,9 +875,150 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
 
       {/* Team Directory */}
       <section className="rounded-2xl border border-[#E2E1EC] bg-white p-6 shadow-sm space-y-4">
-        <h3 className="font-serif text-base font-bold text-[#1B1361]">
-          Accounts ({users.length})
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="font-serif text-base font-bold text-[#1B1361]">
+            Accounts ({users.length})
+          </h3>
+          <button
+            type="button"
+            onClick={() => {
+              const manageable = users.filter((x) => {
+                const hodCount = users.filter((h) => h.role === "HOD" && h.status === "Active").length;
+                const lastHod = x.role === "HOD" && x.status === "Active" && hodCount <= 1;
+                return !x.isProtectedOwner && x.id !== currentUserId && !lastHod;
+              });
+              setSelectedManageUserId((prev) => prev || manageable[0]?.id || "");
+              setManageUsersOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
+            Manage users
+          </button>
+        </div>
+
+        {/* Dedicated Manage User Access modal/panel (tucks Suspend / Revoke / Delete away from accidental row clicks) */}
+        {manageUsersOpen ? (
+          (() => {
+            const activeHodCount = users.filter(
+              (x) => x.role === "HOD" && x.status === "Active"
+            ).length;
+            const manageableUsers = users.filter((x) => {
+              const isLastHod = x.role === "HOD" && x.status === "Active" && activeHodCount <= 1;
+              return !x.isProtectedOwner && x.id !== currentUserId && !isLastHod;
+            });
+            const picked =
+              manageableUsers.find((x) => x.id === selectedManageUserId) ||
+              manageableUsers[0] ||
+              null;
+
+            return (
+              <div
+                role="region"
+                aria-label="Manage user access"
+                className="rounded-2xl border-2 border-[#1B1361] bg-[#FAFBFD] p-5 space-y-4 text-xs"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h4 className="font-serif text-sm font-bold text-[#1B1361]">
+                      Manage user access (Suspend, Revoke, Reactivate, or Delete)
+                    </h4>
+                    <p className="text-[#55536B]">
+                      Destructive access controls are grouped here so accounts cannot be suspended or revoked by mistake while browsing the directory.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setManageUsersOpen(false)}
+                    className="rounded-lg p-1 text-[#55536B] hover:bg-[#EEEDF7]"
+                    aria-label="Close manage users panel"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {manageableUsers.length === 0 ? (
+                  <p className="text-[#55536B]">
+                    No non-protected team member accounts available to manage yet.
+                  </p>
+                ) : (
+                  <div className="grid gap-4 md:grid-cols-2 items-end">
+                    <label className="space-y-1 font-semibold text-[#18153A]">
+                      Select team member
+                      <select
+                        value={picked?.id || ""}
+                        onChange={(e) => setSelectedManageUserId(e.target.value)}
+                        className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-2 text-sm font-medium text-[#1B1361]"
+                      >
+                        {manageableUsers.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} ({m.role} · {m.status}) — {m.email}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    {picked ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {picked.status === "Active" ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmAction({ user: picked, action: "suspend" });
+                                setManageUsersOpen(false);
+                              }}
+                              className="rounded-xl border border-[#F3D9A6] bg-[#FDF3E1] px-3.5 py-2 font-semibold text-[#8A5300] hover:bg-[#FAECD0]"
+                            >
+                              Suspend access
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmAction({ user: picked, action: "revoke" });
+                                setManageUsersOpen(false);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-xl border border-[#F1B7B1] bg-[#FDECEA] px-3.5 py-2 font-semibold text-[#B42318] hover:bg-[#FAD6D2]"
+                            >
+                              <ShieldBan className="h-3.5 w-3.5" strokeWidth={1.75} />
+                              Revoke access
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy.startsWith("status:")}
+                              onClick={() => {
+                                setManageUsersOpen(false);
+                                void runStatusAction(picked, "reactivate");
+                              }}
+                              className="inline-flex items-center gap-1 rounded-xl border border-[#CFE5AE] bg-[#EEF6E2] px-3.5 py-2 font-semibold text-[#24400A]"
+                            >
+                              <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
+                              Reactivate
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmAction({ user: picked, action: "delete" });
+                                setManageUsersOpen(false);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-xl border border-[#F1B7B1] bg-[#FDECEA] px-3.5 py-2 font-semibold text-[#B42318]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                              Delete permanently
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+            );
+          })()
+        ) : null}
         <div className="overflow-x-auto rounded-xl border border-[#E2E1EC]">
           <table className="w-full text-xs border-collapse">
             <thead className="bg-[#EEEDF7] text-[#1B1361]">
@@ -981,45 +1126,7 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
                             <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
                             {u.isProtectedOwner ? "Owner · Protected" : "Protected"}
                           </span>
-                        ) : u.status === "Active" ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmAction({ user: u, action: "suspend" })}
-                              className="rounded-lg border border-[#F3D9A6] bg-[#FDF3E1] px-2.5 py-1 font-semibold text-[#8A5300]"
-                            >
-                              Suspend
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmAction({ user: u, action: "revoke" })}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#F1B7B1] bg-[#FDECEA] px-2.5 py-1 font-semibold text-[#B42318]"
-                            >
-                              <ShieldBan className="h-3.5 w-3.5" strokeWidth={1.75} />
-                              Revoke
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              disabled={busy.startsWith("status:")}
-                              onClick={() => void runStatusAction(u, "reactivate")}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#CFE5AE] bg-[#EEF6E2] px-2.5 py-1 font-semibold text-[#24400A]"
-                            >
-                              <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
-                              Reactivate
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmAction({ user: u, action: "delete" })}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#F1B7B1] bg-[#FDECEA] px-2.5 py-1 font-semibold text-[#B42318]"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                              Delete
-                            </button>
-                          </>
-                        )}
+                        ) : null}
                       </div>
                     </td>
                   </tr>
