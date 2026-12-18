@@ -340,12 +340,12 @@ export function AppShell({
         <Link href="/" className="flex items-center gap-3 min-w-0">
           <img
             src="/icons/elm-crest.png"
-            alt="ELM International School"
+            alt="ELM International Schools"
             className="h-9 w-9 shrink-0 rounded-xl bg-white p-1 object-contain"
           />
           <div className="min-w-0">
             <p className="font-serif text-sm font-bold leading-snug text-white">
-              ELM International School
+              ELM International Schools
             </p>
             <p className="text-[11px] leading-tight text-[#CFCBF2]">
               Quality Assurance Department
