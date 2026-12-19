@@ -18,7 +18,6 @@ import {
 } from "lucide-react";
 import {
   AiActionStatus,
-  InfoTip,
   PdfLink,
   PrintLetterhead,
   PrintOrientation,
@@ -447,12 +446,9 @@ export function CompilerWorkspace() {
                 {scopeLabel}
               </span>
             ) : null}
-            <InfoTip text="Consolidates QUASO team reports without double-counting covered officers, links the Data Analyst upload for the period, and tracks Draft -> Reviewed -> Sent versions." />
           </div>
           <p className="text-sm text-[#55536B]">
-            Preview the combined numbers, edit the executive summary, then create (or update) one
-            consolidated department report for the period. Re-generating the same period saves a
-            new tracked version.
+            Consolidate team reports and generate the department Google Doc.
           </p>
         </div>
 
@@ -649,7 +645,7 @@ export function CompilerWorkspace() {
                               />
                             </td>
                             <td className="py-2 px-3 text-right">
-                              {s.pdfUrl ? <PdfLink href={s.pdfUrl} label="PDF" /> : "D1"}
+                              {s.pdfUrl ? <PdfLink href={s.pdfUrl} label="PDF" /> : "Saved"}
                             </td>
                           </tr>
                         ))}
@@ -740,10 +736,6 @@ export function CompilerWorkspace() {
                 <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
                 {aiBusyField === "execSummary" ? "Drafting..." : "Polish / Draft with AI"}
               </button>
-              <p className="text-[11px] text-[#55536B]">
-                The summary appears at the top of the department report. AI uses only totals and
-                anonymised issue text.
-              </p>
               {aiStatus?.target === "execSummary" ? <AiActionStatus status={aiStatus} /> : null}
             </div>
           </section>
@@ -774,22 +766,13 @@ export function CompilerWorkspace() {
                 <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
                 {aiBusyField === "strategicReco" ? "Drafting..." : "Draft with AI"}
               </button>
-              <p className="text-[11px] text-[#55536B]">
-                Printed under &ldquo;Pedagogical Trends &amp; Training Needs&rdquo;. The issues and
-                action plan table is built from the officers&apos; tracked action items for the
-                period.
-              </p>
               {aiStatus?.target === "strategicReco" ? <AiActionStatus status={aiStatus} /> : null}
             </div>
           </section>
 
           {/* 4. Polish the whole report */}
           <section className="no-print rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-3">
-            <SectionHeading
-              num={4}
-              title="Polish the whole report"
-              subtitle="Rewrites the executive summary and the strategic recommendation as one formal report built from the officers' personal reports for the period. Everything stays editable. Press Preview first."
-            />
+            <SectionHeading num={4} title="Polish the whole report" />
 
             <div className="space-y-2.5">
               <button

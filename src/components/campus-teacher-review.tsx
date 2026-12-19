@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { formatDateDMY } from "@/lib/qa/date-format";
 import type { TeachingTrack } from "@/lib/qa/rules";
-import { EmptyState, InfoTip, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
+import { EmptyState, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
 
 interface ReviewTeacherRow {
   id: string;
@@ -208,7 +208,6 @@ export function CampusTeacherReview() {
             <h1 className="font-serif text-2xl font-bold text-[#1B1361]">
               Review campus teachers
             </h1>
-            <InfoTip text="Place teachers in English Medium (observed by Headteachers/Principals & English QUASO), Arabic (Arabic Language/Tafsir/Quran, observed by Arabic QUASO), or Somali (observed by Somali QUASO). Past observations pre-fill tracks automatically, and you can edit any teacher's placement." />
           </div>
           <p className="text-sm text-[#55536B]">
             {data.campusScope || "Assigned campus"} · {counts.active} active · {counts.left} left
@@ -306,7 +305,7 @@ export function CampusTeacherReview() {
             <p className="text-[#55536B]">
               {reviewStatus.lastReviewedAt
                 ? `Last confirmed on ${formatDateDMY(reviewStatus.lastReviewedAt.slice(0, 10))}${data.lastReviewedBy ? ` by ${data.lastReviewedBy}` : ""}. Next 5-week reminder: ${reviewStatus.nextDueDateIso ? formatDateDMY(reviewStatus.nextDueDateIso) : "in 35 days"}.`
-                : "Teachers have been pre-arranged using past observations. Correct any mistakes, add newly hired teachers, mark leavers as Left, then click Confirm roster is up to date."}
+                : "Update teacher tracks, add new hires, or mark leavers as Left, then confirm."}
             </p>
           </div>
         </div>

@@ -565,13 +565,10 @@ export function DailyReportsWorkspace() {
         <div>
           <div className="flex items-center">
             <h1 className="font-serif text-2xl font-bold text-[#1B1361]">Daily reports</h1>
-            <InfoTip text="Switch between Observation Visit (full 8-section form) and Non-Observation Visit (campus meetings, exams, or office checks)." />
           </div>
-          <p className="text-sm text-[#55536B]">
-            {draftSavedAt
-              ? `Auto-saved locally on this device (${draftSavedAt}).`
-              : "All entries save cleanly to D1 and print on A4 letterhead."}
-          </p>
+          {draftSavedAt ? (
+            <p className="text-xs text-[#55536B]">Auto-saved on this device ({draftSavedAt})</p>
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -633,7 +630,7 @@ export function DailyReportsWorkspace() {
 
       <SchoolClosedBanner
         status={closureStatus}
-        context="daily"
+        userRole={currentUser?.role}
         isHod={currentUser?.role === "HOD"}
       />
 
@@ -1571,7 +1568,7 @@ export function DailyReportsWorkspace() {
       <ConfirmDialog
         open={confirmClearOpen}
         title="Clear Daily Report Draft?"
-        description="Unsaved text in this form draft on your device will be cleared. Previously submitted reports in D1 and Google Sheets are never affected."
+        description="Unsaved text in this form draft on your device will be cleared. Previously submitted reports will not be affected."
         confirmLabel="Clear draft"
         tone="danger"
         onCancel={() => setConfirmClearOpen(false)}

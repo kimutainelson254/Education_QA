@@ -18,7 +18,6 @@ import type { SchoolClosureStatus } from "@/lib/qa/rules";
 import {
   AiActionStatus,
   EmptyState,
-  InfoTip,
   PdfLink,
   PrintLetterhead,
   PrintOrientation,
@@ -493,10 +492,9 @@ export function MonthlyReportsWorkspace() {
         <div>
           <div className="flex items-center">
             <h1 className="font-serif text-2xl font-bold text-[#1B1361]">Monthly reports</h1>
-            <InfoTip text="Computes monthly totals from observations and weekly reports, clusters recurring themes, and compares against the previous calendar month." />
           </div>
           <p className="text-sm text-[#55536B]">
-            Month-end compilation and comparison against {prevMonth || "previous month"}.
+            Comparison against {prevMonth || "previous month"}.
           </p>
         </div>
 
@@ -962,7 +960,7 @@ export function MonthlyReportsWorkspace() {
                         <StatusBadge label={r.status || "Submitted"} tone="green" />
                       </td>
                       <td className="p-3 text-right whitespace-nowrap">
-                        {r.pdfUrl ? <PdfLink href={r.pdfUrl} label="PDF" /> : "D1 saved"}
+                        {r.pdfUrl ? <PdfLink href={r.pdfUrl} label="PDF" /> : "Saved"}
                       </td>
                     </tr>
                   ))}

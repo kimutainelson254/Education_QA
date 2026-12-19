@@ -2488,9 +2488,6 @@ export function ObservationRubricForm({
                 >
                   Clear
                 </button>
-                <span className="app-b-fmt-hint">
-                  Select text inside a remark box, then click (or use Ctrl+B / I / U).
-                </span>
                 <span
                   aria-live="polite"
                   className={`app-b-progress-pill${remainingCount === 0 && totalIndicators > 0 ? " is-complete" : ""}`}
@@ -2731,10 +2728,6 @@ export function ObservationRubricForm({
               {statusText.msg}
             </div>
           ) : null}
-
-          <div style={{ fontSize: 11, color: "#64748b", width: "100%" }}>
-            Form version: v13 – Native D1 · Server-Gated ZIP PDFs &amp; Duplicate Guard
-          </div>
         </div>
 
         <div className="app-b-footer">

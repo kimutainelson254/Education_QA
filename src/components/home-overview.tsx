@@ -59,6 +59,7 @@ export function HomeOverview({
   isAnalyst = false,
   isCampusLeader = false,
   isHod = false,
+  userRole = "QUASO",
   greeting = "Good morning",
 }: {
   userName: string;
@@ -71,6 +72,7 @@ export function HomeOverview({
   isAnalyst?: boolean;
   isCampusLeader?: boolean;
   isHod?: boolean;
+  userRole?: string;
   greeting?: string;
 }) {
   const [trendMetric, setTrendMetric] = useState<"avgPct" | "lessons">("avgPct");
@@ -177,7 +179,7 @@ export function HomeOverview({
       {/* School closure notice banner (outside semester dates / registered break) */}
       <SchoolClosedBanner
         status={data.closureStatus}
-        context="all"
+        userRole={userRole}
         isHod={isHod}
       />
 

@@ -22,7 +22,6 @@ import {
 import {
   AiActionStatus,
   EmptyState,
-  InfoTip,
   PdfLink,
   PrintLetterhead,
   PrintOrientation,
@@ -802,7 +801,6 @@ export function WeeklyReportsWorkspace() {
         <div className="space-y-1 max-w-3xl">
           <div className="flex items-center">
             <h1 className="font-serif text-2xl font-bold text-[#1B1361]">Weekly report</h1>
-            <InfoTip text="Auto-switches to Non-Observation Executive Summary when a week only has non-observation visits, keeping 0% observation figures out of the summary." />
           </div>
           <p className="text-sm text-[#55536B]">
             Your executive report for the Education Manager. Pull the week&apos;s numbers first:
@@ -940,11 +938,6 @@ export function WeeklyReportsWorkspace() {
                   Non-observation / Executive summary
                 </button>
               </div>
-              <p className="text-[11px] text-[#55536B]">
-                {reportMode === "non_obs"
-                  ? "Executive Summary mode active: compiles non-observation daily visit notes without 0% scores."
-                  : "Standard mode: pulls lesson counts, average scores, late buses, and teaching flags (auto-switches if only non-observation visits exist)."}
-              </p>
             </div>
 
             <button
@@ -1103,21 +1096,13 @@ export function WeeklyReportsWorkspace() {
                 <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
                 {aiBusyField === "operationalOverview" ? "Drafting..." : "Draft with AI"}
               </button>
-              <span className="text-[11px] text-[#55536B]">
-                AI drafts use only your report data. Read every draft before you submit, and never
-                type learner names.
-              </span>
             </div>
             {aiStatus?.target === "operationalOverview" ? <AiActionStatus status={aiStatus} /> : null}
           </section>
 
           {/* 3. Red flags and green flags */}
           <section className="rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-4">
-            <SectionHeading
-              num={3}
-              title="Red flags and green flags"
-              subtitle="Pulled from the red and green flags you logged in your daily reports this week. A point logged on several days appears once, with its dates. Edit freely."
-            />
+            <SectionHeading num={3} title="Red flags and green flags" />
 
             <div className="space-y-3">
               <label className="block space-y-1.5 text-xs font-semibold text-[#B42318]">
@@ -1609,21 +1594,13 @@ export function WeeklyReportsWorkspace() {
                 <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
                 {aiBusyField === "commendations" ? "Drafting..." : "Draft with AI"}
               </button>
-              <p className="text-[11px] text-[#55536B]">
-                Commendation drafts may mention high-scoring staff; other AI drafts scrub personal
-                names before sending.
-              </p>
               {aiStatus?.target === "commendations" ? <AiActionStatus status={aiStatus} /> : null}
             </div>
           </section>
 
           {/* 9. Polish the whole report */}
           <section className="no-print rounded-2xl border border-[#E4E6F0] bg-white p-6 shadow-sm space-y-3">
-            <SectionHeading
-              num={9}
-              title="Polish the whole report"
-              subtitle="Rewrites every section above (overview, weaknesses, recommendation, pacing, commendations) into one cohesive report built from this week's daily reports. Pull the week's numbers first."
-            />
+            <SectionHeading num={9} title="Polish the whole report" />
 
             <div className="space-y-2.5">
               <button
@@ -1817,7 +1794,7 @@ export function WeeklyReportsWorkspace() {
                         {r.pdfUrl ? (
                           <PdfLink href={r.pdfUrl} label="PDF" />
                         ) : (
-                          <span className="text-[#55536B]">D1 saved</span>
+                          <span className="text-[#55536B]">Saved</span>
                         )}
                       </td>
                     </tr>

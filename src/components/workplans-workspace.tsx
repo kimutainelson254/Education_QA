@@ -22,7 +22,6 @@ import { printWithTitle } from "@/lib/qa/print";
 import type { SchoolClosureStatus } from "@/lib/qa/rules";
 import {
   EmptyState,
-  InfoTip,
   PdfLink,
   PrintLetterhead,
   PrintOrientation,
@@ -382,7 +381,6 @@ export function WorkplansWorkspace() {
             <h1 className="font-serif text-2xl font-bold text-[#1B1361]">
               Workplans &amp; Team Schedule
             </h1>
-            <InfoTip text="View where every QA department member is stationed each day (Sat–Thu). Your own row stays pinned at the top; click any cell in your row or use Prepare Workplan to update assignments, build a month, or attach a PDF/image schedule." />
           </div>
           <p className="text-sm text-[#55536B] tabular-nums">
             {weekStart && weekEnd
@@ -475,7 +473,7 @@ export function WorkplansWorkspace() {
                   reopensOn: null,
                 }
           }
-          context="workplans"
+          userRole={currentUser?.role}
           isHod={canEditAll}
         />
       ) : null}
@@ -487,7 +485,7 @@ export function WorkplansWorkspace() {
             <MapPin className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
             <span>
               <strong>Today ({shortDayName(today)} {formatDateDMY(today)}):</strong>{" "}
-              Schools closed ({closureStatus.label || "Break"}) — no campus visits or workplans scheduled.
+              Schools closed ({closureStatus.label || "Break"})
             </span>
           </div>
         ) : (
@@ -528,16 +526,6 @@ export function WorkplansWorkspace() {
         </div>
         )
       ) : null}
-
-      {/* Helper banner matching screenshot */}
-      <p className="no-print text-xs text-[#55536B] flex flex-wrap items-center gap-1.5">
-        <span>
-          Update your campus assignment directly with{" "}
-          <strong className="text-[#1B1361]">Edit</strong> or{" "}
-          <strong className="text-[#1B1361]">+ Set</strong> on your row, or open{" "}
-          <strong className="text-[#1B1361]">Prepare Workplan</strong> above to edit days, build the month, or upload a schedule file.
-        </span>
-      </p>
 
       {/* Main Weekly Matrix (Hero Table) */}
       {loading ? (
@@ -765,9 +753,6 @@ export function WorkplansWorkspace() {
                 >
                   Prepare Workplan
                 </h2>
-                <p className="text-xs text-[#55536B]">
-                  Update a day slot, generate the monthly rotation, or upload a workplan file.
-                </p>
               </div>
               <button
                 type="button"

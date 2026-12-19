@@ -546,9 +546,6 @@ export function SettingsManager() {
             <h3 className="font-serif text-base font-bold text-[#1B1361]">
               New Hargeisa section units &amp; heads
             </h3>
-            <p className="text-xs text-[#55536B]">
-              Section head names and emails are kept strictly in D1 settings rather than application source code.
-            </p>
           </div>
           {canEdit ? (
             <button
@@ -613,10 +610,10 @@ export function SettingsManager() {
           <div>
             <h3 className="font-serif text-base font-bold text-[#1B1361] flex items-center gap-2">
               <CalendarDays className="h-4 w-4" strokeWidth={1.75} />
-              Academic calendar &amp; | Holidays
+              Academic calendar &amp; Holidays
             </h3>
             <p className="text-xs text-[#55536B] mt-0.5">
-              Report deadlines and email/bell reminders pause automatically outside semester start/end dates and during single or multi-day holiday breaks (such as Ramadhan).
+              Deadlines, reminders, and workplans pause automatically outside semester dates and during breaks.
             </p>
           </div>
           {canEdit ? (
@@ -678,10 +675,10 @@ export function SettingsManager() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h4 className="text-xs font-bold text-[#1B1361]">
-                | Holidays &amp; Multi-Day Semester Breaks
+                Holidays &amp; Multi-Day Semester Breaks
               </h4>
               <p className="text-[11px] text-[#55536B]">
-                Add extended breaks such as the 10-day Ramadhan break or mid-semester holidays. No reminders are pushed between From and To (inclusive). Remember to click <strong>Save calendar</strong> above after editing.
+                Add extended breaks (e.g. Ramadhan or mid-semester holidays) — inclusive of From and To dates.
               </p>
             </div>
           </div>

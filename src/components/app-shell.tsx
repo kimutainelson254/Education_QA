@@ -557,11 +557,15 @@ export function AppShell({
                         Close
                       </button>
                     </div>
-                    {user.role === "Education Manager" ? null : closureStatus?.isClosed ? (
+                    {user.role !== "HOD" &&
+                    user.role !== "QUASO" &&
+                    user.role !== "Data Analyst" ? null : closureStatus?.isClosed ? (
                       <div className="rounded-xl border border-[#CBD7EB] bg-[#F2F6FC] px-2.5 py-2 text-[11px] text-[#1B1361] space-y-0.5">
                         <p className="font-bold">{closureStatus.title}</p>
                         <p className="text-[#55536B]">
-                          Report deadlines, workplans &amp; reminders are paused until schools reopen.
+                          {user.role === "Data Analyst"
+                            ? "Uploads & workplans paused until classes resume."
+                            : "Reporting deadlines & workplans paused until classes resume."}
                         </p>
                       </div>
                     ) : (

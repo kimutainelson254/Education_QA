@@ -165,7 +165,7 @@ export function TrackerWorkspace() {
       ) : officers.length === 0 ? (
         <div className="rounded-2xl border border-[#E4E6F0] bg-white p-8 text-center text-xs text-[#55536B] space-y-2">
           <Users className="mx-auto h-6 w-6 text-[#1B1361]" strokeWidth={1.75} />
-          <p className="font-semibold text-[#1B1361]">No reporting officers active in D1 yet.</p>
+          <p className="font-semibold text-[#1B1361]">No active reporting officers yet.</p>
           <p>Invite QUASO staff and Data Analysts under People &amp; Access to track submissions here.</p>
         </div>
       ) : (

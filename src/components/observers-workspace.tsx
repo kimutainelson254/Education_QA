@@ -36,7 +36,6 @@ import {
 } from "./observers-print-report";
 import {
   EmptyState,
-  InfoTip,
   PrintLetterhead,
   PrintOrientation,
   SkeletonCard,
@@ -806,9 +805,7 @@ export function ObserversWorkspace() {
       });
       const json = (await res.json()) as { message?: string; error?: string };
       if (!res.ok) throw new Error(json.error || "Could not remove observer.");
-      setNotice(
-        `${json.message || `Removed "${removingObserver.name}".`} Note: before the 16/12/2026 cut-over, also delete any matching rows from the legacy Google Sheet if you do not want the 15-minute sync to re-import them.`
-      );
+      setNotice(json.message || `Removed "${removingObserver.name}".`);
       setRemovingObserver(null);
       if (observer === removingObserver.name) setObserver("");
       setRemoveTargetName("");
@@ -871,15 +868,6 @@ export function ObserversWorkspace() {
                 {scopeLabel}
               </span>
             ) : null}
-            <InfoTip
-              text={
-                canViewAll
-                  ? "Switch between By Observer, By Campus, Graphics & Charts, and Not Observed teachers. HODs can tidy duplicate spellings or remove an unauthorised observer from the database."
-                  : scopeMode === "section"
-                    ? "Shows lesson observation totals and visual charts for you and the members of your section."
-                    : "Shows lesson observation totals and visual charts for your own observations."
-              }
-            />
           </div>
           <p className="text-sm text-[#55536B]">
             {canViewAll
@@ -2125,7 +2113,7 @@ export function ObserversWorkspace() {
             ) : (
               <div className="space-y-4">
                 <p className="text-[#374151] leading-relaxed">
-                  Select an unauthorised or invalid observer entry below to remove it from the directory and optionally delete its submitted observations from D1. Keeping removal inside this menu prevents accidental deletion on the main leaderboard.
+                  Select an invalid observer entry to remove from the directory or delete its records from the system.
                 </p>
 
                 <label className="block space-y-1 font-semibold">
@@ -2190,7 +2178,7 @@ export function ObserversWorkspace() {
               Remove &ldquo;{removingObserver.name}&rdquo;?
             </h2>
             <p className="leading-relaxed text-[#374151]">
-              This observer currently has <strong>{removingObserver.lessons}</strong> recorded lesson observation(s) in D1.
+              This observer currently has <strong>{removingObserver.lessons}</strong> recorded lesson observation(s).
             </p>
 
             <label className="flex items-start gap-2.5 rounded-xl border border-[#F1B7B1] bg-[#FDF6F6] p-3 cursor-pointer">
@@ -2201,13 +2189,9 @@ export function ObserversWorkspace() {
                 className="mt-0.5 rounded border-[#D4D6E4]"
               />
               <span className="text-[#18153A] leading-relaxed">
-                <strong>Also delete all {removingObserver.lessons} observation record(s)</strong> submitted under this name from D1 and recalculate totals. (Uncheck to hide only from the Observers directory.)
+                <strong>Also delete all {removingObserver.lessons} observation record(s)</strong> under this name and recalculate totals. (Uncheck to hide only from Observers.)
               </span>
             </label>
-
-            <p className="text-[11px] text-[#55536B] leading-relaxed">
-              Note: While the legacy Google Sheet sync runs every 15 minutes until cut-over on 16/12/2026, remove any matching unauthorised rows from the Google Sheet as well so they are not re-imported.
-            </p>
 
             <div className="flex justify-end gap-2 pt-1">
               <button

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { formatDateDMY } from "@/lib/qa/date-format";
 import { CheckCircle2, ChevronDown, ChevronUp, Trash2, Upload } from "lucide-react";
-import { EmptyState, InfoTip, PdfLink, SkeletonCard, UxErrorBanner } from "./ui/feedback";
+import { EmptyState, PdfLink, SkeletonCard, UxErrorBanner } from "./ui/feedback";
 
 interface AnalystRow {
   id: string;
@@ -119,10 +119,9 @@ export function AnalystWorkspace() {
           <h1 className="font-serif text-2xl font-bold text-[#1B1361]">
             Data Analyst PDF Reports
           </h1>
-          <InfoTip text="Uploaded PDFs are validated by content header (%PDF-) and stored privately in D1 storage, accessible strictly to signed-in team members." />
         </div>
         <p className="text-sm text-[#55536B]">
-          Weekly and monthly analytical uploads tracked alongside QA officer submissions.
+          Weekly and monthly analytical reports.
         </p>
       </div>
 

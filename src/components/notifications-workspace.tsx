@@ -15,7 +15,7 @@ import {
   RefreshCw,
   Sliders,
 } from "lucide-react";
-import { EmptyState, InfoTip, SkeletonCard, StatusBadge, ToastBanner, UxErrorBanner } from "./ui/feedback";
+import { EmptyState, SkeletonCard, StatusBadge, ToastBanner, UxErrorBanner } from "./ui/feedback";
 import { SchoolClosedBanner } from "./ui/school-closed-banner";
 
 interface NotifRow {
@@ -256,12 +256,11 @@ export function NotificationsWorkspace({
             <h1 className="font-serif text-2xl font-bold text-[#1B1361]">
               Notifications &amp; Reminders
             </h1>
-            <InfoTip text="Reminders follow the ELM academic calendar (Saturday–Wednesday school days, East Africa Time) and prevent duplicate alerts for the same item on the same day." />
           </div>
           <p className="text-sm text-[#55536B]">
             {isHod
-              ? `${unreadCount} unread alert(s) · Configure your channels or check delivery logs.`
-              : `${unreadCount} unread alert(s) · Scheduled alerts and updates appear here.`}
+              ? `${unreadCount} unread alert(s) · Manage channels and delivery logs.`
+              : `${unreadCount} unread alert(s)`}
           </p>
         </div>
 
@@ -303,10 +302,10 @@ export function NotificationsWorkspace({
 
       {errorMsg ? <UxErrorBanner title="Notification service error." reason={errorMsg} /> : null}
 
-      {userRole === "Education Manager" ? null : closureStatus?.isClosed ? (
+      {userRole !== "HOD" && userRole !== "QUASO" && userRole !== "Data Analyst" ? null : closureStatus?.isClosed ? (
         <SchoolClosedBanner
           status={closureStatus}
-          context="notifications"
+          userRole={userRole}
           isHod={isHod}
         />
       ) : (

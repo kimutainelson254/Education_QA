@@ -4,47 +4,44 @@ import Link from "next/link";
 import { CalendarOff, Settings } from "lucide-react";
 import { formatDateDMY } from "@/lib/qa/date-format";
 import type { SchoolClosureStatus } from "@/lib/qa/rules";
+import { isSchoolLeaderRole } from "@/lib/settings/defaults";
+
+function pauseBadgeForRole(userRole?: string): string {
+  if (userRole === "Data Analyst") return "Uploads & Workplans Paused";
+  if (isSchoolLeaderRole(userRole)) return "Observations Paused";
+  if (userRole === "Education Manager") return "School Break";
+  return "Reporting & Workplans Paused";
+}
 
 /**
- * Calm notice banner displayed on Overview, Workplans, Reports, and Notifications
- * whenever today (or the viewed period) falls on a school holiday, break, or outside
- * configured semester dates so staff clearly see that reporting & workplans are paused.
+ * Minimalist role-specific notice banner displayed when today (or a viewed week/month)
+ * falls outside semester dates or during a holiday break.
  */
 export function SchoolClosedBanner({
   status,
-  context = "all",
+  userRole,
   isHod = false,
   className = "",
 }: {
   status?: SchoolClosureStatus | null;
   context?: "all" | "workplans" | "daily" | "weekly" | "monthly" | "notifications";
+  userRole?: string;
   isHod?: boolean;
   className?: string;
 }) {
   if (!status?.isClosed) return null;
 
-  const contextMessage =
-    context === "workplans"
-      ? "No campus workplans or daily/weekly reports are expected while schools are closed."
-      : context === "daily"
-        ? "No daily visit report is due today while schools are closed — deadlines pause automatically."
-        : context === "weekly"
-          ? "No weekly report is due for a closed school period — deadlines and reminders are paused."
-          : context === "monthly"
-            ? "Reporting deadlines and reminders are paused while schools are closed and resume when classes reopen."
-            : context === "notifications"
-              ? "Scheduled bell & email deadline reminders are automatically paused until schools reopen."
-              : status.detail;
+  const badgeLabel = pauseBadgeForRole(userRole);
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className={`no-print rounded-2xl border border-[#CBD7EB] bg-gradient-to-br from-[#F2F6FC] via-white to-[#FAFBFD] px-4 py-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3 ${className}`}
+      className={`no-print rounded-2xl border border-[#CBD7EB] bg-gradient-to-br from-[#F2F6FC] via-white to-[#FAFBFD] px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3 ${className}`}
     >
-      <div className="flex items-start gap-3 min-w-0 flex-1">
-        <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E6EEF9] text-[#1B1361]">
-          <CalendarOff className="h-4.5 w-4.5" strokeWidth={1.75} aria-hidden="true" />
+      <div className="flex items-center gap-3 min-w-0 flex-1">
+        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#E6EEF9] text-[#1B1361]">
+          <CalendarOff className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
         </span>
         <div className="min-w-0 space-y-0.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -52,22 +49,17 @@ export function SchoolClosedBanner({
               {status.title}
             </h2>
             <span className="inline-flex items-center rounded-full border border-[#E9D796] bg-[#FDF8E8] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#7A5D0B]">
-              Reporting &amp; Workplans Paused
+              {badgeLabel}
             </span>
           </div>
-          <p className="text-xs text-[#55536B] leading-relaxed">
-            {contextMessage}
-            {status.reopensOn ? (
-              <>
-                {" "}
-                Next active school day:{" "}
-                <strong className="text-[#1B1361] tabular-nums">
-                  {formatDateDMY(status.reopensOn)}
-                </strong>
-                .
-              </>
-            ) : null}
-          </p>
+          {status.reopensOn ? (
+            <p className="text-xs text-[#55536B]">
+              Next active school day:{" "}
+              <strong className="text-[#1B1361] tabular-nums">
+                {formatDateDMY(status.reopensOn)}
+              </strong>
+            </p>
+          ) : null}
         </div>
       </div>
 
