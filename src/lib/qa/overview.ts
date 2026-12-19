@@ -20,11 +20,15 @@ import {
   computeAdjustedTargets,
   computeWatchList,
   eachDayIso,
+  evaluateSchoolClosureStatus,
+  HISTORICAL_OBSERVER_SECTIONS,
   inferTeachingTrackFromObservation,
   isSchoolDay,
   normalizeTeachingTrack,
   reportingUnit,
   requiredTrackForUser,
+  resolveHistoricalObserverSection,
+  type SchoolClosureStatus,
   teachingTrackLabel,
   todayNairobiIso,
   weekStartFor,
@@ -105,6 +109,7 @@ export interface HomeOverviewData {
     percentage: number;
     rubricPdfUrl: string | null;
   }>;
+  closureStatus: SchoolClosureStatus;
   myWork: {
     weekStart: string;
     weekEnd: string;
@@ -235,7 +240,9 @@ export async function getHomeOverviewData(
   const campusScopeLabel = isCampusLeader ? (user.campusScope || "").trim() || null : null;
   const expectedTrack = requiredTrackForUser(user);
 
-  const observerSectionByName = new Map<string, string>();
+  const observerSectionByName = new Map<string, string>(
+    Object.entries(HISTORICAL_OBSERVER_SECTIONS)
+  );
   for (const u of allUsers) {
     const nm = u.name.trim().toLowerCase();
     const trk = normalizeTeachingTrack(u.section);
@@ -386,12 +393,13 @@ export async function getHomeOverviewData(
   const wsToday = weekStartFor(today);
   const weToday = addDaysIso(wsToday, 4);
   const cal = settings.academic_calendar;
-  const schoolDaysElapsedThisWeek = Math.max(
-    1,
-    eachDayIso(wsToday, today < weToday ? today : weToday).filter((d) =>
-      isSchoolDay(d, cal.holidays, cal)
-    ).length
-  );
+  const closureStatus = evaluateSchoolClosureStatus({
+    dateIso: today,
+    calendar: cal,
+  });
+  const schoolDaysElapsedThisWeek = eachDayIso(wsToday, today < weToday ? today : weToday).filter(
+    (d) => isSchoolDay(d, cal.holidays, cal)
+  ).length;
   const fullWeekSchoolDays = eachDayIso(wsToday, weToday).filter((d) =>
     isSchoolDay(d, cal.holidays, cal)
   ).length;
@@ -542,7 +550,9 @@ export async function getHomeOverviewData(
     calendar: cal,
   });
 
-  const userSectionMap = new Map<string, string>();
+  const userSectionMap = new Map<string, string>(
+    Object.entries(HISTORICAL_OBSERVER_SECTIONS)
+  );
   for (const u of allUsers) {
     if (u.section) userSectionMap.set(u.name.trim().toLowerCase(), u.section);
   }
@@ -550,6 +560,8 @@ export async function getHomeOverviewData(
     const key = (observerName || "").trim().toLowerCase();
     const sec = userSectionMap.get(key);
     if (sec && sec !== "Department" && sec !== "Management") return `${sec} section`;
+    const histSec = resolveHistoricalObserverSection(observerName, observerTitle);
+    if (histSec) return `${histSec} section`;
     const title = (observerTitle || "").toLowerCase();
     if (title.includes("principal")) return "Principals";
     if (title.includes("head")) return "Headteachers";
@@ -609,6 +621,7 @@ export async function getHomeOverviewData(
       percentage: Number(o.percentage ?? 0),
       rubricPdfUrl: o.rubricPdfUrl || null,
     })),
+    closureStatus,
     myWork: {
       weekStart: wsToday,
       weekEnd: weToday,

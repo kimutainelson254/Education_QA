@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { formatDateTimeDMY } from "@/lib/qa/date-format";
+import type { SchoolClosureStatus } from "@/lib/qa/rules";
 import {
   Activity,
   Bell,
@@ -15,6 +16,7 @@ import {
   Sliders,
 } from "lucide-react";
 import { EmptyState, InfoTip, SkeletonCard, StatusBadge, ToastBanner, UxErrorBanner } from "./ui/feedback";
+import { SchoolClosedBanner } from "./ui/school-closed-banner";
 
 interface NotifRow {
   id: string;
@@ -70,6 +72,7 @@ export function NotificationsWorkspace({
     recentDeliveries: DeliveryRow[];
   } | null>(null);
   const [mailerConfigured, setMailerConfigured] = useState(false);
+  const [closureStatus, setClosureStatus] = useState<SchoolClosureStatus | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [pushInfo, setPushInfo] = useState<{
@@ -90,6 +93,7 @@ export function NotificationsWorkspace({
         notifications?: NotifRow[];
         unreadCount?: number;
         preferences?: NotifPrefs;
+        closureStatus?: SchoolClosureStatus;
         hodStatus?: typeof hodStatus;
         mailerConfigured?: boolean;
         error?: string;
@@ -98,6 +102,7 @@ export function NotificationsWorkspace({
       setItems(json.notifications || []);
       setUnreadCount(json.unreadCount ?? 0);
       if (json.preferences) setPrefs(json.preferences);
+      setClosureStatus(json.closureStatus || null);
       setHodStatus(json.hodStatus || null);
       setMailerConfigured(Boolean(json.mailerConfigured));
       const pRes = await fetch("/api/notifications/push").catch(() => null);
@@ -298,7 +303,13 @@ export function NotificationsWorkspace({
 
       {errorMsg ? <UxErrorBanner title="Notification service error." reason={errorMsg} /> : null}
 
-      {userRole === "Education Manager" ? null : (
+      {userRole === "Education Manager" ? null : closureStatus?.isClosed ? (
+        <SchoolClosedBanner
+          status={closureStatus}
+          context="notifications"
+          isHod={isHod}
+        />
+      ) : (
         <section className="rounded-2xl border border-[#E9D796] bg-[#FDF8E8] px-4 py-3 text-xs text-[#7A5D0B] flex flex-wrap items-center justify-between gap-2">
           <div className="space-y-0.5">
             <p className="font-bold text-[#1B1361]">

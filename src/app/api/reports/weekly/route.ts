@@ -11,6 +11,7 @@ import {
   addDaysIso,
   computeActionOverdue,
   eachDayIso,
+  evaluateSchoolClosureStatus,
   isSchoolDay,
   lastWednesday,
   normalizeCampus,
@@ -482,10 +483,19 @@ export async function GET(request: NextRequest) {
 
   const autoCommendations = greenDeduped.text;
 
+  const closureStatus = evaluateSchoolClosureStatus({
+    dateIso: today,
+    calendar: settings.academic_calendar,
+  });
+  const effectiveDeadlineIso =
+    schoolDays === 0 || closureStatus.isClosed ? "" : deadlineIso;
+
   return NextResponse.json({
     weekStart,
     weekEnd,
-    deadlineIso,
+    deadlineIso: effectiveDeadlineIso,
+    closureStatus,
+    weekSchoolDays: schoolDays,
     actionOverdueDays,
     categories: settings.categories,
     campuses: settings.campuses.map((c) => c.name),

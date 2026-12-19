@@ -2,7 +2,9 @@ import type { ReminderSettings } from "../settings/defaults.ts";
 import {
   addDaysIso,
   computeActionOverdue,
+  countActiveSchoolDaysInMonth,
   dayOfWeekUtc,
+  eachDayIso,
   isHolidayDate,
   isSchoolDay,
   isWithinSemesterCalendar,
@@ -206,6 +208,10 @@ export function evaluateDueReminders(
   }
 
   // 2. Weekly report due (Wed heads-up, Thu 13:00 EAT 30-min reminder, Thu 13:30+ / Sat..Tue overdue)
+  const prevWeekSchoolDays = eachDayIso(prevWeekStart, prevWed, 7).filter((d) =>
+    isSchoolDay(d, holidays, input.calendar)
+  ).length;
+  const checkPrevWeekly = forceRun || prevWeekSchoolDays > 0;
   if (r.weeklyReminderEnabled) {
     for (const u of quasoStaff) {
       const email = u.email.trim().toLowerCase();
@@ -228,6 +234,7 @@ export function evaluateDueReminders(
       }
 
       if (
+        checkPrevWeekly &&
         (forceRun || (dow === 4 && !isHoliday && eatMins >= 13 * 60 && eatMins < 13 * 60 + 30)) &&
         !input.weeklyPeriodKeys.has(`${email}:${prevWeekStart}`)
       ) {
@@ -245,8 +252,9 @@ export function evaluateDueReminders(
       }
 
       const weeklyPastDueWindow =
-        (dow === 4 && !isHoliday && eatMins >= 13 * 60 + 30) ||
-        (schoolDay && dow !== 3 && eatHour >= (r.weeklyReminderHourEat || 9));
+        checkPrevWeekly &&
+        ((dow === 4 && !isHoliday && eatMins >= 13 * 60 + 30) ||
+          (schoolDay && dow !== 3 && eatHour >= (r.weeklyReminderHourEat || 9)));
       if ((forceRun || weeklyPastDueWindow) && !input.weeklyPeriodKeys.has(`${email}:${prevWeekStart}`)) {
         if (u.role === "QUASO") missingWeeklyNames.push(u.name);
         candidates.push({
@@ -285,6 +293,7 @@ export function evaluateDueReminders(
         });
       }
       if (
+        checkPrevWeekly &&
         (forceRun || (dow === 4 && !isHoliday && eatMins >= 13 * 60 && eatMins < 13 * 60 + 30)) &&
         !analystWeekly.has(prevWeekStart)
       ) {
@@ -301,8 +310,9 @@ export function evaluateDueReminders(
         });
       }
       const weeklyPastDueWindow =
-        (dow === 4 && !isHoliday && eatMins >= 13 * 60 + 30) ||
-        (schoolDay && dow !== 3 && eatHour >= (r.weeklyReminderHourEat || 9));
+        checkPrevWeekly &&
+        ((dow === 4 && !isHoliday && eatMins >= 13 * 60 + 30) ||
+          (schoolDay && dow !== 3 && eatHour >= (r.weeklyReminderHourEat || 9)));
       if ((forceRun || weeklyPastDueWindow) && !analystWeekly.has(prevWeekStart)) {
         candidates.push({
           dedupeItemKey: `analyst_weekly_overdue:${prevWeekStart}`,
@@ -320,6 +330,11 @@ export function evaluateDueReminders(
   }
 
   // 3. Monthly report due (end of month) + 30-min reminder on 1st at 13:30 EAT (deadline 14:00 EAT) + overdue
+  const prevMonthSchoolDays = countActiveSchoolDaysInMonth(prevMonth, {
+    ...(input.calendar || {}),
+    holidays,
+  });
+  const checkPrevMonthly = forceRun || prevMonthSchoolDays > 0;
   if (r.monthlyReminderEnabled) {
     for (const u of quasoStaff) {
       const email = u.email.trim().toLowerCase();
@@ -342,6 +357,7 @@ export function evaluateDueReminders(
       }
 
       if (
+        checkPrevMonthly &&
         (forceRun || (dayOfMonth === 1 && !isHoliday && eatMins >= 13 * 60 + 30 && eatMins < 14 * 60)) &&
         !input.monthlyPeriodKeys.has(`${email}:${prevMonth}`)
       ) {
@@ -359,8 +375,9 @@ export function evaluateDueReminders(
       }
 
       const monthlyPastDueWindow =
-        (dayOfMonth === 1 && !isHoliday && eatMins >= 14 * 60) ||
-        (schoolDay && dayOfMonth >= 2 && dayOfMonth <= 5 && eatHour >= (r.monthlyReminderHourEat || 9));
+        checkPrevMonthly &&
+        ((dayOfMonth === 1 && !isHoliday && eatMins >= 14 * 60) ||
+          (schoolDay && dayOfMonth >= 2 && dayOfMonth <= 5 && eatHour >= (r.monthlyReminderHourEat || 9)));
       if ((forceRun || monthlyPastDueWindow) && !input.monthlyPeriodKeys.has(`${email}:${prevMonth}`)) {
         candidates.push({
           dedupeItemKey: `monthly_overdue:${prevMonth}`,
@@ -398,6 +415,7 @@ export function evaluateDueReminders(
         });
       }
       if (
+        checkPrevMonthly &&
         (forceRun || (dayOfMonth === 1 && !isHoliday && eatMins >= 13 * 60 + 30 && eatMins < 14 * 60)) &&
         !analystMonthly.has(prevMonth)
       ) {
@@ -414,8 +432,9 @@ export function evaluateDueReminders(
         });
       }
       const monthlyPastDueWindow =
-        (dayOfMonth === 1 && !isHoliday && eatMins >= 14 * 60) ||
-        (schoolDay && dayOfMonth >= 2 && dayOfMonth <= 5 && eatHour >= (r.monthlyReminderHourEat || 9));
+        checkPrevMonthly &&
+        ((dayOfMonth === 1 && !isHoliday && eatMins >= 14 * 60) ||
+          (schoolDay && dayOfMonth >= 2 && dayOfMonth <= 5 && eatHour >= (r.monthlyReminderHourEat || 9)));
       if ((forceRun || monthlyPastDueWindow) && !analystMonthly.has(prevMonth)) {
         candidates.push({
           dedupeItemKey: `analyst_monthly_overdue:${prevMonth}`,

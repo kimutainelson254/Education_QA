@@ -48,6 +48,7 @@ async function OverviewStream({
       canTeachers={canTeachers}
       isAnalyst={isAnalyst}
       isCampusLeader={isCampusLeader}
+      isHod={user.role === "HOD"}
       greeting={greeting}
     />
   );

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { formatDateDMY } from "@/lib/qa/date-format";
+import type { SchoolClosureStatus } from "@/lib/qa/rules";
 import { isSchoolLeaderRole } from "@/lib/settings/defaults";
 import { motion, useReducedMotion } from "motion/react";
 import {
@@ -96,6 +97,7 @@ export function AppShell({
     Array<{ id: string; title: string; body: string; link: string; readAt: string | null }>
   >([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [closureStatus, setClosureStatus] = useState<SchoolClosureStatus | null>(null);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<SearchResults | null>(null);
@@ -240,10 +242,12 @@ export function AppShell({
             readAt: string | null;
           }>;
           unreadCount?: number;
+          closureStatus?: SchoolClosureStatus;
         };
         if (!active) return;
         setBellItems((json.notifications || []).slice(0, 5));
         setUnreadCount(json.unreadCount ?? 0);
+        setClosureStatus(json.closureStatus || null);
       } catch {
         // ignore transient network glitches
       }
@@ -553,7 +557,14 @@ export function AppShell({
                         Close
                       </button>
                     </div>
-                    {user.role === "Education Manager" ? null : (
+                    {user.role === "Education Manager" ? null : closureStatus?.isClosed ? (
+                      <div className="rounded-xl border border-[#CBD7EB] bg-[#F2F6FC] px-2.5 py-2 text-[11px] text-[#1B1361] space-y-0.5">
+                        <p className="font-bold">{closureStatus.title}</p>
+                        <p className="text-[#55536B]">
+                          Report deadlines, workplans &amp; reminders are paused until schools reopen.
+                        </p>
+                      </div>
+                    ) : (
                       <div className="rounded-xl border border-[#E9D796] bg-[#FDF8E8] px-2.5 py-2 text-[11px] text-[#7A5D0B] space-y-0.5">
                         <p className="font-bold text-[#1B1361]">Report Deadlines (EAT · Email 30m prior)</p>
                         <p>

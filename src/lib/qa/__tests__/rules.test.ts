@@ -6,9 +6,11 @@ import {
   computeActionOverdue,
   computeAdjustedTargets,
   computeWatchList,
+  countActiveSchoolDaysInMonth,
   countWords,
   dailyDeadlineIso,
   damerauEditDistance,
+  evaluateSchoolClosureStatus,
   evaluateTeacherReviewStatus,
   formatVerNo,
   inferTeachingTrackFromObservation,
@@ -19,6 +21,7 @@ import {
   normalizeCampus,
   reportingUnit,
   requiredTrackForUser,
+  resolveHistoricalObserverSection,
   resolveObservedTeacherTrack,
   scrubNamesForAi,
   weekStartFor,
@@ -630,4 +633,60 @@ test("Teaching track classification from past observations and observer role sco
   assert.equal(requiredTrackForUser({ role: "QUASO", section: "Somali" }), "Somali");
   assert.equal(requiredTrackForUser({ role: "HOD", section: "Department" }), null);
   assert.equal(requiredTrackForUser({ role: "Education Manager" }), null);
+});
+
+test("Historical observer classification and school closure status evaluation", () => {
+  assert.equal(resolveHistoricalObserverSection("Hassan Opio", "QA"), "Arabic");
+  assert.equal(resolveHistoricalObserverSection("hassan opio", ""), "Arabic");
+  assert.equal(resolveHistoricalObserverSection("Unknown Person", "Somali QUASO"), "Somali");
+
+  const cal = {
+    term1Start: "2026-09-05",
+    term1End: "2026-12-16",
+    term2Start: "2027-01-02",
+    term2End: "2027-05-20",
+    holidays: ["2026-10-14"],
+    holidayRanges: [
+      { label: "Ramadhan Break", start: "2027-03-20", end: "2027-03-31" },
+    ],
+  };
+
+  // Active school day
+  const active = evaluateSchoolClosureStatus({ dateIso: "2026-12-15", calendar: cal });
+  assert.equal(active.isClosed, false);
+
+  // Between semesters (Dec 19 -> reopens Jan 2, 2027 which is a Saturday)
+  const breakSem = evaluateSchoolClosureStatus({ dateIso: "2026-12-19", calendar: cal });
+  assert.equal(breakSem.isClosed, true);
+  assert.equal(breakSem.kind, "outside_semester");
+  assert.equal(breakSem.reopensOn, "2027-01-02");
+
+  // Multi-day holiday range
+  const ramadhan = evaluateSchoolClosureStatus({ dateIso: "2027-03-24", calendar: cal });
+  assert.equal(ramadhan.isClosed, true);
+  assert.equal(ramadhan.kind, "holiday");
+  assert.equal(ramadhan.label, "Ramadhan Break");
+  assert.equal(ramadhan.reopensOn, "2027-04-03"); // Thu Apr 1 & Fri Apr 2 are weekend -> Sat Apr 3
+
+  // Closed workplan month activity
+  const closedAct = evaluateSchoolClosureStatus({
+    dateIso: "2026-11-10",
+    calendar: cal,
+    closedActivities: [
+      { startDate: "2026-11-08", endDate: "2026-11-11", activityType: "closed", label: "Mid-term Break" },
+    ],
+  });
+  assert.equal(closedAct.isClosed, true);
+  assert.equal(closedAct.label, "Mid-term Break");
+
+  // Month school-day count skips weekends + holidays
+  assert.equal(
+    countActiveSchoolDaysInMonth("2026-12", {
+      ...cal,
+      term1Start: "2026-12-01",
+      term1End: "2026-12-31",
+      holidayRanges: [{ label: "Dec Break", start: "2026-12-01", end: "2026-12-31" }],
+    }),
+    0
+  );
 });

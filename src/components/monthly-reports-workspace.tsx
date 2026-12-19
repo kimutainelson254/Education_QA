@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { formatDateDMY } from "@/lib/qa/date-format";
 import { printWithTitle } from "@/lib/qa/print";
+import type { SchoolClosureStatus } from "@/lib/qa/rules";
 import {
   AiActionStatus,
   EmptyState,
@@ -25,6 +26,7 @@ import {
   StatusBadge,
   UxErrorBanner,
 } from "./ui/feedback";
+import { SchoolClosedBanner } from "./ui/school-closed-banner";
 
 interface MonthlyWeeklyRow {
   id: string;
@@ -89,6 +91,8 @@ export function MonthlyReportsWorkspace() {
   const [prioritiesNextMonth, setPrioritiesNextMonth] = useState("");
 
   const [loading, setLoading] = useState(true);
+  const [closureStatus, setClosureStatus] = useState<SchoolClosureStatus | null>(null);
+  const [monthSchoolDays, setMonthSchoolDays] = useState<number>(20);
   const [pulling, setPulling] = useState(false);
   const [aiBusyField, setAiBusyField] = useState<string | null>(null);
   const [draftingFull, setDraftingFull] = useState(false);
@@ -131,6 +135,8 @@ export function MonthlyReportsWorkspace() {
       const json = (await res.json()) as {
         month?: string;
         prevMonth?: string;
+        closureStatus?: SchoolClosureStatus;
+        monthSchoolDays?: number;
         computed?: MonthlyComputed;
         reports?: MonthlyReportRow[];
         error?: string;
@@ -138,6 +144,8 @@ export function MonthlyReportsWorkspace() {
       if (!res.ok) throw new Error(json.error || "Could not load monthly statistics.");
       if (json.month) setMonth(json.month);
       if (json.prevMonth) setPrevMonth(json.prevMonth);
+      if (json.closureStatus) setClosureStatus(json.closureStatus);
+      if (typeof json.monthSchoolDays === "number") setMonthSchoolDays(json.monthSchoolDays);
       if (json.computed) {
         setComputed(json.computed);
         if (json.computed.recurringIssues.length > 0) {
@@ -527,10 +535,35 @@ export function MonthlyReportsWorkspace() {
         </div>
       ) : null}
 
-      <div className="no-print flex items-center justify-between gap-2 rounded-xl border border-[#E9D796] bg-[#FDF8E8] px-4 py-2 text-xs font-semibold text-[#7A5D0B]">
-        <span>Monthly submission deadline: 1st of the following month at 2:00 PM EAT</span>
-        <span className="text-[11px]">Reminder sent 30 min prior via Bell &amp; Email</span>
-      </div>
+      {closureStatus?.isClosed || monthSchoolDays === 0 ? (
+        <>
+          <SchoolClosedBanner
+            status={
+              closureStatus?.isClosed
+                ? closureStatus
+                : {
+                    isClosed: true,
+                    kind: "holiday",
+                    label: "Closed month",
+                    title: `Schools closed throughout ${month}`,
+                    detail:
+                      "No monthly report deadline applies for a fully closed month.",
+                    reopensOn: null,
+                  }
+            }
+            context="monthly"
+          />
+          <div className="no-print flex items-center justify-between gap-2 rounded-xl border border-[#CBD7EB] bg-[#F2F6FC] px-4 py-2 text-xs font-semibold text-[#1B1361]">
+            <span>Monthly deadline paused while schools are closed</span>
+            <span className="text-[11px] text-[#55536B]">Reminders resume when classes reopen</span>
+          </div>
+        </>
+      ) : (
+        <div className="no-print flex items-center justify-between gap-2 rounded-xl border border-[#E9D796] bg-[#FDF8E8] px-4 py-2 text-xs font-semibold text-[#7A5D0B]">
+          <span>Monthly submission deadline: 1st of the following month at 2:00 PM EAT</span>
+          <span className="text-[11px]">Reminder sent 30 min prior via Bell &amp; Email</span>
+        </div>
+      )}
 
       {errorMsg ? (
         <UxErrorBanner

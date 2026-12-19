@@ -16,6 +16,8 @@ import {
   campusMatchesScope,
   damerauEditDistance,
   eachDayIso,
+  HISTORICAL_OBSERVER_SECTIONS,
+  HISTORICAL_OBSERVER_TITLES,
   inferTeachingTrackFromObservation,
   isSchoolDay,
   normalizeTeachingTrack,
@@ -102,7 +104,9 @@ export async function GET(request: NextRequest) {
   const campusScope = isCampusLeader ? (auth.user.campusScope || "").trim() : "";
   const expectedTrack = requiredTrackForUser(auth.user);
 
-  const observerSectionByName = new Map<string, string>();
+  const observerSectionByName = new Map<string, string>(
+    Object.entries(HISTORICAL_OBSERVER_SECTIONS)
+  );
   for (const u of activeUsers) {
     const nm = u.name.trim().toLowerCase();
     const trk = normalizeTeachingTrack(u.section);
@@ -224,9 +228,10 @@ export async function GET(request: NextRequest) {
     else if (isRed) bands.red++;
     else bands.amber++;
 
+    const histTitle = HISTORICAL_OBSERVER_TITLES[o.canonicalObserver.trim().toLowerCase()];
     const ob = byObs.get(o.canonicalObserver) || {
       name: o.canonicalObserver,
-      title: o.observerTitle || "",
+      title: histTitle || o.observerTitle || "",
       lessons: 0,
       sumPct: 0,
       green: 0,

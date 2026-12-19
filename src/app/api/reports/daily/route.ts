@@ -7,7 +7,12 @@ import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { getAllSettings } from "@/lib/settings/store";
-import { dailyDeadlineIso, todayNairobiIso } from "@/lib/qa/rules";
+import {
+  dailyDeadlineIso,
+  evaluateSchoolClosureStatus,
+  isSchoolDay,
+  todayNairobiIso,
+} from "@/lib/qa/rules";
 
 const RATING_OPTIONS = ["Good", "Fair", "Poor"] as const;
 const YN_OPTIONS = ["Yes", "No", "N/A"] as const;
@@ -131,9 +136,20 @@ export async function GET(request: NextRequest) {
       );
 
   const today = todayNairobiIso();
+  const closureStatus = evaluateSchoolClosureStatus({
+    dateIso: today,
+    calendar: settings.academic_calendar,
+  });
+  const isSchoolDayToday = isSchoolDay(
+    today,
+    settings.academic_calendar?.holidays || [],
+    settings.academic_calendar
+  );
   return NextResponse.json({
     today,
-    deadlineIso: dailyDeadlineIso(today),
+    deadlineIso: closureStatus.isClosed || !isSchoolDayToday ? "" : dailyDeadlineIso(today),
+    closureStatus,
+    isSchoolDayToday,
     currentUser: {
       name: auth.user.name,
       role: auth.user.role,

@@ -1039,7 +1039,7 @@ export const APP_B_RUBRICS: Record<RubricKey, RubricDomainDef[]> = {
 export const APP_B_OBSERVER_GROUPS: Array<{ label: string; names: string[] }> = [
   {
     label: "Quality Assurance",
-    names: ["Kimutai Nelson", "Hassan Opio", "Mohamed Ali Mohamed", "Mahdi Mohamoud Said"],
+    names: ["Kimutai Nelson", "Mohamed Ali Mohamed", "Mahdi Mohamoud Said"],
   },
   {
     label: "Principals",
@@ -1062,7 +1062,7 @@ export const APP_B_OBSERVER_GROUPS: Array<{ label: string; names: string[] }> = 
 
 export const APP_B_OBSERVER_TITLES: Record<string, string> = {
   "Kimutai Nelson": "HOD - QA",
-  "Hassan Opio": "QA",
+  "Hassan Opio": "Head of Arabic (Former)",
   "Mohamed Ali Mohamed": "QA",
   "Mahdi Mohamoud Said": "QA",
   "Aggrey Masiva": "Principal",

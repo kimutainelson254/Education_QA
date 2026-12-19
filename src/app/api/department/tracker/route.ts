@@ -16,7 +16,10 @@ import { getAllSettings } from "@/lib/settings/store";
 import {
   addDaysIso,
   computeActionOverdue,
+  countActiveSchoolDaysInMonth,
   eachDayIso,
+  evaluateSchoolClosureStatus,
+  isSchoolDay,
   monthlyDeadlineIso,
   todayNairobiIso,
   weekStartFor,
@@ -166,9 +169,18 @@ export async function GET(request: NextRequest) {
   const nowIso = new Date().toISOString();
   const weeklyDeadline = weeklyDeadlineIso(end);
   const monthlyDeadline = monthlyDeadlineIso(month);
+  const cal = settings.academic_calendar;
+  const closureStatus = evaluateSchoolClosureStatus({
+    dateIso: today,
+    calendar: cal,
+  });
+  const weekSchoolDays = eachDayIso(start, end, 7).filter((d) =>
+    isSchoolDay(d, cal.holidays, cal)
+  ).length;
+  const monthSchoolDays = countActiveSchoolDaysInMonth(month, cal);
 
-  const wOver = nowIso > weeklyDeadline;
-  const mOver = nowIso > monthlyDeadline;
+  const wOver = weekSchoolDays > 0 && nowIso > weeklyDeadline;
+  const mOver = monthSchoolDays > 0 && nowIso > monthlyDeadline;
 
   const officers = reportingTeam.map((member) => {
     const emailNorm = member.email.trim().toLowerCase();
@@ -263,6 +275,9 @@ export async function GET(request: NextRequest) {
     days,
     weeklyDeadline,
     monthlyDeadline,
+    closureStatus,
+    weekSchoolDays,
+    monthSchoolDays,
     escalations: {
       openCount: openActions.length,
       overdueCount: overdueActions.length,

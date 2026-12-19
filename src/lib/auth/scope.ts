@@ -1,3 +1,5 @@
+import { HISTORICAL_OBSERVER_SECTIONS } from "../qa/rules.ts";
+
 export type ObservationScopeMode = "all" | "section" | "self";
 
 export interface ScopedMemberMatch {
@@ -102,6 +104,11 @@ export function resolveUserObservationScope(params: {
         if (inv.acceptedAt || inv.cancelledAt) continue;
         if ((inv.section || "").trim().toLowerCase() === mySectionLow) {
           addMember(inv.name, inv.email);
+        }
+      }
+      for (const [histName, histTrack] of Object.entries(HISTORICAL_OBSERVER_SECTIONS)) {
+        if (histTrack.toLowerCase() === mySectionLow) {
+          addMember(histName, null);
         }
       }
     }

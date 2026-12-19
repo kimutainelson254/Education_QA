@@ -22,6 +22,7 @@ import {
   StatusBadge,
 } from "./ui/feedback";
 import { FadeSection, SpotlightCard } from "./ui/motion-primitives";
+import { SchoolClosedBanner } from "./ui/school-closed-banner";
 import { TargetProgressBanner } from "./ui/target-progress-banner";
 import { TeacherReviewPrompt } from "./teacher-review-prompt";
 
@@ -57,6 +58,7 @@ export function HomeOverview({
   canTeachers = true,
   isAnalyst = false,
   isCampusLeader = false,
+  isHod = false,
   greeting = "Good morning",
 }: {
   userName: string;
@@ -68,6 +70,7 @@ export function HomeOverview({
   canTeachers?: boolean;
   isAnalyst?: boolean;
   isCampusLeader?: boolean;
+  isHod?: boolean;
   greeting?: string;
 }) {
   const [trendMetric, setTrendMetric] = useState<"avgPct" | "lessons">("avgPct");
@@ -170,6 +173,13 @@ export function HomeOverview({
           })}
         </div>
       </FadeSection>
+
+      {/* School closure notice banner (outside semester dates / registered break) */}
+      <SchoolClosedBanner
+        status={data.closureStatus}
+        context="all"
+        isHod={isHod}
+      />
 
       {/* Initial onboarding / 5-week campus teacher review reminder */}
       {isCampusLeader ? <TeacherReviewPrompt enabled /> : null}
@@ -292,9 +302,15 @@ export function HomeOverview({
                 <p className="mt-0.5 font-semibold text-[#18153A]">
                   {draftCampus
                     ? `Draft saved (${draftCampus})`
-                    : `${data.myWork.dailyDays} / ${data.myWork.schoolDays} days filed`}
+                    : data.closureStatus.isClosed
+                      ? "Schools closed · No report due today"
+                      : `${data.myWork.dailyDays} / ${data.myWork.schoolDays} days filed`}
                 </p>
-                <p className="mt-1 text-[11px] text-[#55536B]">Deadline: 8:30 PM EAT (school days)</p>
+                <p className="mt-1 text-[11px] text-[#55536B]">
+                  {data.closureStatus.isClosed
+                    ? "Daily deadline paused while schools are closed"
+                    : "Deadline: 8:30 PM EAT (school days)"}
+                </p>
               </div>
               <Link
                 href="/reports/daily"
@@ -312,7 +328,13 @@ export function HomeOverview({
                 </p>
                 <div className="mt-1">
                   <StatusBadge
-                    label={data.myWork.weeklyFiled ? "Submitted" : "Due Thu 1:30 PM EAT"}
+                    label={
+                      data.myWork.weeklyFiled
+                        ? "Submitted"
+                        : data.closureStatus.isClosed || data.myWork.schoolDaysInWeek === 0
+                          ? "Paused · Schools closed"
+                          : "Due Thu 1:30 PM EAT"
+                    }
                     tone={data.myWork.weeklyFiled ? "green" : "amber"}
                   />
                 </div>
@@ -330,7 +352,13 @@ export function HomeOverview({
                 <p className="font-bold text-[#55536B]">Monthly report ({data.myWork.month})</p>
                 <div className="mt-1">
                   <StatusBadge
-                    label={data.myWork.monthlyFiled ? "Submitted" : "Due 1st, 2:00 PM EAT"}
+                    label={
+                      data.myWork.monthlyFiled
+                        ? "Submitted"
+                        : data.closureStatus.isClosed
+                          ? "Paused · Schools closed"
+                          : "Due 1st, 2:00 PM EAT"
+                    }
                     tone={data.myWork.monthlyFiled ? "green" : "navy"}
                   />
                 </div>
@@ -366,7 +394,13 @@ export function HomeOverview({
                 </p>
                 <div className="mt-1">
                   <StatusBadge
-                    label={data.myWork.analystWeeklyUploaded ? "Uploaded" : "Due Thu 1:30 PM EAT"}
+                    label={
+                      data.myWork.analystWeeklyUploaded
+                        ? "Uploaded"
+                        : data.closureStatus.isClosed || data.myWork.schoolDaysInWeek === 0
+                          ? "Paused · Schools closed"
+                          : "Due Thu 1:30 PM EAT"
+                    }
                     tone={data.myWork.analystWeeklyUploaded ? "green" : "amber"}
                   />
                 </div>
@@ -384,7 +418,13 @@ export function HomeOverview({
                 <p className="font-bold text-[#55536B]">Monthly upload ({data.myWork.month})</p>
                 <div className="mt-1">
                   <StatusBadge
-                    label={data.myWork.analystMonthlyUploaded ? "Uploaded" : "Due 1st, 2:00 PM EAT"}
+                    label={
+                      data.myWork.analystMonthlyUploaded
+                        ? "Uploaded"
+                        : data.closureStatus.isClosed
+                          ? "Paused · Schools closed"
+                          : "Due 1st, 2:00 PM EAT"
+                    }
                     tone={data.myWork.analystMonthlyUploaded ? "green" : "navy"}
                   />
                 </div>

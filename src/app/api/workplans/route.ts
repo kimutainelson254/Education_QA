@@ -13,6 +13,11 @@ import {
   addDaysIso,
   dayOfWeekUtc,
   eachDayIso,
+  evaluateSchoolClosureStatus,
+  isActiveSchoolDay,
+  isClosedByWorkplanActivity,
+  isHolidayDate,
+  isWithinSemesterCalendar,
   todayNairobiIso,
   weekStartFor,
 } from "@/lib/qa/rules";
@@ -174,6 +179,38 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  const closedDays: Record<string, string> = {};
+  for (const dIso of days) {
+    if (!isWithinSemesterCalendar(dIso, settings.academic_calendar)) {
+      closedDays[dIso] = "Semester break";
+      continue;
+    }
+    const rng = (settings.academic_calendar.holidayRanges || []).find(
+      (r) => r.start && r.end && dIso >= r.start && dIso <= r.end
+    );
+    if (rng) {
+      closedDays[dIso] = rng.label?.trim() || "Holiday break";
+      continue;
+    }
+    if ((settings.academic_calendar.holidays || []).includes(dIso)) {
+      closedDays[dIso] = "Public holiday";
+      continue;
+    }
+    const actClosed = isClosedByWorkplanActivity(dIso, activities);
+    if (actClosed) {
+      closedDays[dIso] = actClosed.label || "Schools closed";
+    }
+  }
+  const closureStatus = evaluateSchoolClosureStatus({
+    dateIso: today,
+    calendar: settings.academic_calendar,
+    closedActivities: activities,
+  });
+  const weekEndWed = addDaysIso(ws, 4);
+  const weekSchoolDays = eachDayIso(ws, weekEndWed, 7).filter((d) =>
+    isActiveSchoolDay(d, settings.academic_calendar, activities)
+  ).length;
+
   return NextResponse.json({
     weekStart: ws,
     weekEnd: thu,
@@ -182,14 +219,17 @@ export async function GET(request: NextRequest) {
     days,
     currentUser: {
       name: auth.user.name,
-      email: auth.user.email,
       role: auth.user.role,
+      email: auth.user.email,
     },
     officers: Array.from(officerMap.values()),
     canBuild: auth.perms.has("workplan.build") || auth.user.role === "HOD",
     canEditAll: auth.user.role === "HOD",
     campuses: settings.campuses,
     calendar: settings.academic_calendar,
+    closureStatus,
+    closedDays,
+    weekSchoolDays,
     activities,
     rows: weekRows,
   });
@@ -448,15 +488,8 @@ export async function POST(request: NextRequest) {
     }
 
     const cal = settings.academic_calendar;
-    const isClosedByCalendar = (iso: string) => {
-      if (cal.holidays.includes(iso)) return true;
-      const inSem1 = cal.term1Start && cal.term1End && iso >= cal.term1Start && iso <= cal.term1End;
-      const inSem2 = cal.term2Start && cal.term2End && iso >= cal.term2Start && iso <= cal.term2End;
-      if ((cal.term1Start && cal.term1End) || (cal.term2Start && cal.term2End)) {
-        return !inSem1 && !inSem2;
-      }
-      return false;
-    };
+    const isClosedByCalendar = (iso: string) =>
+      isHolidayDate(iso, cal.holidays, cal.holidayRanges) || !isWithinSemesterCalendar(iso, cal);
 
     const openActCounts = new Map<string, number>();
     for (const a of openActs) {

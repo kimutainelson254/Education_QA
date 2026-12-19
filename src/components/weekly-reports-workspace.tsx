@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { formatDateDMY } from "@/lib/qa/date-format";
 import { printWithTitle } from "@/lib/qa/print";
+import type { SchoolClosureStatus } from "@/lib/qa/rules";
 import {
   CalendarCheck,
   CheckCircle2,
@@ -29,6 +30,7 @@ import {
   StatusBadge,
   UxErrorBanner,
 } from "./ui/feedback";
+import { SchoolClosedBanner } from "./ui/school-closed-banner";
 
 const WEEKLY_DRAFT_KEY = "quaso_weekly_draft_v2";
 const DEFAULT_CATEGORIES = [
@@ -193,6 +195,8 @@ export function WeeklyReportsWorkspace() {
   const [weekStart, setWeekStart] = useState("");
   const [weekEnd, setWeekEnd] = useState("");
   const [deadlineIso, setDeadlineIso] = useState("");
+  const [closureStatus, setClosureStatus] = useState<SchoolClosureStatus | null>(null);
+  const [weekSchoolDays, setWeekSchoolDays] = useState<number>(5);
   const [actionOverdueDays, setActionOverdueDays] = useState(14);
   const [categories, setCategories] = useState<string[]>(DEFAULT_CATEGORIES);
   const [campuses, setCampuses] = useState<string[]>([]);
@@ -242,6 +246,8 @@ export function WeeklyReportsWorkspace() {
         weekStart?: string;
         weekEnd?: string;
         deadlineIso?: string;
+        closureStatus?: SchoolClosureStatus;
+        weekSchoolDays?: number;
         actionOverdueDays?: number;
         categories?: string[];
         campuses?: string[];
@@ -253,7 +259,9 @@ export function WeeklyReportsWorkspace() {
       if (!res.ok) throw new Error(json.error || "Could not load weekly data.");
       if (json.weekStart) setWeekStart(json.weekStart);
       if (json.weekEnd) setWeekEnd(json.weekEnd);
-      if (json.deadlineIso) setDeadlineIso(json.deadlineIso);
+      setDeadlineIso(json.deadlineIso || "");
+      if (json.closureStatus) setClosureStatus(json.closureStatus);
+      if (typeof json.weekSchoolDays === "number") setWeekSchoolDays(json.weekSchoolDays);
       if (typeof json.actionOverdueDays === "number") setActionOverdueDays(json.actionOverdueDays);
       if (json.categories && json.categories.length > 0) setCategories(json.categories);
       if (json.campuses) setCampuses(json.campuses);
@@ -367,6 +375,8 @@ export function WeeklyReportsWorkspace() {
         weekStart?: string;
         weekEnd?: string;
         deadlineIso?: string;
+        closureStatus?: SchoolClosureStatus;
+        weekSchoolDays?: number;
         actionOverdueDays?: number;
         categories?: string[];
         campuses?: string[];
@@ -379,7 +389,9 @@ export function WeeklyReportsWorkspace() {
       const c = json.computed;
       if (json.weekStart) setWeekStart(json.weekStart);
       if (json.weekEnd) setWeekEnd(json.weekEnd);
-      if (json.deadlineIso) setDeadlineIso(json.deadlineIso);
+      setDeadlineIso(json.deadlineIso || "");
+      if (json.closureStatus) setClosureStatus(json.closureStatus);
+      if (typeof json.weekSchoolDays === "number") setWeekSchoolDays(json.weekSchoolDays);
       if (typeof json.actionOverdueDays === "number") setActionOverdueDays(json.actionOverdueDays);
       if (json.categories && json.categories.length > 0) setCategories(json.categories);
       if (json.campuses) setCampuses(json.campuses);
@@ -815,8 +827,25 @@ export function WeeklyReportsWorkspace() {
         </button>
       </div>
 
-      {/* Deadline Countdown Strip */}
-      {deadlineInfo ? (
+      {/* School closure notice or Deadline Countdown Strip */}
+      {closureStatus?.isClosed || weekSchoolDays === 0 ? (
+        <SchoolClosedBanner
+          status={
+            closureStatus?.isClosed
+              ? closureStatus
+              : {
+                  isClosed: true,
+                  kind: "holiday",
+                  label: "Closed school week",
+                  title: "Schools closed during this week",
+                  detail:
+                    "No weekly report is due for a closed school week — deadlines and reminders are paused.",
+                  reopensOn: null,
+                }
+          }
+          context="weekly"
+        />
+      ) : deadlineInfo ? (
         <div
           className={`no-print flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-semibold ${
             deadlineInfo.overdue

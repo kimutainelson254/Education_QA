@@ -699,3 +699,161 @@ export function requiredTrackForUser(user: {
   if (user.role === "QUASO") return normalizeTeachingTrack(user.section);
   return null;
 }
+
+/**
+ * Historical section and title metadata for departed QA team members whose
+ * observations remain in the analytics archive even when they are not active next semester.
+ */
+export const HISTORICAL_OBSERVER_SECTIONS: Record<string, TeachingTrack> = {
+  "hassan opio": "Arabic",
+};
+
+export const HISTORICAL_OBSERVER_TITLES: Record<string, string> = {
+  "hassan opio": "Head of Arabic (Former)",
+};
+
+export function resolveHistoricalObserverSection(
+  observerName: string | null | undefined,
+  observerTitle?: string | null
+): TeachingTrack | null {
+  const key = String(observerName || "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (key && HISTORICAL_OBSERVER_SECTIONS[key]) {
+    return HISTORICAL_OBSERVER_SECTIONS[key];
+  }
+  const titleLow = String(observerTitle || "").trim().toLowerCase();
+  if (titleLow.includes("arabic")) return "Arabic";
+  if (titleLow.includes("somali")) return "Somali";
+  if (titleLow.includes("english")) return "English";
+  return null;
+}
+
+export interface ClosedActivitySpan {
+  startDate: string;
+  endDate: string;
+  activityType: string;
+  label?: string | null;
+}
+
+export interface SchoolClosureStatus {
+  isClosed: boolean;
+  kind: "outside_semester" | "holiday" | null;
+  label: string | null;
+  title: string;
+  detail: string;
+  reopensOn: string | null;
+}
+
+export function isClosedByWorkplanActivity(
+  iso: string,
+  closedActivities: ClosedActivitySpan[] = []
+): ClosedActivitySpan | null {
+  for (const a of closedActivities) {
+    if (
+      a.activityType === "closed" &&
+      a.startDate &&
+      a.endDate &&
+      iso >= a.startDate &&
+      iso <= a.endDate
+    ) {
+      return a;
+    }
+  }
+  return null;
+}
+
+export function isActiveSchoolDay(
+  iso: string,
+  calendar?: AcademicCalendarInput,
+  closedActivities: ClosedActivitySpan[] = []
+): boolean {
+  if (!isSchoolDay(iso, calendar?.holidays || [], calendar)) return false;
+  return !isClosedByWorkplanActivity(iso, closedActivities);
+}
+
+export function countActiveSchoolDaysInMonth(
+  monthYm: string,
+  calendar?: AcademicCalendarInput,
+  closedActivities: ClosedActivitySpan[] = []
+): number {
+  const [y, m] = monthYm.split("-").map(Number);
+  if (!y || !m) return 0;
+  const nextYm = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+  const lastDay = addDaysIso(`${nextYm}-01`, -1);
+  return eachDayIso(`${monthYm}-01`, lastDay, 35).filter((d) =>
+    isActiveSchoolDay(d, calendar, closedActivities)
+  ).length;
+}
+
+function findNextSchoolOpenDate(
+  afterIso: string,
+  calendar?: AcademicCalendarInput,
+  closedActivities: ClosedActivitySpan[] = []
+): string | null {
+  for (let i = 1; i <= 120; i += 1) {
+    const candidate = addDaysIso(afterIso, i);
+    if (isActiveSchoolDay(candidate, calendar, closedActivities)) {
+      return candidate;
+    }
+  }
+  const upcomingStarts = [
+    (calendar?.term1Start || "").trim(),
+    (calendar?.term2Start || "").trim(),
+  ]
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d > afterIso)
+    .sort();
+  return upcomingStarts[0] || null;
+}
+
+export function evaluateSchoolClosureStatus(params: {
+  dateIso?: string;
+  calendar?: AcademicCalendarInput;
+  closedActivities?: ClosedActivitySpan[];
+}): SchoolClosureStatus {
+  const dateIso = params.dateIso || todayNairobiIso();
+  const cal = params.calendar;
+  const closedActs = params.closedActivities || [];
+
+  const inSemester = isWithinSemesterCalendar(dateIso, cal);
+  const matchingRange = (cal?.holidayRanges || []).find(
+    (r) => r.start && r.end && dateIso >= r.start && dateIso <= r.end
+  );
+  const singleHoliday = (cal?.holidays || []).includes(dateIso);
+  const closedAct = isClosedByWorkplanActivity(dateIso, closedActs);
+
+  if (!inSemester) {
+    return {
+      isClosed: true,
+      kind: "outside_semester",
+      label: "Semester break",
+      title: "Schools are currently closed (outside semester dates)",
+      detail:
+        "Today falls outside active semester dates. Daily/weekly reporting, deadlines, reminders, and workplans are paused until classes resume.",
+      reopensOn: findNextSchoolOpenDate(dateIso, cal, closedActs),
+    };
+  }
+
+  if (matchingRange || closedAct || singleHoliday) {
+    const rawLabel =
+      (matchingRange?.label || "").trim() ||
+      (closedAct?.label || "").trim() ||
+      "School holiday";
+    return {
+      isClosed: true,
+      kind: "holiday",
+      label: rawLabel,
+      title: `Schools closed — ${rawLabel}`,
+      detail:
+        "Reporting deadlines, email/bell reminders, and workplan schedules are paused while schools are closed.",
+      reopensOn: findNextSchoolOpenDate(dateIso, cal, closedActs),
+    };
+  }
+
+  return {
+    isClosed: false,
+    kind: null,
+    label: null,
+    title: "",
+    detail: "",
+    reopensOn: null,
+  };
+}

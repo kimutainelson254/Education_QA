@@ -10,6 +10,8 @@ import { getAllSettings } from "@/lib/settings/store";
 import {
   clusterIssues,
   computeActionOverdue,
+  countActiveSchoolDaysInMonth,
+  evaluateSchoolClosureStatus,
   monthlyDeadlineIso,
   todayNairobiIso,
   weekStartFor,
@@ -171,10 +173,21 @@ export async function GET(request: NextRequest) {
     overview: w.operationalOverview || "",
   }));
 
+  const closureStatus = evaluateSchoolClosureStatus({
+    dateIso: today,
+    calendar: settings.academic_calendar,
+  });
+  const monthSchoolDays = countActiveSchoolDaysInMonth(
+    month,
+    settings.academic_calendar
+  );
+
   return NextResponse.json({
     month,
     prevMonth,
-    deadlineIso: monthlyDeadlineIso(month),
+    deadlineIso: closureStatus.isClosed || monthSchoolDays === 0 ? "" : monthlyDeadlineIso(month),
+    closureStatus,
+    monthSchoolDays,
     computed: {
       lessonsObserved: curObs.length,
       prevLessonsObserved: prevObs.length,

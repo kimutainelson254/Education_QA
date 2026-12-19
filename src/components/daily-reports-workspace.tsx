@@ -27,6 +27,7 @@ import {
 } from "@/lib/offline/draft-queue";
 import { formatDateDMY, formatDateTimeDMY } from "@/lib/qa/date-format";
 import { printWithTitle } from "@/lib/qa/print";
+import type { SchoolClosureStatus } from "@/lib/qa/rules";
 import {
   DailyPrintReport,
   isMainOfficeLocation,
@@ -44,6 +45,7 @@ import {
   StatusBadge,
   UxErrorBanner,
 } from "./ui/feedback";
+import { SchoolClosedBanner } from "./ui/school-closed-banner";
 
 interface CampusOption {
   name: string;
@@ -186,6 +188,8 @@ export function DailyReportsWorkspace() {
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [showAllSubmitted, setShowAllSubmitted] = useState(false);
   const [polishing, setPolishing] = useState(false);
+  const [closureStatus, setClosureStatus] = useState<SchoolClosureStatus | null>(null);
+  const [isSchoolDayToday, setIsSchoolDayToday] = useState(true);
   const [aiStatus, setAiStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [prevAiSnapshot, setPrevAiSnapshot] = useState<{
     generalNotes: string;
@@ -249,6 +253,8 @@ export function DailyReportsWorkspace() {
       const res = await fetch("/api/reports/daily");
       const json = (await res.json()) as {
         today?: string;
+        closureStatus?: SchoolClosureStatus;
+        isSchoolDayToday?: boolean;
         currentUser?: { name: string; role: string };
         dailyTarget?: number;
         campuses?: CampusOption[];
@@ -258,6 +264,8 @@ export function DailyReportsWorkspace() {
       };
       if (!res.ok) throw new Error(json.error || "Could not load daily reports.");
       if (json.today && !visitDate) setVisitDate(json.today);
+      if (json.closureStatus) setClosureStatus(json.closureStatus);
+      if (typeof json.isSchoolDayToday === "boolean") setIsSchoolDayToday(json.isSchoolDayToday);
       if (json.currentUser) setCurrentUser(json.currentUser);
       if (json.dailyTarget) setDailyTarget(json.dailyTarget);
       if (json.campuses) setCampuses(json.campuses);
@@ -623,10 +631,27 @@ export function DailyReportsWorkspace() {
         </div>
       ) : null}
 
-      <div className="no-print flex items-center justify-between gap-2 rounded-xl border border-[#E9D796] bg-[#FDF8E8] px-4 py-2 text-xs font-semibold text-[#7A5D0B]">
-        <span>Daily submission deadline: 8:30 PM EAT (school days, Sat–Wed)</span>
-        <span className="text-[11px]">Reminder sent 30 min prior (8:00 PM EAT) via Bell &amp; Email</span>
-      </div>
+      <SchoolClosedBanner
+        status={closureStatus}
+        context="daily"
+        isHod={currentUser?.role === "HOD"}
+      />
+
+      {closureStatus?.isClosed || !isSchoolDayToday ? (
+        <div className="no-print flex items-center justify-between gap-2 rounded-xl border border-[#CBD7EB] bg-[#F2F6FC] px-4 py-2 text-xs font-semibold text-[#1B1361]">
+          <span>
+            {closureStatus?.isClosed
+              ? `Daily reporting paused (${closureStatus.label || "Schools closed"})`
+              : "Non-school day (weekend / holiday) — no daily report due today"}
+          </span>
+          <span className="text-[11px] text-[#55536B]">Deadline reminders paused</span>
+        </div>
+      ) : (
+        <div className="no-print flex items-center justify-between gap-2 rounded-xl border border-[#E9D796] bg-[#FDF8E8] px-4 py-2 text-xs font-semibold text-[#7A5D0B]">
+          <span>Daily submission deadline: 8:30 PM EAT (school days, Sat–Wed)</span>
+          <span className="text-[11px]">Reminder sent 30 min prior (8:00 PM EAT) via Bell &amp; Email</span>
+        </div>
+      )}
 
       {errorMsg ? (
         <UxErrorBanner

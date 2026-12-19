@@ -5,6 +5,7 @@ import {
 } from "./app-b-rubrics";
 import { isSchoolLeaderRole } from "../settings/defaults";
 import {
+  HISTORICAL_OBSERVER_SECTIONS,
   normalizeTeachingTrack,
   resolveObservedTeacherTrack,
   type TeachingTrack,
@@ -69,7 +70,9 @@ export function buildUnifiedTeacherRoster(params: {
 }): UnifiedTeacherRow[] {
   const { d1Teachers, allObservations, usersList = [] } = params;
 
-  const observerSectionByName = new Map<string, string>();
+  const observerSectionByName = new Map<string, string>(
+    Object.entries(HISTORICAL_OBSERVER_SECTIONS)
+  );
   for (const u of usersList) {
     const cleanName = exactNorm(u.name);
     if (!cleanName) continue;

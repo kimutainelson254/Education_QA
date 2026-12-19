@@ -14,7 +14,12 @@ import {
   workplans,
 } from "@/db/schema";
 import type { QuasoEnv } from "@/lib/env";
-import { addDaysIso, todayNairobiIso, weekStartFor } from "@/lib/qa/rules";
+import {
+  addDaysIso,
+  evaluateSchoolClosureStatus,
+  todayNairobiIso,
+  weekStartFor,
+} from "@/lib/qa/rules";
 import { getAllSettings } from "@/lib/settings/store";
 import {
   buildInvitationEmailContent,
@@ -398,7 +403,7 @@ export async function getUserNotificationsAndStatus(
   const email = userEmail.trim().toLowerCase();
   const eatDate = todayNairobiIso();
 
-  const [list, prefs, logs] = await Promise.all([
+  const [list, prefs, { values: settings }, logs] = await Promise.all([
     db
       .select()
       .from(notifications)
@@ -406,6 +411,7 @@ export async function getUserNotificationsAndStatus(
       .orderBy(desc(notifications.createdAt))
       .limit(50),
     getOrCreateUserPrefs(d1, email),
+    getAllSettings(d1),
     includeHodLogs
       ? db
           .select()
@@ -414,6 +420,11 @@ export async function getUserNotificationsAndStatus(
           .limit(80)
       : Promise.resolve([]),
   ]);
+
+  const closureStatus = evaluateSchoolClosureStatus({
+    dateIso: eatDate,
+    calendar: settings.academic_calendar,
+  });
 
   const unreadCount = list.filter((n) => !n.readAt).length;
   const emailSentToday = logs.filter(
@@ -427,6 +438,7 @@ export async function getUserNotificationsAndStatus(
     notifications: list,
     unreadCount,
     preferences: prefs,
+    closureStatus,
     hodStatus: includeHodLogs
       ? {
           eatDate,

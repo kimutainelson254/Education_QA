@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { formatDateDMY } from "@/lib/qa/date-format";
 import { printWithTitle } from "@/lib/qa/print";
+import type { SchoolClosureStatus } from "@/lib/qa/rules";
 import {
   EmptyState,
   InfoTip,
@@ -28,6 +29,7 @@ import {
   SkeletonCard,
   UxErrorBanner,
 } from "./ui/feedback";
+import { SchoolClosedBanner } from "./ui/school-closed-banner";
 
 interface WorkplanRow {
   id: string;
@@ -81,6 +83,9 @@ export function WorkplansWorkspace() {
   const [canBuild, setCanBuild] = useState(false);
   const [canEditAll, setCanEditAll] = useState(false);
   const [campuses, setCampuses] = useState<Array<{ name: string; sections: string[] }>>([]);
+  const [closureStatus, setClosureStatus] = useState<SchoolClosureStatus | null>(null);
+  const [closedDays, setClosedDays] = useState<Record<string, string>>({});
+  const [weekSchoolDays, setWeekSchoolDays] = useState<number>(5);
   const [rows, setRows] = useState<WorkplanRow[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -139,6 +144,9 @@ export function WorkplansWorkspace() {
           canBuild?: boolean;
           canEditAll?: boolean;
           campuses?: Array<{ name: string; sections: string[] }>;
+          closureStatus?: SchoolClosureStatus;
+          closedDays?: Record<string, string>;
+          weekSchoolDays?: number;
           activities?: Array<{ startDate: string; endDate: string; activityType: string; label: string }>;
           rows?: WorkplanRow[];
           error?: string;
@@ -164,6 +172,9 @@ export function WorkplansWorkspace() {
         setCanBuild(Boolean(json.canBuild));
         setCanEditAll(Boolean(json.canEditAll));
         setCampuses(json.campuses || []);
+        setClosureStatus(json.closureStatus || null);
+        setClosedDays(json.closedDays || {});
+        if (typeof json.weekSchoolDays === "number") setWeekSchoolDays(json.weekSchoolDays);
         setActivities(json.activities || []);
         setRows(json.rows || []);
       } catch (err) {
@@ -449,8 +460,37 @@ export function WorkplansWorkspace() {
         <UxErrorBanner title="Workplan error." reason={errorMsg} />
       ) : null}
 
+      {!loading && (closureStatus?.isClosed || weekSchoolDays === 0) ? (
+        <SchoolClosedBanner
+          status={
+            closureStatus?.isClosed
+              ? closureStatus
+              : {
+                  isClosed: true,
+                  kind: "holiday",
+                  label: "Schools closed this week",
+                  title: "Schools closed during this week",
+                  detail:
+                    "No campus workplans or daily/weekly reports are expected for closed school weeks.",
+                  reopensOn: null,
+                }
+          }
+          context="workplans"
+          isHod={canEditAll}
+        />
+      ) : null}
+
       {/* Compact "Where the department is today" quick bar when viewing current week */}
       {!loading && todayInWeek && officers.length > 0 ? (
+        closureStatus?.isClosed ? (
+          <div className="no-print rounded-2xl border border-[#CBD7EB] bg-[#F4F7FC] px-4 py-2.5 flex items-center gap-2 text-xs text-[#1B1361]">
+            <MapPin className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+            <span>
+              <strong>Today ({shortDayName(today)} {formatDateDMY(today)}):</strong>{" "}
+              Schools closed ({closureStatus.label || "Break"}) — no campus visits or workplans scheduled.
+            </span>
+          </div>
+        ) : (
         <div className="no-print rounded-2xl border border-[#CFE5AE] bg-[#F4F9ED] px-4 py-3 flex flex-wrap items-center gap-2.5 text-xs">
           <span className="inline-flex items-center gap-1.5 font-bold text-[#24400A] shrink-0">
             <MapPin className="h-3.5 w-3.5" strokeWidth={2} />
@@ -486,6 +526,7 @@ export function WorkplansWorkspace() {
             })}
           </div>
         </div>
+        )
       ) : null}
 
       {/* Helper banner matching screenshot */}
@@ -516,22 +557,35 @@ export function WorkplansWorkspace() {
                 </th>
                 {days.map((dayIso) => {
                   const isToday = dayIso === today;
+                  const closedReason = closedDays[dayIso];
                   return (
                     <th
                       key={dayIso}
                       className={`p-3.5 print:p-2.5 align-top border-r last:border-r-0 border-[#E4E6F0] ${
-                        isToday ? "bg-[#F2F8EC] print:bg-[#FAFBFD]" : ""
+                        closedReason
+                          ? "bg-[#F3F5FA] print:bg-[#FAFBFD]"
+                          : isToday
+                            ? "bg-[#F2F8EC] print:bg-[#FAFBFD]"
+                            : ""
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
                         <span
                           className={`font-serif text-sm print:text-[13px] font-bold ${
-                            isToday ? "text-[#2F6B17] print:text-[#1B1361]" : "text-[#1B1361]"
+                            closedReason
+                              ? "text-[#475569] print:text-[#1B1361]"
+                              : isToday
+                                ? "text-[#2F6B17] print:text-[#1B1361]"
+                                : "text-[#1B1361]"
                           }`}
                         >
                           {shortDayName(dayIso)}
                         </span>
-                        {isToday ? (
+                        {closedReason ? (
+                          <span className="rounded-full border border-[#CBD5E1] bg-white px-2 py-0.5 text-[10px] font-bold text-[#475569]">
+                            Closed
+                          </span>
+                        ) : isToday ? (
                           <span className="no-print rounded-full bg-[#8BBD42] px-2 py-0.5 text-[10px] font-extrabold text-[#24400A]">
                             Today
                           </span>
@@ -539,11 +593,20 @@ export function WorkplansWorkspace() {
                       </div>
                       <p
                         className={`mt-0.5 text-[11px] print:text-[11px] font-semibold tabular-nums ${
-                          isToday ? "text-[#2F6B17] print:text-[#374151]" : "text-[#55536B]"
+                          closedReason
+                            ? "text-[#64748B]"
+                            : isToday
+                              ? "text-[#2F6B17] print:text-[#374151]"
+                              : "text-[#55536B]"
                         }`}
                       >
                         {formatDateDMY(dayIso)}
                       </p>
+                      {closedReason ? (
+                        <p className="mt-0.5 text-[10px] font-medium text-[#64748B] truncate">
+                          {closedReason}
+                        </p>
+                      ) : null}
                     </th>
                   );
                 })}
@@ -583,6 +646,7 @@ export function WorkplansWorkspace() {
                     {days.map((dayIso) => {
                       const slot = dayMap?.get(dayIso);
                       const isToday = dayIso === today;
+                      const closedReason = closedDays[dayIso];
                       const isOffice =
                         (slot?.campus || slot?.location || "").toLowerCase().includes("office");
 
@@ -590,7 +654,11 @@ export function WorkplansWorkspace() {
                         <td
                           key={dayIso}
                           className={`group p-2.5 print:p-2 align-top border-r last:border-r-0 border-[#E4E6F0] min-w-[112px] lg:min-w-0 ${
-                            isToday ? "bg-[#F4F9EE]/75 print:bg-white" : ""
+                            closedReason
+                              ? "bg-[#F8FAFC] print:bg-white"
+                              : isToday
+                                ? "bg-[#F4F9EE]/75 print:bg-white"
+                                : ""
                           }`}
                         >
                           {slot ? (
@@ -629,6 +697,20 @@ export function WorkplansWorkspace() {
                                 <p className="text-[11px] print:text-[11.5px] leading-relaxed print:leading-snug text-[#4B5563] print:text-[#1F2937] break-words">
                                   {slot.focusNotes}
                                 </p>
+                              ) : null}
+                            </div>
+                          ) : closedReason ? (
+                            <div className="flex items-center justify-between gap-1.5 text-[11px] text-[#64748B]">
+                              <span className="font-medium">No school</span>
+                              {editableRow && canEditAll ? (
+                                <button
+                                  type="button"
+                                  onClick={() => openCellEditor(officer, dayIso)}
+                                  className="no-print opacity-0 group-hover:opacity-100 focus:opacity-100 inline-flex items-center gap-0.5 rounded-full border border-dashed border-[#CBD5E1] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#475569] hover:bg-[#EEEDF7] transition-opacity"
+                                >
+                                  <Plus className="h-2.5 w-2.5" strokeWidth={2} />
+                                  Set
+                                </button>
                               ) : null}
                             </div>
                           ) : (
