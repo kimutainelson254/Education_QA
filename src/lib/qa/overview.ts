@@ -28,6 +28,7 @@ import {
   reportingUnit,
   requiredTrackForUser,
   resolveHistoricalObserverSection,
+  sectionsForCampusScope,
   type SchoolClosureStatus,
   teachingTrackLabel,
   todayNairobiIso,
@@ -393,12 +394,17 @@ export async function getHomeOverviewData(
   const wsToday = weekStartFor(today);
   const weToday = addDaysIso(wsToday, 4);
   const cal = settings.academic_calendar;
+  const myTargetSections =
+    isCampusLeader && campusScopeLabel
+      ? sectionsForCampusScope(campusScopeLabel, settings.campuses)
+      : undefined;
   const closureStatus = evaluateSchoolClosureStatus({
     dateIso: today,
     calendar: cal,
+    targetSections: myTargetSections,
   });
   const schoolDaysElapsedThisWeek = eachDayIso(wsToday, today < weToday ? today : weToday).filter(
-    (d) => isSchoolDay(d, cal.holidays, cal)
+    (d) => isSchoolDay(d, cal.holidays, cal, myTargetSections)
   ).length;
   const fullWeekSchoolDays = eachDayIso(wsToday, weToday).filter((d) =>
     isSchoolDay(d, cal.holidays, cal)
@@ -548,6 +554,7 @@ export async function getHomeOverviewData(
     todayIso: today,
     weekStart: wsToday,
     calendar: cal,
+    targetSections: myTargetSections,
   });
 
   const userSectionMap = new Map<string, string>(

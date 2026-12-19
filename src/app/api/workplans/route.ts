@@ -14,10 +14,13 @@ import {
   dayOfWeekUtc,
   eachDayIso,
   evaluateSchoolClosureStatus,
+  formatCalendarSectionName,
+  getSectionHolidayBreakdown,
   isActiveSchoolDay,
   isClosedByWorkplanActivity,
   isHolidayDate,
   isWithinSemesterCalendar,
+  normalizeCalendarSection,
   todayNairobiIso,
   weekStartFor,
 } from "@/lib/qa/rules";
@@ -180,16 +183,10 @@ export async function GET(request: NextRequest) {
   }
 
   const closedDays: Record<string, string> = {};
+  const partialDays: Record<string, string> = {};
   for (const dIso of days) {
     if (!isWithinSemesterCalendar(dIso, settings.academic_calendar)) {
       closedDays[dIso] = "Semester break";
-      continue;
-    }
-    const rng = (settings.academic_calendar.holidayRanges || []).find(
-      (r) => r.start && r.end && dIso >= r.start && dIso <= r.end
-    );
-    if (rng) {
-      closedDays[dIso] = rng.label?.trim() || "Holiday break";
       continue;
     }
     if ((settings.academic_calendar.holidays || []).includes(dIso)) {
@@ -199,6 +196,13 @@ export async function GET(request: NextRequest) {
     const actClosed = isClosedByWorkplanActivity(dIso, activities);
     if (actClosed) {
       closedDays[dIso] = actClosed.label || "Schools closed";
+      continue;
+    }
+    const bd = getSectionHolidayBreakdown(dIso, settings.academic_calendar, activities);
+    if (bd.closedSections.length > 0 && bd.openSections.length === 0) {
+      closedDays[dIso] = bd.rangeLabels.join(" · ") || "Holiday break";
+    } else if (bd.closedSections.length > 0) {
+      partialDays[dIso] = `${bd.closedSections.map(formatCalendarSectionName).join(", ")} off`;
     }
   }
   const closureStatus = evaluateSchoolClosureStatus({
@@ -229,6 +233,7 @@ export async function GET(request: NextRequest) {
     calendar: settings.academic_calendar,
     closureStatus,
     closedDays,
+    partialDays,
     weekSchoolDays,
     activities,
     rows: weekRows,
@@ -556,7 +561,17 @@ export async function POST(request: NextRequest) {
           });
           continue;
         }
-        const pick = pool[vi % pool.length];
+        const dayBd = getSectionHolidayBreakdown(d.date, cal, activities);
+        const closedSet = new Set(dayBd.closedSections);
+        const openPool =
+          closedSet.size > 0
+            ? pool.filter((slot) => {
+                const sec = normalizeCalendarSection(slot.section);
+                return !sec || !closedSet.has(sec);
+              })
+            : pool;
+        if (openPool.length === 0) continue;
+        const pick = openPool[vi % openPool.length];
         vi++;
         prevLastLoc = pick.loc;
         const openN = openActCounts.get(pick.campus) || 0;

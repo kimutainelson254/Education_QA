@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { CalendarDays, CheckCircle2, Eye, Plus, RefreshCw, Save, Settings, Trash2 } from "lucide-react";
 import { formatDateDMY } from "@/lib/qa/date-format";
-import { daysBetweenIso } from "@/lib/qa/rules";
+import { CALENDAR_SCHOOL_SECTIONS } from "@/lib/settings/defaults";
+import { daysBetweenIso, formatCalendarSectionName } from "@/lib/qa/rules";
 
 interface SettingsPayload {
   values: {
@@ -39,7 +40,12 @@ interface SettingsPayload {
       term2Start: string;
       term2End: string;
       holidays: string[];
-      holidayRanges?: Array<{ label?: string; start: string; end: string }>;
+      holidayRanges?: Array<{
+        label?: string;
+        start: string;
+        end: string;
+        sections?: string[];
+      }>;
     };
     reminders: {
       dailyMissingEnabled: boolean;
@@ -74,6 +80,7 @@ export function SettingsManager() {
   const [breakLabel, setBreakLabel] = useState("");
   const [breakStart, setBreakStart] = useState("");
   const [breakEnd, setBreakEnd] = useState("");
+  const [breakSections, setBreakSections] = useState<string[]>([]);
 
   // Read-Only Account / Role Preview state (HOD)
   const [previewUsers, setPreviewUsers] = useState<
@@ -687,18 +694,27 @@ export function SettingsManager() {
             <div className="space-y-2">
               {(values.academic_calendar.holidayRanges || []).map((rng, idx) => {
                 const days = rng.start && rng.end ? daysBetweenIso(rng.start, rng.end) + 1 : 0;
+                const rngSections = (rng.sections || []).filter(Boolean);
+                const scopeBadge =
+                  rngSections.length === 0 ||
+                  rngSections.length >= CALENDAR_SCHOOL_SECTIONS.length
+                    ? "All sections"
+                    : rngSections.map(formatCalendarSectionName).join(", ");
                 return (
                   <div
                     key={`${rng.start}-${rng.end}-${idx}`}
                     className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2E1EC] bg-white px-3 py-2 text-xs"
                   >
-                    <div className="space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-bold text-[#1B1361]">
                         {rng.label || "Holiday break"}
-                      </span>{" "}
+                      </span>
                       <span className="text-[#55536B] tabular-nums">
                         · {formatDateDMY(rng.start)} to {formatDateDMY(rng.end)}
                         {days > 0 ? ` (${days} day${days === 1 ? "" : "s"})` : ""}
+                      </span>
+                      <span className="rounded-full border border-[#D4D6E4] bg-[#F6F7FB] px-2 py-0.5 text-[10px] font-semibold text-[#1B1361]">
+                        {scopeBadge}
                       </span>
                     </div>
                     {canEdit ? (
@@ -734,74 +750,122 @@ export function SettingsManager() {
           )}
 
           {canEdit ? (
-            <div className="grid gap-3 sm:grid-cols-4 items-end pt-1">
-              <label className="space-y-1 text-xs font-semibold">
-                Holiday / Break label
-                <input
-                  type="text"
-                  placeholder="e.g. Ramadhan Break"
-                  value={breakLabel}
-                  onChange={(e) => setBreakLabel(e.target.value)}
-                  className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-1.5 text-xs font-normal"
-                />
-              </label>
-              <label className="space-y-1 text-xs font-semibold">
-                From date
-                <input
-                  type="date"
-                  value={breakStart}
-                  onChange={(e) => setBreakStart(e.target.value)}
-                  className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-1.5 text-xs font-normal"
-                />
-              </label>
-              <label className="space-y-1 text-xs font-semibold">
-                To date
-                <input
-                  type="date"
-                  value={breakEnd}
-                  onChange={(e) => setBreakEnd(e.target.value)}
-                  className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-1.5 text-xs font-normal"
-                />
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!breakStart || !breakEnd) {
-                    setErrorMsg("Choose both From and To dates for the holiday break.");
-                    return;
-                  }
-                  if (breakEnd < breakStart) {
-                    setErrorMsg("Holiday break To date must be on or after the From date.");
-                    return;
-                  }
-                  setErrorMsg("");
-                  const current = values.academic_calendar.holidayRanges || [];
-                  setData({
-                    ...data,
-                    values: {
-                      ...values,
-                      academic_calendar: {
-                        ...values.academic_calendar,
-                        holidayRanges: [
-                          ...current,
-                          {
-                            label: breakLabel.trim() || "School Break",
-                            start: breakStart,
-                            end: breakEnd,
-                          },
-                        ],
+            <div className="space-y-3 pt-1">
+              <div className="grid gap-3 sm:grid-cols-4 items-end">
+                <label className="space-y-1 text-xs font-semibold">
+                  Holiday / Break label
+                  <input
+                    type="text"
+                    placeholder="e.g. Ramadhan Break"
+                    value={breakLabel}
+                    onChange={(e) => setBreakLabel(e.target.value)}
+                    className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-1.5 text-xs font-normal"
+                  />
+                </label>
+                <label className="space-y-1 text-xs font-semibold">
+                  From date
+                  <input
+                    type="date"
+                    value={breakStart}
+                    onChange={(e) => setBreakStart(e.target.value)}
+                    className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-1.5 text-xs font-normal"
+                  />
+                </label>
+                <label className="space-y-1 text-xs font-semibold">
+                  To date
+                  <input
+                    type="date"
+                    value={breakEnd}
+                    onChange={(e) => setBreakEnd(e.target.value)}
+                    className="w-full rounded-xl border border-[#CFCDE0] bg-white px-3 py-1.5 text-xs font-normal"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!breakStart || !breakEnd) {
+                      setErrorMsg("Choose both From and To dates for the holiday break.");
+                      return;
+                    }
+                    if (breakEnd < breakStart) {
+                      setErrorMsg("Holiday break To date must be on or after the From date.");
+                      return;
+                    }
+                    setErrorMsg("");
+                    const current = values.academic_calendar.holidayRanges || [];
+                    const sectionsToSave =
+                      breakSections.length >= CALENDAR_SCHOOL_SECTIONS.length
+                        ? []
+                        : breakSections;
+                    setData({
+                      ...data,
+                      values: {
+                        ...values,
+                        academic_calendar: {
+                          ...values.academic_calendar,
+                          holidayRanges: [
+                            ...current,
+                            {
+                              label: breakLabel.trim() || "School Break",
+                              start: breakStart,
+                              end: breakEnd,
+                              sections: sectionsToSave,
+                            },
+                          ],
+                        },
                       },
-                    },
-                  });
-                  setBreakLabel("");
-                  setBreakStart("");
-                  setBreakEnd("");
-                }}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#1B1361] bg-white px-3 py-2 text-xs font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
-              >
-                <Plus className="h-3.5 w-3.5" strokeWidth={2} />
-                Add break
-              </button>
+                    });
+                    setBreakLabel("");
+                    setBreakStart("");
+                    setBreakEnd("");
+                    setBreakSections([]);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#1B1361] bg-white px-3 py-2 text-xs font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                >
+                  <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                  Add break
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-semibold text-[#55536B]">Sections on holiday:</span>
+                <button
+                  type="button"
+                  onClick={() => setBreakSections([])}
+                  className={`rounded-full px-3 py-1 font-semibold border transition-colors ${
+                    breakSections.length === 0
+                      ? "bg-[#1B1361] text-white border-[#1B1361]"
+                      : "bg-white text-[#55536B] border-[#D4D6E4] hover:bg-[#EEEDF7]"
+                  }`}
+                >
+                  All sections
+                </button>
+                {CALENDAR_SCHOOL_SECTIONS.map((sec) => {
+                  const checked = breakSections.includes(sec);
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => {
+                        setBreakSections((prev) => {
+                          const exists = prev.includes(sec);
+                          const next = exists
+                            ? prev.filter((s) => s !== sec)
+                            : [...prev, sec];
+                          return next.length >= CALENDAR_SCHOOL_SECTIONS.length ? [] : next;
+                        });
+                      }}
+                      className={`rounded-full px-3 py-1 font-semibold border transition-colors ${
+                        checked
+                          ? "bg-[#C9A227] text-[#1B1361] border-[#C9A227]"
+                          : "bg-white text-[#55536B] border-[#D4D6E4] hover:bg-[#FDF8E7]"
+                      }`}
+                    >
+                      {formatCalendarSectionName(sec)}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           ) : null}
         </div>

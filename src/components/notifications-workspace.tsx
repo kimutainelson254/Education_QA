@@ -302,39 +302,42 @@ export function NotificationsWorkspace({
 
       {errorMsg ? <UxErrorBanner title="Notification service error." reason={errorMsg} /> : null}
 
-      {userRole !== "HOD" && userRole !== "QUASO" && userRole !== "Data Analyst" ? null : closureStatus?.isClosed ? (
-        <SchoolClosedBanner
-          status={closureStatus}
-          userRole={userRole}
-          isHod={isHod}
-        />
-      ) : (
-        <section className="rounded-2xl border border-[#E9D796] bg-[#FDF8E8] px-4 py-3 text-xs text-[#7A5D0B] flex flex-wrap items-center justify-between gap-2">
-          <div className="space-y-0.5">
-            <p className="font-bold text-[#1B1361]">
-              {userRole === "Data Analyst"
-                ? "Data Analyst Report Deadlines (East Africa Time)"
-                : "QA Report Submission Deadlines (East Africa Time)"}
-            </p>
-            <p>
-              {userRole === "Data Analyst" ? (
-                <>
-                  <strong>Weekly:</strong> Thursday 1:30 PM ·{" "}
-                  <strong>Monthly:</strong> 1st of month at 2:00 PM
-                </>
-              ) : (
-                <>
-                  <strong>Daily:</strong> 8:30 PM (school days) ·{" "}
-                  <strong>Weekly:</strong> Thursday 1:30 PM ·{" "}
-                  <strong>Monthly:</strong> 1st of month at 2:00 PM
-                </>
-              )}
-            </p>
-          </div>
-          <span className="rounded-full border border-[#E9D796] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1B1361]">
-            Bell &amp; Email alert 30 min before deadline
-          </span>
-        </section>
+      {userRole !== "HOD" && userRole !== "QUASO" && userRole !== "Data Analyst" ? null : (
+        <>
+          <SchoolClosedBanner
+            status={closureStatus}
+            userRole={userRole}
+            isHod={isHod}
+          />
+          {closureStatus?.isClosed ? null : (
+            <section className="rounded-2xl border border-[#E9D796] bg-[#FDF8E8] px-4 py-3 text-xs text-[#7A5D0B] flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <p className="font-bold text-[#1B1361]">
+                  {userRole === "Data Analyst"
+                    ? "Data Analyst Report Deadlines (East Africa Time)"
+                    : "QA Report Submission Deadlines (East Africa Time)"}
+                </p>
+                <p>
+                  {userRole === "Data Analyst" ? (
+                    <>
+                      <strong>Weekly:</strong> Thursday 1:30 PM ·{" "}
+                      <strong>Monthly:</strong> 1st of month at 2:00 PM
+                    </>
+                  ) : (
+                    <>
+                      <strong>Daily:</strong> 8:30 PM (school days) ·{" "}
+                      <strong>Weekly:</strong> Thursday 1:30 PM ·{" "}
+                      <strong>Monthly:</strong> 1st of month at 2:00 PM
+                    </>
+                  )}
+                </p>
+              </div>
+              <span className="rounded-full border border-[#E9D796] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1B1361]">
+                Bell &amp; Email alert 30 min before deadline
+              </span>
+            </section>
+          )}
+        </>
       )}
 
       {loading ? (

@@ -1,8 +1,10 @@
 import {
+  CALENDAR_SCHOOL_SECTIONS,
   DEFAULT_CAMPUSES,
   DEFAULT_NEW_HARGEISA_UNITS,
   DEFAULT_NO_CAMPUS,
   isSchoolLeaderRole,
+  type CalendarSchoolSection,
   type CampusConfig,
   type NewHargeisaUnitConfig,
 } from "../settings/defaults.ts";
@@ -31,25 +33,129 @@ export function daysBetweenIso(a: string, b: string): number {
   return Math.round((msB - msA) / 86_400_000);
 }
 
+export interface HolidayRangeInput {
+  label?: string;
+  start: string;
+  end: string;
+  /** Empty or omitted applies to all sections; otherwise canonical section names. */
+  sections?: string[];
+}
+
 export interface AcademicCalendarInput {
   term1Start?: string;
   term1End?: string;
   term2Start?: string;
   term2End?: string;
   holidays?: string[];
-  holidayRanges?: Array<{ label?: string; start: string; end: string }>;
+  holidayRanges?: HolidayRangeInput[];
+}
+
+export function normalizeCalendarSection(raw: string | null | undefined): CalendarSchoolSection | null {
+  const s = String(raw || "").trim().toLowerCase();
+  if (!s) return null;
+  if (s === "kg" || s.includes("kindergarten") || s.includes("play")) return "KG";
+  if (s.includes("lower") || s.includes("grade 1")) return "Lower Primary";
+  if (s.includes("upper")) return "Upper Primary";
+  if (s.includes("secondary") || s === "sec" || s.includes("high")) return "Secondary";
+  return null;
+}
+
+export function formatCalendarSectionName(raw: string): string {
+  const canon = normalizeCalendarSection(raw);
+  if (canon === "KG") return "Kindergarten";
+  return canon || raw;
+}
+
+export function sectionsForCampusScope(
+  campusScope: string | null | undefined,
+  campuses: CampusConfig[] = DEFAULT_CAMPUSES
+): CalendarSchoolSection[] {
+  const tokens = String(campusScope || "")
+    .split(/[;,|]+/)
+    .map((s) => s.trim())
+    .filter((s) => Boolean(s) && s.toLowerCase() !== "all");
+  if (tokens.length === 0) return [...CALENDAR_SCHOOL_SECTIONS];
+
+  const found = new Set<CalendarSchoolSection>();
+  for (const tok of tokens) {
+    const tokLow = tok.toLowerCase();
+    const matched = campuses.find(
+      (c) =>
+        c.name.toLowerCase() === tokLow ||
+        (c.aliases || []).some((a) => a.toLowerCase() === tokLow)
+    );
+    if (matched) {
+      for (const sec of matched.sections) {
+        const canon = normalizeCalendarSection(sec);
+        if (canon) found.add(canon);
+      }
+    }
+  }
+  return found.size > 0 ? Array.from(found) : [...CALENDAR_SCHOOL_SECTIONS];
+}
+
+export function getSectionHolidayBreakdown(
+  iso: string,
+  calendar?: AcademicCalendarInput,
+  closedActivities: ClosedActivitySpan[] = []
+): {
+  closedSections: CalendarSchoolSection[];
+  openSections: CalendarSchoolSection[];
+  rangeLabels: string[];
+} {
+  const all = [...CALENDAR_SCHOOL_SECTIONS];
+  if (!isWithinSemesterCalendar(iso, calendar)) {
+    return { closedSections: all, openSections: [], rangeLabels: ["Semester break"] };
+  }
+  const holidays = calendar?.holidays || [];
+  const closedAct = isClosedByWorkplanActivity(iso, closedActivities);
+  if (holidays.includes(iso) || closedAct) {
+    return {
+      closedSections: all,
+      openSections: [],
+      rangeLabels: [closedAct?.label?.trim() || "School holiday"],
+    };
+  }
+
+  const closedSet = new Set<CalendarSchoolSection>();
+  const labels = new Set<string>();
+  for (const r of calendar?.holidayRanges || []) {
+    if (!r.start || !r.end || iso < r.start || iso > r.end) continue;
+    const rawSecs = (r.sections || []).map(normalizeCalendarSection).filter((x): x is CalendarSchoolSection => Boolean(x));
+    const secs = rawSecs.length > 0 ? rawSecs : all;
+    for (const s of secs) closedSet.add(s);
+    if (r.label?.trim()) labels.add(r.label.trim());
+  }
+
+  const closedSections = all.filter((s) => closedSet.has(s));
+  const openSections = all.filter((s) => !closedSet.has(s));
+  return {
+    closedSections,
+    openSections,
+    rangeLabels: Array.from(labels),
+  };
 }
 
 export function isHolidayDate(
   iso: string,
   holidays: string[] = [],
-  holidayRanges: Array<{ label?: string; start: string; end: string }> = []
+  holidayRanges: HolidayRangeInput[] = [],
+  targetSections?: string[]
 ): boolean {
   if (holidays.includes(iso)) return true;
+  const requiredRaw = targetSections?.length
+    ? targetSections.map(normalizeCalendarSection).filter((x): x is CalendarSchoolSection => Boolean(x))
+    : [...CALENDAR_SCHOOL_SECTIONS];
+  const required = requiredRaw.length > 0 ? Array.from(new Set(requiredRaw)) : [...CALENDAR_SCHOOL_SECTIONS];
+
+  const covered = new Set<CalendarSchoolSection>();
   for (const r of holidayRanges) {
-    if (r.start && r.end && iso >= r.start && iso <= r.end) return true;
+    if (!r.start || !r.end || iso < r.start || iso > r.end) continue;
+    const secs = (r.sections || []).map(normalizeCalendarSection).filter((x): x is CalendarSchoolSection => Boolean(x));
+    if (secs.length === 0) return true;
+    for (const s of secs) covered.add(s);
   }
-  return false;
+  return required.every((s) => covered.has(s));
 }
 
 export function isWithinSemesterCalendar(iso: string, calendar?: AcademicCalendarInput): boolean {
@@ -75,13 +181,14 @@ export function isWithinSemesterCalendar(iso: string, calendar?: AcademicCalenda
 export function isSchoolDay(
   iso: string,
   holidays: string[] = [],
-  calendar?: AcademicCalendarInput
+  calendar?: AcademicCalendarInput,
+  targetSections?: string[]
 ): boolean {
   const dow = dayOfWeekUtc(iso);
   if (dow === 4 || dow === 5) return false;
   const mergedHolidays = calendar?.holidays?.length ? calendar.holidays : holidays;
   const ranges = calendar?.holidayRanges ?? [];
-  if (isHolidayDate(iso, mergedHolidays, ranges)) return false;
+  if (isHolidayDate(iso, mergedHolidays, ranges, targetSections)) return false;
   return isWithinSemesterCalendar(iso, calendar);
 }
 
@@ -455,6 +562,7 @@ export function computeAdjustedTargets(params: {
   todayIso?: string;
   weekStart?: string;
   calendar?: AcademicCalendarInput;
+  targetSections?: string[];
 }): AdjustedTargetsResult {
   const perDayTarget = Math.max(0, Math.round(Number(params.dailyTarget || 0)));
   const todayIso = params.todayIso || todayNairobiIso();
@@ -462,10 +570,17 @@ export function computeAdjustedTargets(params: {
   const weekEnd = addDaysIso(weekStart, 4);
   const days = eachDayIso(weekStart, weekEnd, 7);
   const holidays = params.calendar?.holidays || [];
-  const schoolDaysInWeek = days.filter((d) => isSchoolDay(d, holidays, params.calendar)).length;
+  const schoolDaysInWeek = days.filter((d) =>
+    isSchoolDay(d, holidays, params.calendar, params.targetSections)
+  ).length;
   const fullWeekDays = days.length || 5;
   const holidaysInWeek = Math.max(0, fullWeekDays - schoolDaysInWeek);
-  const isSchoolDayToday = isSchoolDay(todayIso, holidays, params.calendar);
+  const isSchoolDayToday = isSchoolDay(
+    todayIso,
+    holidays,
+    params.calendar,
+    params.targetSections
+  );
 
   return {
     perDayTarget,
@@ -736,11 +851,14 @@ export interface ClosedActivitySpan {
 
 export interface SchoolClosureStatus {
   isClosed: boolean;
+  isPartial?: boolean;
   kind: "outside_semester" | "holiday" | null;
   label: string | null;
   title: string;
   detail: string;
   reopensOn: string | null;
+  closedSections?: string[];
+  openSections?: string[];
 }
 
 export function isClosedByWorkplanActivity(
@@ -764,34 +882,37 @@ export function isClosedByWorkplanActivity(
 export function isActiveSchoolDay(
   iso: string,
   calendar?: AcademicCalendarInput,
-  closedActivities: ClosedActivitySpan[] = []
+  closedActivities: ClosedActivitySpan[] = [],
+  targetSections?: string[]
 ): boolean {
-  if (!isSchoolDay(iso, calendar?.holidays || [], calendar)) return false;
+  if (!isSchoolDay(iso, calendar?.holidays || [], calendar, targetSections)) return false;
   return !isClosedByWorkplanActivity(iso, closedActivities);
 }
 
 export function countActiveSchoolDaysInMonth(
   monthYm: string,
   calendar?: AcademicCalendarInput,
-  closedActivities: ClosedActivitySpan[] = []
+  closedActivities: ClosedActivitySpan[] = [],
+  targetSections?: string[]
 ): number {
   const [y, m] = monthYm.split("-").map(Number);
   if (!y || !m) return 0;
   const nextYm = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
   const lastDay = addDaysIso(`${nextYm}-01`, -1);
   return eachDayIso(`${monthYm}-01`, lastDay, 35).filter((d) =>
-    isActiveSchoolDay(d, calendar, closedActivities)
+    isActiveSchoolDay(d, calendar, closedActivities, targetSections)
   ).length;
 }
 
 function findNextSchoolOpenDate(
   afterIso: string,
   calendar?: AcademicCalendarInput,
-  closedActivities: ClosedActivitySpan[] = []
+  closedActivities: ClosedActivitySpan[] = [],
+  targetSections?: string[]
 ): string | null {
   for (let i = 1; i <= 120; i += 1) {
     const candidate = addDaysIso(afterIso, i);
-    if (isActiveSchoolDay(candidate, calendar, closedActivities)) {
+    if (isActiveSchoolDay(candidate, calendar, closedActivities, targetSections)) {
       return candidate;
     }
   }
@@ -808,52 +929,90 @@ export function evaluateSchoolClosureStatus(params: {
   dateIso?: string;
   calendar?: AcademicCalendarInput;
   closedActivities?: ClosedActivitySpan[];
+  targetSections?: string[];
 }): SchoolClosureStatus {
   const dateIso = params.dateIso || todayNairobiIso();
   const cal = params.calendar;
   const closedActs = params.closedActivities || [];
+  const scopeRaw = params.targetSections?.length
+    ? params.targetSections.map(normalizeCalendarSection).filter((x): x is CalendarSchoolSection => Boolean(x))
+    : [...CALENDAR_SCHOOL_SECTIONS];
+  const scopeSections = scopeRaw.length > 0 ? Array.from(new Set(scopeRaw)) : [...CALENDAR_SCHOOL_SECTIONS];
 
   const inSemester = isWithinSemesterCalendar(dateIso, cal);
-  const matchingRange = (cal?.holidayRanges || []).find(
-    (r) => r.start && r.end && dateIso >= r.start && dateIso <= r.end
-  );
-  const singleHoliday = (cal?.holidays || []).includes(dateIso);
-  const closedAct = isClosedByWorkplanActivity(dateIso, closedActs);
-
   if (!inSemester) {
     return {
       isClosed: true,
+      isPartial: false,
       kind: "outside_semester",
       label: "Semester break",
       title: "Schools are currently closed (outside semester dates)",
-      detail:
-        "Today falls outside active semester dates. Daily/weekly reporting, deadlines, reminders, and workplans are paused until classes resume.",
-      reopensOn: findNextSchoolOpenDate(dateIso, cal, closedActs),
+      detail: "",
+      reopensOn: findNextSchoolOpenDate(dateIso, cal, closedActs, scopeSections),
+      closedSections: scopeSections.map(formatCalendarSectionName),
+      openSections: [],
     };
   }
 
-  if (matchingRange || closedAct || singleHoliday) {
-    const rawLabel =
-      (matchingRange?.label || "").trim() ||
-      (closedAct?.label || "").trim() ||
-      "School holiday";
+  const singleHoliday = (cal?.holidays || []).includes(dateIso);
+  const closedAct = isClosedByWorkplanActivity(dateIso, closedActs);
+  if (singleHoliday || closedAct) {
+    const rawLabel = (closedAct?.label || "").trim() || "School holiday";
     return {
       isClosed: true,
+      isPartial: false,
       kind: "holiday",
       label: rawLabel,
       title: `Schools closed — ${rawLabel}`,
-      detail:
-        "Reporting deadlines, email/bell reminders, and workplan schedules are paused while schools are closed.",
-      reopensOn: findNextSchoolOpenDate(dateIso, cal, closedActs),
+      detail: "",
+      reopensOn: findNextSchoolOpenDate(dateIso, cal, closedActs, scopeSections),
+      closedSections: scopeSections.map(formatCalendarSectionName),
+      openSections: [],
+    };
+  }
+
+  const breakdown = getSectionHolidayBreakdown(dateIso, cal, closedActs);
+  const closedInScope = scopeSections.filter((s) => breakdown.closedSections.includes(s));
+  const openInScope = scopeSections.filter((s) => !breakdown.closedSections.includes(s));
+  const rangeLabel = breakdown.rangeLabels.join(" · ") || "School holiday";
+
+  if (closedInScope.length > 0 && openInScope.length === 0) {
+    return {
+      isClosed: true,
+      isPartial: false,
+      kind: "holiday",
+      label: rangeLabel,
+      title: `Schools closed — ${rangeLabel}`,
+      detail: "",
+      reopensOn: findNextSchoolOpenDate(dateIso, cal, closedActs, scopeSections),
+      closedSections: closedInScope.map(formatCalendarSectionName),
+      openSections: [],
+    };
+  }
+
+  if (closedInScope.length > 0 && openInScope.length > 0) {
+    return {
+      isClosed: false,
+      isPartial: true,
+      kind: "holiday",
+      label: rangeLabel,
+      title: `Section holiday — ${rangeLabel}`,
+      detail: "",
+      reopensOn: findNextSchoolOpenDate(dateIso, cal, closedActs, closedInScope),
+      closedSections: closedInScope.map(formatCalendarSectionName),
+      openSections: openInScope.map(formatCalendarSectionName),
     };
   }
 
   return {
     isClosed: false,
+    isPartial: false,
     kind: null,
     label: null,
     title: "",
     detail: "",
     reopensOn: null,
+    closedSections: [],
+    openSections: scopeSections.map(formatCalendarSectionName),
   };
 }

@@ -11,6 +11,7 @@ import { getAllSettings } from "@/lib/settings/store";
 import {
   campusMatchesScope,
   computeAdjustedTargets,
+  sectionsForCampusScope,
   todayNairobiIso,
   weekStartFor,
 } from "@/lib/qa/rules";
@@ -114,11 +115,16 @@ export async function GET(request: NextRequest) {
       ? auth.user.dailyTarget
       : 1
     : auth.user.dailyTarget || settings.thresholds.lessonsPerDay;
+  const targetSections =
+    isCampusLeader && campusScope
+      ? sectionsForCampusScope(campusScope, settings.campuses)
+      : undefined;
   const adj = computeAdjustedTargets({
     dailyTarget: perDay,
     todayIso: today,
     weekStart: ws,
     calendar: settings.academic_calendar,
+    targetSections,
   });
   const myNameLow = auth.user.name.trim().toLowerCase();
   const myObsDates = await db

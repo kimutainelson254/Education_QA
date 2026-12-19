@@ -114,6 +114,15 @@ export const DEFAULT_SECTION_LIST: string[] = [
   "Secondary",
 ];
 
+/** Canonical school sections used for section-specific calendar holidays. */
+export const CALENDAR_SCHOOL_SECTIONS = [
+  "KG",
+  "Lower Primary",
+  "Upper Primary",
+  "Secondary",
+] as const;
+export type CalendarSchoolSection = (typeof CALENDAR_SCHOOL_SECTIONS)[number];
+
 export const DEFAULT_NO_CAMPUS = "Campus not set";
 
 export const DEFAULT_THRESHOLDS: ThresholdSettings = {
@@ -208,7 +217,12 @@ export const SETTING_DEFAULTS = {
     term2Start: "" as string,
     term2End: "" as string,
     holidays: [] as string[],
-    holidayRanges: [] as Array<{ label?: string; start: string; end: string }>,
+    holidayRanges: [] as Array<{
+      label?: string;
+      start: string;
+      end: string;
+      sections?: string[];
+    }>,
   },
   teacher_reviews: {} as Record<
     string,

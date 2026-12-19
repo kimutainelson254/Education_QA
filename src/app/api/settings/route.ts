@@ -181,6 +181,7 @@ export async function PATCH(request: NextRequest) {
               label: z.string().trim().max(80).optional().default(""),
               start: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/),
               end: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/),
+              sections: z.array(z.string().trim()).optional().default([]),
             })
           )
           .optional()

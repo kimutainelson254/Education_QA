@@ -23,6 +23,7 @@ import {
   normalizeTeachingTrack,
   reportingUnit,
   requiredTrackForUser,
+  sectionsForCampusScope,
   TEACHING_TRACKS,
   teachingTrackLabel,
   todayNairobiIso,
@@ -179,8 +180,17 @@ export async function GET(request: NextRequest) {
       ];
     })
   );
+  const scopeTargetSections =
+    isCampusLeader && campusScope
+      ? sectionsForCampusScope(campusScope, settings.campuses)
+      : undefined;
   const schoolDays = from
-    ? Math.max(0, eachDayIso(from, to, 180).filter((d) => isSchoolDay(d, cal.holidays, cal)).length)
+    ? Math.max(
+        0,
+        eachDayIso(from, to, 180).filter((d) =>
+          isSchoolDay(d, cal.holidays, cal, scopeTargetSections)
+        ).length
+      )
     : 20;
 
   const byObs = new Map<

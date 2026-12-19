@@ -13,6 +13,7 @@ import {
   evaluateSchoolClosureStatus,
   evaluateTeacherReviewStatus,
   formatVerNo,
+  getSectionHolidayBreakdown,
   inferTeachingTrackFromObservation,
   isSchoolDay,
   isValidLuhn12,
@@ -24,6 +25,7 @@ import {
   resolveHistoricalObserverSection,
   resolveObservedTeacherTrack,
   scrubNamesForAi,
+  sectionsForCampusScope,
   weekStartFor,
   weeklyDeadlineIso,
 } from "../rules.ts";
@@ -689,4 +691,81 @@ test("Historical observer classification and school closure status evaluation", 
     }),
     0
   );
+});
+
+test("Section-specific holiday breaks apply selectively while opening/closing apply to all", () => {
+  const secCal = {
+    term1Start: "2026-09-05",
+    term1End: "2026-12-16",
+    term2Start: "2027-01-02",
+    term2End: "2027-05-20",
+    holidays: [],
+    holidayRanges: [
+      {
+        label: "KG & Lower Early Break",
+        start: "2026-12-12",
+        end: "2026-12-16",
+        sections: ["KG", "Lower Primary"],
+      },
+    ],
+  };
+
+  // Whole school (QUASO) sees partial break (Upper & Secondary remain open)
+  const quasoStatus = evaluateSchoolClosureStatus({
+    dateIso: "2026-12-14",
+    calendar: secCal,
+  });
+  assert.equal(quasoStatus.isClosed, false);
+  assert.equal(quasoStatus.isPartial, true);
+  assert.deepEqual(quasoStatus.closedSections, ["Kindergarten", "Lower Primary"]);
+  assert.deepEqual(quasoStatus.openSections, ["Upper Primary", "Secondary"]);
+
+  // Main KG (KG only) is fully closed
+  const mainKgSecs = sectionsForCampusScope("Main KG");
+  assert.deepEqual(mainKgSecs, ["KG"]);
+  const mainKgStatus = evaluateSchoolClosureStatus({
+    dateIso: "2026-12-14",
+    calendar: secCal,
+    targetSections: mainKgSecs,
+  });
+  assert.equal(mainKgStatus.isClosed, true);
+  assert.equal(mainKgStatus.isPartial, false);
+  assert.equal(isSchoolDay("2026-12-14", [], secCal, mainKgSecs), false);
+
+  // Masalaha Secondary (Secondary only) stays open
+  const secSecs = sectionsForCampusScope("Masalaha Secondary");
+  assert.deepEqual(secSecs, ["Secondary"]);
+  const secStatus = evaluateSchoolClosureStatus({
+    dateIso: "2026-12-14",
+    calendar: secCal,
+    targetSections: secSecs,
+  });
+  assert.equal(secStatus.isClosed, false);
+  assert.equal(secStatus.isPartial, false);
+  assert.equal(isSchoolDay("2026-12-14", [], secCal, secSecs), true);
+
+  // 200 Street (KG, Lower Primary, Upper Primary) stays open for Upper Primary with partial note
+  const st200Secs = sectionsForCampusScope("200 Street");
+  const st200Status = evaluateSchoolClosureStatus({
+    dateIso: "2026-12-14",
+    calendar: secCal,
+    targetSections: st200Secs,
+  });
+  assert.equal(st200Status.isClosed, false);
+  assert.equal(st200Status.isPartial, true);
+  assert.deepEqual(st200Status.openSections, ["Upper Primary"]);
+
+  // Breakdown confirms exact open/closed sections
+  const bd = getSectionHolidayBreakdown("2026-12-14", secCal);
+  assert.deepEqual(bd.closedSections, ["KG", "Lower Primary"]);
+  assert.deepEqual(bd.openSections, ["Upper Primary", "Secondary"]);
+
+  // Outside semester dates closes ALL sections including Secondary
+  const closedSecOutside = evaluateSchoolClosureStatus({
+    dateIso: "2026-12-19",
+    calendar: secCal,
+    targetSections: secSecs,
+  });
+  assert.equal(closedSecOutside.isClosed, true);
+  assert.equal(closedSecOutside.kind, "outside_semester");
 });

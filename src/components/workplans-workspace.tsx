@@ -84,6 +84,7 @@ export function WorkplansWorkspace() {
   const [campuses, setCampuses] = useState<Array<{ name: string; sections: string[] }>>([]);
   const [closureStatus, setClosureStatus] = useState<SchoolClosureStatus | null>(null);
   const [closedDays, setClosedDays] = useState<Record<string, string>>({});
+  const [partialDays, setPartialDays] = useState<Record<string, string>>({});
   const [weekSchoolDays, setWeekSchoolDays] = useState<number>(5);
   const [rows, setRows] = useState<WorkplanRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -145,6 +146,7 @@ export function WorkplansWorkspace() {
           campuses?: Array<{ name: string; sections: string[] }>;
           closureStatus?: SchoolClosureStatus;
           closedDays?: Record<string, string>;
+          partialDays?: Record<string, string>;
           weekSchoolDays?: number;
           activities?: Array<{ startDate: string; endDate: string; activityType: string; label: string }>;
           rows?: WorkplanRow[];
@@ -173,6 +175,7 @@ export function WorkplansWorkspace() {
         setCampuses(json.campuses || []);
         setClosureStatus(json.closureStatus || null);
         setClosedDays(json.closedDays || {});
+        setPartialDays(json.partialDays || {});
         if (typeof json.weekSchoolDays === "number") setWeekSchoolDays(json.weekSchoolDays);
         setActivities(json.activities || []);
         setRows(json.rows || []);
@@ -458,18 +461,17 @@ export function WorkplansWorkspace() {
         <UxErrorBanner title="Workplan error." reason={errorMsg} />
       ) : null}
 
-      {!loading && (closureStatus?.isClosed || weekSchoolDays === 0) ? (
+      {!loading && (closureStatus?.isClosed || closureStatus?.isPartial || weekSchoolDays === 0) ? (
         <SchoolClosedBanner
           status={
-            closureStatus?.isClosed
+            closureStatus?.isClosed || closureStatus?.isPartial
               ? closureStatus
               : {
                   isClosed: true,
                   kind: "holiday",
                   label: "Schools closed this week",
                   title: "Schools closed during this week",
-                  detail:
-                    "No campus workplans or daily/weekly reports are expected for closed school weeks.",
+                  detail: "",
                   reopensOn: null,
                 }
           }
@@ -546,15 +548,18 @@ export function WorkplansWorkspace() {
                 {days.map((dayIso) => {
                   const isToday = dayIso === today;
                   const closedReason = closedDays[dayIso];
+                  const partialReason = partialDays[dayIso];
                   return (
                     <th
                       key={dayIso}
                       className={`p-3.5 print:p-2.5 align-top border-r last:border-r-0 border-[#E4E6F0] ${
                         closedReason
                           ? "bg-[#F3F5FA] print:bg-[#FAFBFD]"
-                          : isToday
-                            ? "bg-[#F2F8EC] print:bg-[#FAFBFD]"
-                            : ""
+                          : partialReason
+                            ? "bg-[#FEFBF0] print:bg-[#FAFBFD]"
+                            : isToday
+                              ? "bg-[#F2F8EC] print:bg-[#FAFBFD]"
+                              : ""
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
@@ -573,6 +578,10 @@ export function WorkplansWorkspace() {
                           <span className="rounded-full border border-[#CBD5E1] bg-white px-2 py-0.5 text-[10px] font-bold text-[#475569]">
                             Closed
                           </span>
+                        ) : partialReason ? (
+                          <span className="rounded-full border border-[#E9D796] bg-white px-2 py-0.5 text-[10px] font-bold text-[#7A5D0B]">
+                            Partial
+                          </span>
                         ) : isToday ? (
                           <span className="no-print rounded-full bg-[#8BBD42] px-2 py-0.5 text-[10px] font-extrabold text-[#24400A]">
                             Today
@@ -590,9 +599,9 @@ export function WorkplansWorkspace() {
                       >
                         {formatDateDMY(dayIso)}
                       </p>
-                      {closedReason ? (
-                        <p className="mt-0.5 text-[10px] font-medium text-[#64748B] truncate">
-                          {closedReason}
+                      {closedReason || partialReason ? (
+                        <p className="mt-0.5 text-[10px] font-medium text-[#64748B] truncate" title={closedReason || partialReason}>
+                          {closedReason || partialReason}
                         </p>
                       ) : null}
                     </th>

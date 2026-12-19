@@ -15,7 +15,7 @@ function pauseBadgeForRole(userRole?: string): string {
 
 /**
  * Minimalist role-specific notice banner displayed when today (or a viewed week/month)
- * falls outside semester dates or during a holiday break.
+ * falls outside semester dates, during a full break, or during a section-specific holiday.
  */
 export function SchoolClosedBanner({
   status,
@@ -29,18 +29,29 @@ export function SchoolClosedBanner({
   isHod?: boolean;
   className?: string;
 }) {
-  if (!status?.isClosed) return null;
+  if (!status || (!status.isClosed && !status.isPartial)) return null;
 
-  const badgeLabel = pauseBadgeForRole(userRole);
+  const isPartial = !status.isClosed && Boolean(status.isPartial);
+  const badgeLabel = isPartial ? "Partial Break" : pauseBadgeForRole(userRole);
+  const closedList = (status.closedSections || []).join(", ");
+  const openList = (status.openSections || []).join(", ");
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className={`no-print rounded-2xl border border-[#CBD7EB] bg-gradient-to-br from-[#F2F6FC] via-white to-[#FAFBFD] px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3 ${className}`}
+      className={`no-print rounded-2xl border px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3 ${
+        isPartial
+          ? "border-[#E9D796] bg-[#FDF8E8]/70"
+          : "border-[#CBD7EB] bg-gradient-to-br from-[#F2F6FC] via-white to-[#FAFBFD]"
+      } ${className}`}
     >
       <div className="flex items-center gap-3 min-w-0 flex-1">
-        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#E6EEF9] text-[#1B1361]">
+        <span
+          className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+            isPartial ? "bg-[#F5E6B3] text-[#7A5D0B]" : "bg-[#E6EEF9] text-[#1B1361]"
+          }`}
+        >
           <CalendarOff className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
         </span>
         <div className="min-w-0 space-y-0.5">
@@ -48,11 +59,24 @@ export function SchoolClosedBanner({
             <h2 className="font-serif text-sm font-bold text-[#1B1361]">
               {status.title}
             </h2>
-            <span className="inline-flex items-center rounded-full border border-[#E9D796] bg-[#FDF8E8] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#7A5D0B]">
+            <span className="inline-flex items-center rounded-full border border-[#E9D796] bg-white px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#7A5D0B]">
               {badgeLabel}
             </span>
           </div>
-          {status.reopensOn ? (
+          {isPartial ? (
+            <p className="text-xs text-[#55536B]">
+              {closedList} closed · <span className="text-[#1B1361] font-medium">{openList} active</span>
+              {status.reopensOn ? (
+                <>
+                  {" "}
+                  · Resumes{" "}
+                  <strong className="text-[#1B1361] tabular-nums">
+                    {formatDateDMY(status.reopensOn)}
+                  </strong>
+                </>
+              ) : null}
+            </p>
+          ) : status.reopensOn ? (
             <p className="text-xs text-[#55536B]">
               Next active school day:{" "}
               <strong className="text-[#1B1361] tabular-nums">

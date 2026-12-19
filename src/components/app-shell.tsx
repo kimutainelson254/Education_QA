@@ -569,13 +569,21 @@ export function AppShell({
                         </p>
                       </div>
                     ) : (
-                      <div className="rounded-xl border border-[#E9D796] bg-[#FDF8E8] px-2.5 py-2 text-[11px] text-[#7A5D0B] space-y-0.5">
-                        <p className="font-bold text-[#1B1361]">Report Deadlines (EAT · Email 30m prior)</p>
-                        <p>
-                          {user.role === "Data Analyst"
-                            ? "Weekly: Thu 1:30 PM · Monthly: 1st, 2:00 PM"
-                            : "Daily: 8:30 PM · Weekly: Thu 1:30 PM · Monthly: 1st, 2:00 PM"}
-                        </p>
+                      <div className="space-y-1.5">
+                        {closureStatus?.isPartial ? (
+                          <div className="rounded-xl border border-[#E9D796] bg-[#FDF8E8]/80 px-2.5 py-1.5 text-[11px] text-[#7A5D0B]">
+                            <span className="font-bold text-[#1B1361]">{closureStatus.title}:</span>{" "}
+                            {(closureStatus.closedSections || []).join(", ")} off
+                          </div>
+                        ) : null}
+                        <div className="rounded-xl border border-[#E9D796] bg-[#FDF8E8] px-2.5 py-2 text-[11px] text-[#7A5D0B] space-y-0.5">
+                          <p className="font-bold text-[#1B1361]">Report Deadlines (EAT · Email 30m prior)</p>
+                          <p>
+                            {user.role === "Data Analyst"
+                              ? "Weekly: Thu 1:30 PM · Monthly: 1st, 2:00 PM"
+                              : "Daily: 8:30 PM · Weekly: Thu 1:30 PM · Monthly: 1st, 2:00 PM"}
+                          </p>
+                        </div>
                       </div>
                     )}
                     {bellItems.length === 0 ? (
