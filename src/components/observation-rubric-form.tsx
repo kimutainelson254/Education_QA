@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DM_Sans, EB_Garamond } from "next/font/google";
 import {
   APP_B_MARKS_ROLES,
   APP_B_OBS_TYPES,
@@ -20,10 +21,38 @@ import { todayNairobiIso } from "@/lib/qa/rules";
 import {
   createZipOfObservationPdfs,
   renderAppBPdfBlob,
+  requestObservationVerification,
   shortObsFileName,
   triggerBlobDownload,
   type AppBPdfObservationInput,
 } from "@/lib/qa/app-b-pdf";
+
+const ebGaramond = EB_Garamond({
+  subsets: ["latin"],
+  weight: ["600", "700"],
+  variable: "--font-appb-serif",
+  display: "swap",
+});
+
+const dmSans = DM_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-appb-sans",
+  display: "swap",
+});
+
+function resolveCanonicalObserverName(
+  rawName: string | null | undefined,
+  groups: Array<{ label: string; names: string[] }>
+): string {
+  const clean = String(rawName || "").replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+  const allKnownNames = groups.flatMap((g) => g.names);
+  return (
+    allKnownNames.find((n) => n.trim().toLowerCase() === clean.toLowerCase()) ||
+    clean
+  );
+}
 
 const AUTO_DRAFT_KEY = "elm_obs_draft";
 const DRAFTS_KEY = "elm_saved_drafts";
@@ -177,7 +206,7 @@ export function ObservationRubricForm({
   const [savedDrafts, setSavedDrafts] = useState<SavedDraftEntry[]>([]);
   const [draftsModalOpen, setDraftsModalOpen] = useState(false);
 
-  const [banner, setBanner] = useState<{ msg: string; type: "" | "green" | "red" }>({
+  const [banner, setBanner] = useState<{ msg: string; type: "" | "green" | "amber" | "red" }>({
     msg: "",
     type: "",
   });
@@ -185,6 +214,14 @@ export function ObservationRubricForm({
     msg: "",
     bad: false,
   });
+  const [confirmModal, setConfirmModal] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    cancelLabel?: string;
+    tone?: "navy" | "danger" | "gold";
+    onConfirm: () => void;
+  } | null>(null);
   const [zipBusy, setZipBusy] = useState(false);
   const [zipRetryLabel, setZipRetryLabel] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
@@ -193,6 +230,7 @@ export function ObservationRubricForm({
   const generalRef = useRef<HTMLDivElement | null>(null);
   const lessonRef = useRef<HTMLTextAreaElement | null>(null);
   const dateDisplayRef = useRef<HTMLInputElement | null>(null);
+  const datePickerRef = useRef<HTMLInputElement | null>(null);
   const campusRef = useRef<HTMLSelectElement | null>(null);
   const sectionRef = useRef<HTMLSelectElement | null>(null);
   const teacherRef = useRef<HTMLSelectElement | null>(null);
@@ -262,33 +300,71 @@ export function ObservationRubricForm({
     return todayNairobiIso().slice(0, 4);
   }, [dateIso]);
 
-  const { earned, possible, percentage } = useMemo(() => {
+  const { earned, possible, percentage, ratedCount, excludedCount, totalIndicators, remainingCount } = useMemo(() => {
     let e = 0;
     let p = 0;
+    let rCount = 0;
+    let exCount = 0;
+    let total = 0;
     rubricDef.forEach((dom, dIdx) => {
       dom.indicators.forEach((_ind, iIdx) => {
+        total += 1;
         const k = `${dIdx}-${iIdx}`;
-        if (!excludedMap[k]) {
+        if (excludedMap[k]) {
+          exCount += 1;
+        } else {
           p += 3;
-          if (scoresMap[k] !== undefined) e += scoresMap[k];
+          if (scoresMap[k] !== undefined) {
+            e += scoresMap[k];
+            rCount += 1;
+          }
         }
       });
     });
     const pct = p === 0 ? "0" : ((e / p) * 100).toFixed(1);
-    return { earned: e, possible: p, percentage: pct };
+    return {
+      earned: e,
+      possible: p,
+      percentage: pct,
+      ratedCount: rCount,
+      excludedCount: exCount,
+      totalIndicators: total,
+      remainingCount: Math.max(0, total - rCount - exCount),
+    };
   }, [rubricDef, excludedMap, scoresMap]);
 
-  // Warn on reload during active save
+  const hasUnsavedWork = useMemo(
+    () =>
+      !submittedOK &&
+      !testSubmittedOK &&
+      (Object.keys(scoresMap).length > 0 || Boolean(teacher)),
+    [submittedOK, testSubmittedOK, scoresMap, teacher]
+  );
+
+  // Warn on reload / closing tab while saving or when observation scores/teacher are unsaved
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (isSaving) {
+      if (isSaving || hasUnsavedWork) {
         e.preventDefault();
         e.returnValue = "";
       }
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [isSaving]);
+  }, [isSaving, hasUnsavedWork]);
+
+  // Close open dialogs with Escape
+  useEffect(() => {
+    if (!draftsModalOpen && !confirmModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (confirmModal) setConfirmModal(null);
+        else if (draftsModalOpen) setDraftsModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [draftsModalOpen, confirmModal]);
 
   // Auto-resize lesson title
   const autoResizeLesson = useCallback(() => {
@@ -406,11 +482,10 @@ export function ObservationRubricForm({
           setCurrentUser(json.currentUser);
           const hasAuto = Boolean(localStorage.getItem(AUTO_DRAFT_KEY));
           if (!hasAuto && json.currentUser.name) {
-            const allKnownNames = (json.observerGroups || APP_B_OBSERVER_GROUPS).flatMap((g) => g.names);
-            const canonicalObs =
-              allKnownNames.find(
-                (n) => n.trim().toLowerCase() === json.currentUser!.name.trim().toLowerCase()
-              ) || json.currentUser.name;
+            const canonicalObs = resolveCanonicalObserverName(
+              json.currentUser.name,
+              json.observerGroups || APP_B_OBSERVER_GROUPS
+            );
             setObserver((prev) => prev || canonicalObs);
             setObserverTitle((prev) => prev || json.currentUser!.defaultObserverTitle || "");
             if (
@@ -753,20 +828,25 @@ export function ObservationRubricForm({
 
     const missing = checks.filter((c) => c[0]);
     if (missing.length) {
-      alert("Please complete: " + missing.map((c) => c[1]).join(", "));
+      const msg = "Please complete: " + missing.map((c) => c[1]).join(", ");
+      setBanner({ msg, type: "red" });
+      setStatusText({ msg, bad: true });
       missing[0][2]?.focus();
       return false;
     }
 
     if (d.timeOut <= d.timeIn) {
-      alert("Time Out must be later than Time In.");
+      const msg = "Time Out must be later than Time In.";
+      setBanner({ msg, type: "red" });
+      setStatusText({ msg, bad: true });
       timeOutRef.current?.focus();
       return false;
     }
 
     const nameCheck = validateTwoPartTeacherName(d.teacher);
     if (!nameCheck.valid) {
-      alert(nameCheck.message);
+      setBanner({ msg: nameCheck.message, type: "red" });
+      setStatusText({ msg: nameCheck.message, bad: true });
       if (teacher === "manual") manualTeacherRef.current?.focus();
       else if (needsTeacherCleanup) cleanupTeacherRef.current?.focus();
       else teacherRef.current?.focus();
@@ -782,73 +862,6 @@ export function ObservationRubricForm({
     return next;
   }
 
-  async function issueVerificationForCopy(
-    d: ReturnType<typeof collectObservation>["payload"],
-    copyType: "QA" | "Teacher"
-  ): Promise<{ ok: boolean; offline: boolean; footerText: string; error?: string }> {
-    if (isTestMode) {
-      return {
-        ok: true,
-        offline: false,
-        footerText: "VERIFICATION NO: TEST SANDBOX (NOT REGISTERED)",
-      };
-    }
-    if (!navigator.onLine) {
-      return {
-        ok: false,
-        offline: true,
-        footerText: "VERIFICATION NO: UNVERIFIED (OFFLINE)",
-        error: "Offline",
-      };
-    }
-    try {
-      const res = await fetch("/api/observations/verification", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          copyType,
-          date: d.date,
-          campus: d.campus,
-          section: d.section,
-          teacher: d.teacher,
-          subject: d.subject,
-          className: d.className,
-          lessonTitle: d.lessonTitle,
-          observer: d.observer,
-          observerTitle: d.observerTitle,
-          earned: d.earned,
-          possible: d.possible,
-          percentage: d.percentage,
-        }),
-      });
-      const json = (await res.json()) as {
-        success?: boolean;
-        verificationNo?: string;
-        error?: string;
-      };
-      if (json.success && json.verificationNo) {
-        return {
-          ok: true,
-          offline: false,
-          footerText: `VERIFICATION NO: ${json.verificationNo}`,
-        };
-      }
-      return {
-        ok: false,
-        offline: true,
-        footerText: "VERIFICATION NO: UNVERIFIED (OFFLINE)",
-        error: json.error || "Verification server returned no number.",
-      };
-    } catch (err) {
-      return {
-        ok: false,
-        offline: true,
-        footerText: "VERIFICATION NO: UNVERIFIED (OFFLINE)",
-        error: err instanceof Error ? err.message : "Network error",
-      };
-    }
-  }
-
   async function saveQaPdfInBackground(
     payload: ReturnType<typeof collectObservation>["payload"],
     pdfInput: AppBPdfObservationInput,
@@ -858,7 +871,9 @@ export function ObservationRubricForm({
     if (!navigator.onLine) return;
     try {
       await withPdfLock(async () => {
-        const verQ = await issueVerificationForCopy(payload, "QA");
+        const verQ = await requestObservationVerification(payload, "QA", {
+          testMode: isTestMode,
+        });
         const blobQ = await renderAppBPdfBlob({ ...pdfInput, elmCode }, "internal", verQ.footerText);
         const base64 = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
@@ -890,28 +905,11 @@ export function ObservationRubricForm({
     }
   }
 
-  async function handleSubmitObservation() {
-    if (isSaving || submittedOK) return;
-    if (currentUser?.readOnlyPreview) {
-      setBanner({
-        msg: "Read-Only Preview is active. Exit Read-Only Preview from the top bar before submitting an observation.",
-        type: "red",
-      });
-      return;
-    }
-
-    const { payload, pdfInput, uiSnapshot } = collectObservation();
-    if (!validateForm(payload)) return;
-
-    if (
-      payload.notRated > 0 &&
-      !confirm(
-        `${payload.notRated} indicator(s) are not rated and will count as 0.\n\nTick "Exclude" for any that do not apply. Submit anyway?`
-      )
-    ) {
-      return;
-    }
-
+  async function executeObservationSubmit(
+    payload: ReturnType<typeof collectObservation>["payload"],
+    pdfInput: AppBPdfObservationInput,
+    uiSnapshot: ReturnType<typeof collectObservation>["uiSnapshot"]
+  ) {
     if (isTestMode) {
       setTestSubmittedOK(true);
       setBanner({
@@ -919,7 +917,7 @@ export function ObservationRubricForm({
         type: "green",
       });
       setStatusText({
-        msg: '🧪 TEST MODE: Validation passed. Click "Download PDFs (.zip)" to download test copies.',
+        msg: 'TEST MODE: Validation passed. Click "Download PDFs (.zip)" to download test copies.',
         bad: false,
       });
       return;
@@ -985,21 +983,27 @@ export function ObservationRubricForm({
         }
       }
 
-      setStatusText({
-        msg: json.duplicate
-          ? "Existing observation confirmed in QA database."
-          : "Saved to QA database. Saving rubric PDF copy...",
-        bad: false,
-      });
-      setBanner({
-        msg: `Saved: ${payload.teacher} (${isoToDmy(payload.date) || payload.date})`,
-        type: "green",
-      });
-      onSaved?.();
-
-      if (!json.duplicate) {
+      if (json.duplicate) {
+        setStatusText({
+          msg: "Existing observation confirmed in QA database (no duplicate row created).",
+          bad: false,
+        });
+        setBanner({
+          msg: `Duplicate detected — matched an observation already saved for ${payload.teacher} (${isoToDmy(payload.date) || payload.date}) at ${payload.timeIn}.`,
+          type: "amber",
+        });
+      } else {
+        setStatusText({
+          msg: "Saved to QA database. Saving rubric PDF copy…",
+          bad: false,
+        });
+        setBanner({
+          msg: `Saved: ${payload.teacher} (${isoToDmy(payload.date) || payload.date})`,
+          type: "green",
+        });
         void saveQaPdfInBackground(payload, pdfInput, json.id, code);
       }
+      onSaved?.();
     } catch (err) {
       setBanner({
         msg: "Not saved. Check your internet connection and click Retry Submit.",
@@ -1014,9 +1018,43 @@ export function ObservationRubricForm({
     }
   }
 
+  async function handleSubmitObservation() {
+    if (isSaving || submittedOK) return;
+    if (currentUser?.readOnlyPreview) {
+      setBanner({
+        msg: "Read-Only Preview is active. Exit Read-Only Preview from the top bar before submitting an observation.",
+        type: "red",
+      });
+      return;
+    }
+
+    const { payload, pdfInput, uiSnapshot } = collectObservation();
+    if (!validateForm(payload)) return;
+
+    if (payload.notRated > 0) {
+      setConfirmModal({
+        title: `${payload.notRated} unrated indicator${payload.notRated === 1 ? "" : "s"}`,
+        message: `${payload.notRated} indicator(s) are not rated and will count as 0. Tick "Exclude" on any indicator that did not apply to this lesson, or submit anyway.`,
+        confirmLabel: "Submit anyway",
+        cancelLabel: "Review rubric",
+        tone: "gold",
+        onConfirm: () => {
+          setConfirmModal(null);
+          void executeObservationSubmit(payload, pdfInput, uiSnapshot);
+        },
+      });
+      return;
+    }
+
+    await executeObservationSubmit(payload, pdfInput, uiSnapshot);
+  }
+
   async function handleDownloadZip() {
     if (!submittedOK && !testSubmittedOK) {
-      alert('Please save and submit the observation first before downloading PDFs.');
+      setBanner({
+        msg: "Please save and submit the observation first before downloading PDFs.",
+        type: "red",
+      });
       return;
     }
 
@@ -1026,8 +1064,12 @@ export function ObservationRubricForm({
 
     try {
       await withPdfLock(async () => {
-        const verT = await issueVerificationForCopy(payload, "Teacher");
-        const verQ = await issueVerificationForCopy(payload, "QA");
+        const verT = await requestObservationVerification(payload, "Teacher", {
+          testMode: isTestMode,
+        });
+        const verQ = await requestObservationVerification(payload, "QA", {
+          testMode: isTestMode,
+        });
         if (verT.offline || verQ.offline) offlineFlag = true;
 
         setStatusText({ msg: "Creating the two PDFs…", bad: false });
@@ -1069,10 +1111,11 @@ export function ObservationRubricForm({
         }, 900);
       }
     } catch (err) {
-      alert(
+      const msg =
         "Something went wrong while creating the PDF: " +
-          (err instanceof Error ? err.message : String(err))
-      );
+        (err instanceof Error ? err.message : String(err));
+      setBanner({ msg, type: "red" });
+      setStatusText({ msg, bad: true });
     } finally {
       setZipBusy(false);
     }
@@ -1080,7 +1123,11 @@ export function ObservationRubricForm({
 
   function handleSaveDraft() {
     if (!teacher) {
-      alert("Please select a teacher before saving a draft.");
+      setBanner({
+        msg: "Please select a teacher before saving a draft.",
+        type: "red",
+      });
+      teacherRef.current?.focus();
       return;
     }
     const { payload, uiSnapshot } = collectObservation();
@@ -1099,12 +1146,19 @@ export function ObservationRubricForm({
     if (existingIdx > -1) next[existingIdx] = entry;
     else next.push(entry);
     persistDrafts(next);
-
-    if (confirm("Draft saved successfully.\n\nWould you like to clear the form to start a new observation?")) {
-      handleStartNew(true);
-    } else {
-      setActiveDraftId(id);
-    }
+    setActiveDraftId(id);
+    setStatusText({ msg: `Draft saved for ${entry.displayTitle}.`, bad: false });
+    setConfirmModal({
+      title: "Draft saved",
+      message: "Your progress is stored in Saved Drafts on this browser. Would you like to clear the form to start a new observation?",
+      confirmLabel: "Clear & start new",
+      cancelLabel: "Keep editing",
+      tone: "navy",
+      onConfirm: () => {
+        setConfirmModal(null);
+        handleStartNew(true);
+      },
+    });
   }
 
   function handleResumeDraft(id: string) {
@@ -1116,6 +1170,12 @@ export function ObservationRubricForm({
     setSection(f.sectionSelect || "");
     setTeacher(f.teacherSelect || "");
     setManualTeacher(f.fManualTeacher || "");
+    if (f.teacherSelect && f.teacherSelect !== "manual") {
+      const check = validateTwoPartTeacherName(f.teacherSelect);
+      setCleanedTeacherName(check.valid ? "" : check.strippedName);
+    } else {
+      setCleanedTeacherName("");
+    }
     setDateIso(f.fDate || "");
     setDateDisplay(isoToDmy(f.fDate || ""));
     setSubject(f.fSubject || "");
@@ -1157,10 +1217,19 @@ export function ObservationRubricForm({
   }
 
   function handleDeleteDraft(id: string) {
-    if (!confirm("Are you sure you want to delete this draft?")) return;
-    const next = savedDrafts.filter((d) => d.id !== id);
-    persistDrafts(next);
-    if (activeDraftId === id) setActiveDraftId(null);
+    setConfirmModal({
+      title: "Delete saved draft?",
+      message: "This removes the draft permanently from this browser.",
+      confirmLabel: "Delete draft",
+      cancelLabel: "Cancel",
+      tone: "danger",
+      onConfirm: () => {
+        setConfirmModal(null);
+        const next = savedDrafts.filter((d) => d.id !== id);
+        persistDrafts(next);
+        if (activeDraftId === id) setActiveDraftId(null);
+      },
+    });
   }
 
   function handleStartNew(skipConfirm = false) {
@@ -1169,9 +1238,19 @@ export function ObservationRubricForm({
       !skipConfirm &&
       !submittedOK &&
       !testSubmittedOK &&
-      Object.keys(scoresMap).length > 0 &&
-      !confirm("This observation has not been submitted. Start a new one and lose it?")
+      Object.keys(scoresMap).length > 0
     ) {
+      setConfirmModal({
+        title: "Start a new observation?",
+        message: "This observation has not been submitted yet. Starting a new one will clear your unsaved scores and remarks.",
+        confirmLabel: "Discard & start new",
+        cancelLabel: "Keep editing",
+        tone: "danger",
+        onConfirm: () => {
+          setConfirmModal(null);
+          handleStartNew(true);
+        },
+      });
       return;
     }
 
@@ -1203,7 +1282,7 @@ export function ObservationRubricForm({
     setClassName("");
     setLessonTitle("");
     setLearners("");
-    setObserver(currentUser?.name || "");
+    setObserver(resolveCanonicalObserverName(currentUser?.name, effectiveObserverGroups));
     setManualObserver("");
     setObserverTitle(currentUser?.defaultObserverTitle || "");
     setObsType("");
@@ -1218,25 +1297,9 @@ export function ObservationRubricForm({
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  async function handleGenerateAiRemarks() {
-    if (!isHodUser) return;
-    const { payload } = collectObservation();
-    if (payload.rated === 0) {
-      alert("Please score at least a few indicators before generating AI remarks.");
-      return;
-    }
-    const existingText = generalRef.current
-      ? (generalRef.current.innerText || "").replace(/\u00a0/g, " ").trim()
-      : "";
-    if (
-      existingText &&
-      !confirm("Replace the current General Remarks with AI-generated remarks?")
-    ) {
-      return;
-    }
-
+  async function runGenerateAiRemarks(payload: ReturnType<typeof collectObservation>["payload"]) {
     setAiBusy(true);
-    setStatusText({ msg: "Generating AI coaching remarks...", bad: false });
+    setStatusText({ msg: "Generating AI coaching remarks…", bad: false });
     try {
       const res = await fetch("/api/observations/ai-remarks", {
         method: "POST",
@@ -1253,18 +1316,48 @@ export function ObservationRubricForm({
           bad: false,
         });
       } else {
-        alert("Could not generate remarks: " + (json.error || "Unknown error"));
-        setStatusText({
-          msg: "AI remarks failed: " + (json.error || "Unknown error"),
-          bad: true,
-        });
+        const msg = "Could not generate remarks: " + (json.error || "Unknown error");
+        setBanner({ msg, type: "red" });
+        setStatusText({ msg, bad: true });
       }
     } catch {
-      alert("Connection error while generating AI remarks.");
-      setStatusText({ msg: "Connection error while generating AI remarks.", bad: true });
+      const msg = "Connection error while generating AI remarks.";
+      setBanner({ msg, type: "red" });
+      setStatusText({ msg, bad: true });
     } finally {
       setAiBusy(false);
     }
+  }
+
+  async function handleGenerateAiRemarks() {
+    if (!isHodUser) return;
+    const { payload } = collectObservation();
+    if (payload.rated === 0) {
+      setBanner({
+        msg: "Please score at least a few indicators before generating AI remarks.",
+        type: "red",
+      });
+      return;
+    }
+    const existingText = generalRef.current
+      ? (generalRef.current.innerText || "").replace(/\u00a0/g, " ").trim()
+      : "";
+    if (existingText) {
+      setConfirmModal({
+        title: "Replace General Remarks?",
+        message: "Generating AI remarks will overwrite the text currently in Observer's General Remarks.",
+        confirmLabel: "Replace with AI remarks",
+        cancelLabel: "Keep current text",
+        tone: "gold",
+        onConfirm: () => {
+          setConfirmModal(null);
+          void runGenerateAiRemarks(payload);
+        },
+      });
+      return;
+    }
+
+    await runGenerateAiRemarks(payload);
   }
 
   const elmMarker = useMemo(
@@ -1274,11 +1367,10 @@ export function ObservationRubricForm({
 
   return (
     <div
-      className={`app-b-root${inputsDisabled ? " is-locked" : ""}`}
+      className={`${ebGaramond.variable} ${dmSans.variable} app-b-root${inputsDisabled ? " is-locked" : ""}`}
       data-view={isMarksRole ? "marks" : "letters"}
     >
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=EB+Garamond:wght@600;700&family=DM+Sans:wght@400;500;600;700&display=swap');
         .app-b-root {
           --navy: #14284b;
           --gold: #c9a44a;
@@ -1289,7 +1381,7 @@ export function ObservationRubricForm({
           --text-dark: #222222;
           --text-muted: #666666;
           --green-success: #2a7a4e;
-          font-family: 'DM Sans', sans-serif;
+          font-family: var(--font-appb-sans), 'DM Sans', sans-serif;
           color: var(--text-dark);
         }
         .app-b-root * { box-sizing: border-box; }
@@ -1321,7 +1413,7 @@ export function ObservationRubricForm({
         }
         .app-b-header-text { text-align: right; margin-left: auto; }
         .app-b-header-text h1 {
-          font-family: 'EB Garamond', Georgia, serif;
+          font-family: var(--font-appb-serif), 'EB Garamond', Georgia, serif;
           font-size: 36px;
           letter-spacing: 1.5px;
           margin-bottom: 4px;
@@ -1341,7 +1433,7 @@ export function ObservationRubricForm({
         .app-b-title-bar { background: var(--gold); padding: 10px 32px; text-align: center; }
         .app-b-title-bar h2 {
           color: var(--navy);
-          font-family: 'EB Garamond', Georgia, serif;
+          font-family: var(--font-appb-serif), 'EB Garamond', Georgia, serif;
           font-size: 18px;
           font-weight: 700;
           letter-spacing: 2px;
@@ -1376,12 +1468,16 @@ export function ObservationRubricForm({
           border: 1px solid var(--navy);
           border-radius: 2px;
           background: #ffffff;
-          font-family: 'DM Sans', sans-serif;
+          font-family: var(--font-appb-sans), 'DM Sans', sans-serif;
           font-size: 13px;
           color: var(--black);
           font-weight: 600;
-          outline: none;
           width: 100%;
+        }
+        .app-b-select-group select:focus-visible,
+        .app-b-manual-input:focus-visible {
+          outline: 2px solid var(--gold);
+          outline-offset: 2px;
         }
         .app-b-manual-input {
           flex: 1;
@@ -1390,10 +1486,9 @@ export function ObservationRubricForm({
           border-radius: 2px;
           background: #ffffff;
           color: var(--black);
-          font-family: 'DM Sans', sans-serif;
+          font-family: var(--font-appb-sans), 'DM Sans', sans-serif;
           font-size: 13px;
           font-weight: 600;
-          outline: none;
           width: 100%;
         }
         .app-b-btn-action {
@@ -1453,10 +1548,9 @@ export function ObservationRubricForm({
           background: transparent;
           border-bottom: 1px dashed var(--gold);
           padding: 4px;
-          font-family: 'DM Sans', sans-serif;
+          font-family: var(--font-appb-sans), 'DM Sans', sans-serif;
           font-size: 14px;
           font-weight: 500;
-          outline: none;
           color: var(--black);
           width: 100%;
           box-sizing: border-box;
@@ -1472,6 +1566,9 @@ export function ObservationRubricForm({
         .app-b-info-group input:focus,
         .app-b-info-group select:focus,
         .app-b-info-group textarea:focus { border-bottom-color: var(--navy); }
+        .app-b-info-group input:focus-visible,
+        .app-b-info-group select:focus-visible,
+        .app-b-info-group textarea:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
         .app-b-date-wrap { position: relative; display: flex; align-items: center; gap: 6px; width: 100%; }
         .app-b-date-wrap input[type="text"] { flex: 1; min-width: 0; }
         .app-b-date-picker {
@@ -1518,7 +1615,7 @@ export function ObservationRubricForm({
         .app-b-rubric-container { padding: 32px; }
         .app-b-fmt-toolbar {
           position: sticky;
-          top: 56px;
+          top: 64px;
           z-index: 20;
           display: flex;
           align-items: center;
@@ -1530,6 +1627,23 @@ export function ObservationRubricForm({
           padding: 8px 12px;
           margin-bottom: 16px;
           box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+        }
+        .app-b-progress-pill {
+          margin-left: auto;
+          font-size: 11px;
+          font-weight: 700;
+          font-variant-numeric: tabular-nums;
+          padding: 4px 10px;
+          border-radius: 999px;
+          background: #eef3fa;
+          color: var(--navy);
+          border: 1px solid #d5dfef;
+          white-space: nowrap;
+        }
+        .app-b-progress-pill.is-complete {
+          background: #e8f6ee;
+          color: #145a32;
+          border-color: #b7dfc5;
         }
         .app-b-fmt-label { font-size: 11px; font-weight: 700; color: var(--navy); text-transform: uppercase; letter-spacing: 1px; margin-right: 4px; }
         .app-b-fmt-btn { min-width: 34px; height: 30px; padding: 0 8px; border: 1px solid var(--navy); background: #fff; color: var(--navy); font-size: 14px; cursor: pointer; border-radius: 3px; }
@@ -1610,7 +1724,7 @@ export function ObservationRubricForm({
         .app-b-root .remark-box {
           width: 100%;
           min-height: 48px;
-          font-family: 'DM Sans', sans-serif;
+          font-family: var(--font-appb-sans), 'DM Sans', sans-serif;
           font-size: 11.5px;
           outline: none;
           background: transparent;
@@ -1621,6 +1735,8 @@ export function ObservationRubricForm({
           cursor: text;
         }
         .app-b-root .remark-box:focus { background: #f9f9f9; }
+        .app-b-root .remark-box:focus-visible,
+        .app-b-root .summary-textarea:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
         .app-b-root .remark-box.is-disabled { color: #aaa; background: #f9f9f9; cursor: not-allowed; font-style: italic; }
         .app-b-root .remark-box:empty:before,
         .app-b-root .summary-textarea:empty:before { content: attr(data-placeholder); color: #aaa; pointer-events: none; }
@@ -1788,6 +1904,7 @@ export function ObservationRubricForm({
           border: 1.5px solid transparent;
         }
         .app-b-banner.green { display: block; background: #e8f6ee; border-color: #1e8449; color: #145a32; }
+        .app-b-banner.amber { display: block; background: #fffbeb; border-color: #d97706; color: #78350f; }
         .app-b-banner.red { display: block; background: #fdecea; border-color: #c0392b; color: #78281f; }
         .app-b-footer {
           background: var(--navy);
@@ -1805,26 +1922,80 @@ export function ObservationRubricForm({
         .app-b-drafts-overlay {
           position: fixed;
           inset: 0;
-          background: rgba(0,0,0,0.6);
+          background: rgba(17,12,64,0.6);
           z-index: 999;
           display: flex;
           align-items: center;
           justify-content: center;
+          padding: 16px;
         }
-        .app-b-drafts-modal { background: #fff; width: 90%; max-width: 600px; border-radius: 4px; overflow: hidden; box-shadow: 0 10px 25px rgba(0,0,0,0.2); }
-        .app-b-drafts-header { background: var(--navy); color: var(--gold); padding: 16px 20px; font-size: 18px; font-family: 'EB Garamond', Georgia, serif; display: flex; justify-content: space-between; align-items: center; }
+        .app-b-drafts-modal {
+          background: #fff;
+          width: 100%;
+          max-width: 600px;
+          border-radius: 8px;
+          overflow: hidden;
+          box-shadow: 0 16px 36px rgba(0,0,0,0.25);
+          overscroll-behavior: contain;
+        }
+        .app-b-drafts-header { background: var(--navy); color: var(--gold); padding: 16px 20px; font-size: 18px; font-family: var(--font-appb-serif), 'EB Garamond', Georgia, serif; display: flex; justify-content: space-between; align-items: center; }
         @media (max-width: 720px) {
-          .app-b-header { padding: 18px 20px; }
+          .app-b-header { padding: 18px 16px; }
+          .app-b-header-text { text-align: left; margin-left: 0; }
           .app-b-header-text h1 { font-size: 24px; }
           .app-b-rubric-container { padding: 14px; }
           .app-b-selection-bar { padding: 14px; gap: 12px; }
+          .app-b-info-group { min-width: 100%; border-right: none; border-bottom: 1px solid var(--border); padding: 12px 16px; }
+          .app-b-info-group:last-child { border-bottom: none; }
+          .app-b-fmt-toolbar { top: 56px; }
+          .app-b-fmt-hint { display: none; }
+          .app-b-aggregate-bar { padding: 14px 16px; gap: 12px; flex-wrap: wrap; }
+          .app-b-agg-label { font-size: 16px; }
+          .app-b-agg-score { font-size: 22px; min-width: 68px; }
+          .app-b-agg-percentage { font-size: 26px; }
+          .app-b-table { border: none; }
+          .app-b-table thead { display: none; }
+          .app-b-table, .app-b-table tbody { display: block; width: 100%; }
+          .app-b-table tr.rubric-row {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            border: 1px solid var(--navy);
+            border-radius: 6px;
+            margin-bottom: 14px;
+            overflow: hidden;
+            background: #fff;
+          }
+          .app-b-table td { border-right: none; }
+          .app-b-table td.indicator {
+            grid-column: 1 / -1;
+            width: 100% !important;
+            background: #f8f9fc;
+            border-bottom: 1px solid var(--border);
+          }
+          .app-b-table td.focus {
+            grid-column: 1 / -1;
+            width: 100% !important;
+            border-bottom: 1px solid var(--border);
+          }
+          .app-b-table td.rating {
+            width: auto !important;
+            border-right: 1px solid var(--border);
+            border-bottom: 1px solid var(--border);
+          }
+          .app-b-table td.rating:nth-of-type(6) { border-right: none; }
+          .app-b-table td:last-child {
+            grid-column: 1 / -1;
+            width: 100% !important;
+            border-bottom: none;
+          }
+          .app-b-rating-btn { min-height: 46px; }
         }
       `}</style>
 
       <div className="app-b-container">
         <div className="app-b-header">
           <div className="app-b-logo-box">
-            <img src="/icons/elm-crest.png" alt="ELM Schools Logo" />
+            <img src="/icons/elm-crest.png" alt="ELM International Schools Logo" width={90} height={90} />
           </div>
           <div className="app-b-header-text">
             <h1>ELM INTERNATIONAL SCHOOLS</h1>
@@ -1997,6 +2168,18 @@ export function ObservationRubricForm({
                 autoComplete="off"
                 value={dateDisplay}
                 disabled={inputsDisabled}
+                onClick={() => {
+                  if (inputsDisabled) return;
+                  try {
+                    (
+                      datePickerRef.current as
+                        | (HTMLInputElement & { showPicker?: () => void })
+                        | null
+                    )?.showPicker?.();
+                  } catch {
+                    // Ignore if browser blocks picker outside icon
+                  }
+                }}
                 onChange={(e) => {
                   const raw = e.target.value.replace(/[^\d/]/g, "");
                   const digits = raw.replace(/\//g, "").slice(0, 8);
@@ -2023,6 +2206,7 @@ export function ObservationRubricForm({
                 }}
               />
               <input
+                ref={datePickerRef}
                 type="date"
                 className="app-b-date-picker"
                 aria-label="Pick observation date"
@@ -2307,6 +2491,14 @@ export function ObservationRubricForm({
                 <span className="app-b-fmt-hint">
                   Select text inside a remark box, then click (or use Ctrl+B / I / U).
                 </span>
+                <span
+                  aria-live="polite"
+                  className={`app-b-progress-pill${remainingCount === 0 && totalIndicators > 0 ? " is-complete" : ""}`}
+                >
+                  {ratedCount}/{totalIndicators} rated
+                  {excludedCount > 0 ? ` · ${excludedCount} excluded` : ""}
+                  {remainingCount > 0 ? ` · ${remainingCount} left` : " · Complete"}
+                </span>
               </div>
 
               <div className="app-b-instruction">
@@ -2380,18 +2572,23 @@ export function ObservationRubricForm({
                               </label>
                             </td>
                             <td className="focus">{item.focus}</td>
-                            {([0, 1, 2, 3] as const).map((sc) => (
-                              <td className="rating" key={sc}>
-                                <button
-                                  type="button"
-                                  className={`app-b-rating-btn${activeScore === sc ? " active" : ""}`}
-                                  disabled={inputsDisabled || omitted}
-                                  onClick={() => handleRatingClick(dIndex, iIndex, sc)}
-                                >
-                                  {isMarksRole ? sc : letterMap[sc]}
-                                </button>
-                              </td>
-                            ))}
+                            {([0, 1, 2, 3] as const).map((sc) => {
+                              const labelText = isMarksRole ? String(sc) : letterMap[sc];
+                              return (
+                                <td className="rating" key={sc}>
+                                  <button
+                                    type="button"
+                                    aria-pressed={activeScore === sc}
+                                    aria-label={`Rate ${item.name} score ${labelText}`}
+                                    className={`app-b-rating-btn${activeScore === sc ? " active" : ""}`}
+                                    disabled={inputsDisabled || omitted}
+                                    onClick={() => handleRatingClick(dIndex, iIndex, sc)}
+                                  >
+                                    {labelText}
+                                  </button>
+                                </td>
+                              );
+                            })}
                             <td>
                               <div
                                 ref={(el) => {
@@ -2439,7 +2636,7 @@ export function ObservationRubricForm({
                       disabled={inputsDisabled || aiBusy}
                       onClick={() => void handleGenerateAiRemarks()}
                     >
-                      {aiBusy ? "⏳ Generating..." : "✨ Generate AI Remarks"}
+                      {aiBusy ? "⏳ Generating…" : "✨ Generate AI Remarks"}
                     </button>
                   ) : null}
                 </div>
@@ -2459,7 +2656,7 @@ export function ObservationRubricForm({
 
         <div className="app-b-submit-bar">
           {banner.msg ? (
-            <div className={`app-b-banner ${banner.type}`} role="status">
+            <div className={`app-b-banner ${banner.type}`} role="status" aria-live="polite">
               {banner.msg}
             </div>
           ) : null}
@@ -2473,7 +2670,7 @@ export function ObservationRubricForm({
                 onClick={() => void handleSubmitObservation()}
               >
                 {isSaving
-                  ? "Saving to QA Database... Do not close"
+                  ? "Saving to QA Database… Do not close"
                   : submittedOK
                     ? "Saved ✓"
                     : isTestMode
@@ -2489,7 +2686,7 @@ export function ObservationRubricForm({
                 onClick={() => void handleDownloadZip()}
               >
                 {zipBusy
-                  ? "⏳ Preparing ZIP..."
+                  ? "⏳ Preparing ZIP…"
                   : zipRetryLabel
                     ? "🔄 Retry Verification & Download (.zip)"
                     : "📦 Download PDFs (.zip)"}
@@ -2551,12 +2748,14 @@ export function ObservationRubricForm({
           role="dialog"
           aria-modal="true"
           aria-label="Saved Drafts"
+          onClick={() => setDraftsModalOpen(false)}
         >
-          <div className="app-b-drafts-modal">
+          <div className="app-b-drafts-modal" onClick={(e) => e.stopPropagation()}>
             <div className="app-b-drafts-header">
               <span>Saved Drafts</span>
               <button
                 type="button"
+                aria-label="Close saved drafts"
                 onClick={() => setDraftsModalOpen(false)}
                 style={{
                   background: "none",
@@ -2630,6 +2829,82 @@ export function ObservationRubricForm({
                   </div>
                 ))
               )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {confirmModal ? (
+        <div
+          className="app-b-drafts-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={confirmModal.title}
+          onClick={() => setConfirmModal(null)}
+        >
+          <div
+            className="app-b-drafts-modal"
+            style={{ maxWidth: 460 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="app-b-drafts-header">
+              <span>{confirmModal.title}</span>
+              <button
+                type="button"
+                aria-label="Close confirmation dialog"
+                onClick={() => setConfirmModal(null)}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "#fff",
+                  fontSize: 18,
+                  fontWeight: "bold",
+                  cursor: "pointer",
+                }}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ padding: "18px 20px", fontSize: 13.5, lineHeight: 1.55, color: "#222" }}>
+              <p style={{ margin: "0 0 18px" }}>{confirmModal.message}</p>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick={() => setConfirmModal(null)}
+                  style={{
+                    background: "#fff",
+                    color: "#14284b",
+                    border: "1px solid #cbd5e1",
+                    padding: "8px 16px",
+                    borderRadius: 6,
+                    fontSize: 13,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  {confirmModal.cancelLabel || "Cancel"}
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmModal.onConfirm}
+                  style={{
+                    background:
+                      confirmModal.tone === "danger"
+                        ? "#b42318"
+                        : confirmModal.tone === "gold"
+                          ? "#c9a44a"
+                          : "#14284b",
+                    color: confirmModal.tone === "gold" ? "#14284b" : "#fff",
+                    border: "none",
+                    padding: "8px 16px",
+                    borderRadius: 6,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  {confirmModal.confirmLabel}
+                </button>
+              </div>
             </div>
           </div>
         </div>

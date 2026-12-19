@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, desc, eq, gte, like, lt, or, sql } from "drizzle-orm";
+import { and, eq, gte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { observationDetails, observations, storedFileChunks, storedFiles, teachers } from "@/db/schema";
@@ -11,11 +11,11 @@ import { getAllSettings } from "@/lib/settings/store";
 import {
   campusMatchesScope,
   computeAdjustedTargets,
-  reportingUnit,
   todayNairobiIso,
   weekStartFor,
 } from "@/lib/qa/rules";
 import { getRotationalElmCode, normalizeTeacherLookupKey, validateTwoPartTeacherName } from "@/lib/qa/app-b-rubrics";
+import { queryScopedObservations } from "@/lib/qa/observations-query";
 
 export async function GET(request: NextRequest) {
   const env = await getEnv();
@@ -87,73 +87,24 @@ export async function GET(request: NextRequest) {
   const q = (sp.get("q") || "").trim();
   const campusFilter = (sp.get("campus") || "").trim();
   const band = (sp.get("band") || "").trim();
+  const from = (sp.get("from") || "").trim();
+  const to = (sp.get("to") || "").trim();
+  const observerFilter = (sp.get("observer") || "").trim();
   const page = Math.max(1, Number(sp.get("page") || 1));
   const pageSize = 25;
 
-  const conditions = [];
-  if (!canAll && !isCampusLeader) {
-    conditions.push(sql`lower(trim(${observations.observerName})) = ${auth.user.name.trim().toLowerCase()}`);
-  }
-  if (q) {
-    const pat = `%${q}%`;
-    conditions.push(
-      or(
-        like(observations.teacherName, pat),
-        like(observations.observerName, pat),
-        like(observations.subject, pat),
-        like(observations.lessonTitle, pat),
-        like(observations.campus, pat)
-      )
-    );
-  }
-  if (band === "green") {
-    conditions.push(gte(observations.percentage, settings.thresholds.greenScoreMin));
-  } else if (band === "red") {
-    conditions.push(
-      and(
-        sql`${observations.percentage} > 0`,
-        lt(observations.percentage, settings.thresholds.redScoreMax)
-      )
-    );
-  } else if (band === "amber") {
-    conditions.push(
-      and(
-        gte(observations.percentage, settings.thresholds.redScoreMax),
-        lt(observations.percentage, settings.thresholds.greenScoreMin)
-      )
-    );
-  }
-
-  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
-  const rawRows = await db
-    .select()
-    .from(observations)
-    .where(whereClause)
-    .orderBy(desc(observations.observedDate), desc(observations.submittedAt));
-
-  const unitMapped = rawRows
-    .map((r) => ({
-      ...r,
-      reportingUnit: reportingUnit(
-        r.campus,
-        r.section,
-        settings.campuses,
-        settings.new_hargeisa_units
-      ),
-    }))
-    .filter((r) => {
-      if (canAll || !isCampusLeader) return true;
-      if (campusScope) {
-        return campusMatchesScope(
-          r.campus,
-          r.section,
-          campusScope,
-          settings.campuses,
-          settings.new_hargeisa_units
-        );
-      }
-      return (r.observerName || "").trim().toLowerCase() === auth.user.name.trim().toLowerCase();
-    });
+  const {
+    rows: filteredRows,
+    campusOptions,
+    observerOptions,
+  } = await queryScopedObservations(db, settings, auth.user, auth.perms, {
+    q,
+    campus: campusFilter,
+    band,
+    from,
+    to,
+    observer: observerFilter,
+  });
 
   // Compute current observer's holiday-adjusted daily & weekly target summary
   const today = todayNairobiIso();
@@ -184,16 +135,10 @@ export async function GET(request: NextRequest) {
     (r) => r.observedDate && r.observedDate >= ws && r.observedDate <= adj.weekEnd
   ).length;
 
-  const campusFiltered = campusFilter
-    ? unitMapped.filter((r) => r.reportingUnit === campusFilter)
-    : unitMapped;
-
-  const total = campusFiltered.length;
+  const total = filteredRows.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.min(page, totalPages);
   const start = (safePage - 1) * pageSize;
-
-  const campusOptions = Array.from(new Set(unitMapped.map((r) => r.reportingUnit))).sort();
 
   return NextResponse.json({
     total,
@@ -201,7 +146,8 @@ export async function GET(request: NextRequest) {
     pageSize,
     totalPages,
     campusOptions,
-    rows: campusFiltered.slice(start, start + pageSize),
+    observerOptions,
+    rows: filteredRows.slice(start, start + pageSize),
     targetSummary: {
       lessonsToday,
       dailyTargetToday: adj.dailyTargetToday,

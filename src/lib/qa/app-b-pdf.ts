@@ -6,6 +6,7 @@ import JSZip from "jszip";
 import {
   APP_B_RUBRICS,
   getRotationalElmCode,
+  rubricTypeForSection,
   type RubricKey,
 } from "./app-b-rubrics";
 
@@ -424,4 +425,195 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
     URL.revokeObjectURL(a.href);
     a.remove();
   }, 2000);
+}
+
+export async function requestObservationVerification(
+  d: {
+    date: string;
+    campus: string;
+    section: string;
+    teacher: string;
+    subject: string;
+    className: string;
+    lessonTitle: string;
+    observer: string;
+    observerTitle: string;
+    earned: number;
+    possible: number;
+    percentage: number | string;
+  },
+  copyType: "QA" | "Teacher",
+  options?: { testMode?: boolean }
+): Promise<{ ok: boolean; offline: boolean; footerText: string; error?: string }> {
+  if (options?.testMode) {
+    return {
+      ok: true,
+      offline: false,
+      footerText: "VERIFICATION NO: TEST SANDBOX (NOT REGISTERED)",
+    };
+  }
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return {
+      ok: false,
+      offline: true,
+      footerText: "VERIFICATION NO: UNVERIFIED (OFFLINE)",
+      error: "Offline",
+    };
+  }
+  try {
+    const res = await fetch("/api/observations/verification", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        copyType,
+        date: d.date,
+        campus: d.campus,
+        section: d.section,
+        teacher: d.teacher,
+        subject: d.subject,
+        className: d.className,
+        lessonTitle: d.lessonTitle,
+        observer: d.observer,
+        observerTitle: d.observerTitle,
+        earned: d.earned,
+        possible: d.possible,
+        percentage: d.percentage,
+      }),
+    });
+    const json = (await res.json()) as {
+      success?: boolean;
+      verificationNo?: string;
+      error?: string;
+    };
+    if (json.success && json.verificationNo) {
+      return {
+        ok: true,
+        offline: false,
+        footerText: `VERIFICATION NO: ${json.verificationNo}`,
+      };
+    }
+    return {
+      ok: false,
+      offline: true,
+      footerText: "VERIFICATION NO: UNVERIFIED (OFFLINE)",
+      error: json.error || "Verification server returned no number.",
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      offline: true,
+      footerText: "VERIFICATION NO: UNVERIFIED (OFFLINE)",
+      error: err instanceof Error ? err.message : "Network error",
+    };
+  }
+}
+
+function plainTextToSafeHtml(text: string | null | undefined): string {
+  return escHtml(text || "").replace(/\r?\n/g, "<br>");
+}
+
+export function buildAppBPdfInputFromRecord(
+  obs: {
+    id: string;
+    campus?: string | null;
+    reportingUnit?: string | null;
+    section?: string | null;
+    teacherName?: string | null;
+    rubric?: string | null;
+    observationType?: string | null;
+    observedDate?: string | null;
+    timeIn?: string | null;
+    timeOut?: string | null;
+    observerName?: string | null;
+    observerTitle?: string | null;
+    subject?: string | null;
+    className?: string | null;
+    lessonTitle?: string | null;
+    learnersCount?: number | null;
+    scoreEarned?: number | null;
+    scorePossible?: number | null;
+    percentage?: number | null;
+    generalRemarks?: string | null;
+  },
+  details: Array<{
+    domain: string | null;
+    indicator: string | null;
+    score: number | null;
+    status: string | null;
+    remark: string | null;
+  }>
+): AppBPdfObservationInput {
+  const section = String(obs.section || "");
+  const rawRubric = String(obs.rubric || "");
+  const rubricKey: RubricKey =
+    rawRubric in APP_B_RUBRICS
+      ? (rawRubric as RubricKey)
+      : rubricTypeForSection(section);
+  const rubricDef = APP_B_RUBRICS[rubricKey] || APP_B_RUBRICS.Lower;
+
+  const byDomInd = new Map<string, (typeof details)[number]>();
+  const byInd = new Map<string, (typeof details)[number]>();
+  for (const row of details) {
+    const dom = String(row.domain || "").trim().toLowerCase();
+    const ind = String(row.indicator || "").trim().toLowerCase();
+    if (ind) {
+      byDomInd.set(`${dom}|||${ind}`, row);
+      if (!byInd.has(ind)) byInd.set(ind, row);
+    }
+  }
+
+  let seqIdx = 0;
+  const items: AppBPdfObservationInput["items"] = [];
+  for (const dom of rubricDef) {
+    for (const ind of dom.indicators) {
+      const domKey = dom.title.trim().toLowerCase();
+      const indKey = ind.name.trim().toLowerCase();
+      const matched =
+        byDomInd.get(`${domKey}|||${indKey}`) ||
+        byInd.get(indKey) ||
+        details[seqIdx];
+      seqIdx++;
+
+      const stRaw = String(matched?.status || "");
+      const status: "Scored" | "Excluded" | "Not rated" =
+        stRaw === "Excluded"
+          ? "Excluded"
+          : matched?.score !== null && matched?.score !== undefined
+            ? "Scored"
+            : "Not rated";
+
+      items.push({
+        domain: dom.title,
+        indicator: ind.name,
+        score: status === "Scored" && matched?.score != null ? matched.score : "",
+        status,
+        remarkHtml: plainTextToSafeHtml(matched?.remark),
+      });
+    }
+  }
+
+  const dateIso = String(obs.observedDate || "").slice(0, 10);
+  return {
+    id: obs.id,
+    campus: String(obs.campus || obs.reportingUnit || ""),
+    section,
+    teacher: String(obs.teacherName || ""),
+    rubric: rubricKey,
+    obsType: String(obs.observationType || "Classroom"),
+    date: dateIso,
+    timeIn: String(obs.timeIn || ""),
+    timeOut: String(obs.timeOut || ""),
+    observer: String(obs.observerName || ""),
+    observerTitle: String(obs.observerTitle || ""),
+    subject: String(obs.subject || ""),
+    className: String(obs.className || ""),
+    lessonTitle: String(obs.lessonTitle || ""),
+    learners: obs.learnersCount != null ? String(obs.learnersCount) : "",
+    earned: Number(obs.scoreEarned ?? 0),
+    possible: Number(obs.scorePossible ?? 0),
+    percentage: obs.percentage ?? 0,
+    generalHtml: plainTextToSafeHtml(obs.generalRemarks),
+    elmCode: getRotationalElmCode(dateIso),
+    items,
+  };
 }

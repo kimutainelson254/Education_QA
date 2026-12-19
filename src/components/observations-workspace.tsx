@@ -1,16 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   BookOpen,
   Download,
   Eye,
+  FileArchive,
+  RotateCcw,
   Search,
   Trash2,
   X,
 } from "lucide-react";
 import { formatDateDMY } from "@/lib/qa/date-format";
+import {
+  buildAppBPdfInputFromRecord,
+  createZipOfObservationPdfs,
+  renderAppBPdfBlob,
+  requestObservationVerification,
+  shortObsFileName,
+  triggerBlobDownload,
+} from "@/lib/qa/app-b-pdf";
 import { ObservationRubricForm } from "./observation-rubric-form";
 import { EmptyState, PdfLink, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
 import { TargetProgressBanner, type TargetProgressProps } from "./ui/target-progress-banner";
@@ -19,7 +29,10 @@ import { TeacherReviewPrompt } from "./teacher-review-prompt";
 interface ObservationRow {
   id: string;
   observedDate: string | null;
+  timeIn?: string | null;
+  timeOut?: string | null;
   teacherName: string | null;
+  campus?: string | null;
   reportingUnit: string;
   section: string | null;
   observerName: string | null;
@@ -29,6 +42,7 @@ interface ObservationRow {
   subject: string | null;
   className: string | null;
   lessonTitle: string | null;
+  learnersCount?: number | null;
   scoreEarned: number | null;
   scorePossible: number | null;
   percentage: number | null;
@@ -64,19 +78,29 @@ export function ObservationsWorkspace({
       ? "rubric"
       : "explorer";
   const initialQ = sp.get("q") || "";
+  const initialCampus = sp.get("campus") || "";
   const initialBand = sp.get("band") || "";
+  const initialFrom = sp.get("from") || "";
+  const initialTo = sp.get("to") || "";
+  const initialObserver = sp.get("observer") || "";
+  const initialPage = Math.max(1, Number(sp.get("page") || 1) || 1);
 
   const [tabOverride, setTabOverride] = useState<"explorer" | "rubric" | null>(null);
   const activeTab: "explorer" | "rubric" = !canCreate ? "explorer" : (tabOverride ?? initialTab);
   const [q, setQ] = useState(initialQ);
-  const [campus, setCampus] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState(initialQ);
+  const [campus, setCampus] = useState(initialCampus);
   const [band, setBand] = useState(initialBand);
-  const [page, setPage] = useState(1);
+  const [fromDate, setFromDate] = useState(initialFrom);
+  const [toDate, setToDate] = useState(initialTo);
+  const [observerFilter, setObserverFilter] = useState(initialObserver);
+  const [page, setPage] = useState(initialPage);
 
   const [rows, setRows] = useState<ObservationRow[]>([]);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [campusOptions, setCampusOptions] = useState<string[]>([]);
+  const [observerOptions, setObserverOptions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -86,16 +110,50 @@ export function ObservationsWorkspace({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deletingObs, setDeletingObs] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [zipDownloading, setZipDownloading] = useState(false);
+  const [zipStatusMsg, setZipStatusMsg] = useState("");
   const [targetSummary, setTargetSummary] = useState<TargetProgressProps | null>(null);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedQ(q), 220);
+    return () => window.clearTimeout(t);
+  }, [q]);
+
+  const hasActiveFilters = Boolean(
+    q.trim() || campus || band || fromDate || toDate || observerFilter
+  );
+
+  const filterParamsString = useMemo(() => {
+    const qs = new URLSearchParams();
+    if (debouncedQ.trim()) qs.set("q", debouncedQ.trim());
+    if (campus) qs.set("campus", campus);
+    if (band) qs.set("band", band);
+    if (fromDate) qs.set("from", fromDate);
+    if (toDate) qs.set("to", toDate);
+    if (observerFilter) qs.set("observer", observerFilter);
+    return qs.toString();
+  }, [debouncedQ, campus, band, fromDate, toDate, observerFilter]);
+
+  const exportCsvHref = useMemo(() => {
+    const qs = new URLSearchParams(filterParamsString);
+    qs.set("type", "observations");
+    return `/api/exports?${qs.toString()}`;
+  }, [filterParamsString]);
+
+  // Sync tab, active filters, and page into the URL so reload / Back preserves context
+  useEffect(() => {
+    const qs = new URLSearchParams(filterParamsString);
+    if (canCreate) qs.set("tab", activeTab);
+    if (page > 1 && activeTab === "explorer") qs.set("page", String(page));
+    const nextUrl = qs.toString() ? `/observations?${qs.toString()}` : "/observations";
+    window.history.replaceState(null, "", nextUrl);
+  }, [activeTab, canCreate, filterParamsString, page]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setErrorMsg("");
     try {
-      const qs = new URLSearchParams();
-      if (q.trim()) qs.set("q", q.trim());
-      if (campus) qs.set("campus", campus);
-      if (band) qs.set("band", band);
+      const qs = new URLSearchParams(filterParamsString);
       qs.set("page", String(page));
 
       const res = await fetch(`/api/observations?${qs.toString()}`);
@@ -104,6 +162,7 @@ export function ObservationsWorkspace({
         total?: number;
         totalPages?: number;
         campusOptions?: string[];
+        observerOptions?: string[];
         targetSummary?: TargetProgressProps;
         error?: string;
       };
@@ -112,13 +171,14 @@ export function ObservationsWorkspace({
       setTotal(json.total ?? 0);
       setTotalPages(json.totalPages ?? 1);
       if (json.campusOptions) setCampusOptions(json.campusOptions);
+      if (json.observerOptions) setObserverOptions(json.observerOptions);
       if (json.targetSummary) setTargetSummary(json.targetSummary);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not load observations.");
     } finally {
       setLoading(false);
     }
-  }, [q, campus, band, page]);
+  }, [filterParamsString, page]);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -127,20 +187,96 @@ export function ObservationsWorkspace({
     return () => window.clearTimeout(t);
   }, [load]);
 
+  // Close Breakdown slide-over on Escape
+  useEffect(() => {
+    if (!selectedObs) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedObs(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedObs]);
+
+  function clearFilters() {
+    setQ("");
+    setDebouncedQ("");
+    setCampus("");
+    setBand("");
+    setFromDate("");
+    setToDate("");
+    setObserverFilter("");
+    setPage(1);
+  }
+
   async function openDetail(obs: ObservationRow) {
     setSelectedObs(obs);
     setConfirmDeleteOpen(false);
     setDeleteError("");
+    setZipStatusMsg("");
     setDetails([]);
     setLoadingDetail(true);
     try {
       const res = await fetch(`/api/observations?detailId=${encodeURIComponent(obs.id)}`);
       if (res.ok) {
-        const json = (await res.json()) as { details?: DetailRow[] };
+        const json = (await res.json()) as {
+          observation?: Partial<ObservationRow>;
+          details?: DetailRow[];
+        };
+        if (json.observation) {
+          setSelectedObs((prev) => (prev ? { ...prev, ...json.observation } : prev));
+        }
         setDetails(json.details || []);
       }
     } finally {
       setLoadingDetail(false);
+    }
+  }
+
+  async function handleDownloadBreakdownZip() {
+    if (!selectedObs || zipDownloading || details.length === 0) return;
+    setZipDownloading(true);
+    setZipStatusMsg("");
+    try {
+      const pdfInput = buildAppBPdfInputFromRecord(selectedObs, details);
+      const verReq = {
+        date: pdfInput.date,
+        campus: pdfInput.campus,
+        section: pdfInput.section,
+        teacher: pdfInput.teacher,
+        subject: pdfInput.subject,
+        className: pdfInput.className,
+        lessonTitle: pdfInput.lessonTitle,
+        observer: pdfInput.observer,
+        observerTitle: pdfInput.observerTitle,
+        earned: pdfInput.earned,
+        possible: pdfInput.possible,
+        percentage: pdfInput.percentage,
+      };
+      const [verT, verQ] = await Promise.all([
+        requestObservationVerification(verReq, "Teacher"),
+        requestObservationVerification(verReq, "QA"),
+      ]);
+      const sn = shortObsFileName(pdfInput);
+      const [blobT, blobQ] = await Promise.all([
+        renderAppBPdfBlob(pdfInput, "teacher", verT.footerText),
+        renderAppBPdfBlob(pdfInput, "internal", verQ.footerText),
+      ]);
+      const zipBlob = await createZipOfObservationPdfs([
+        { name: `Teacher Copy - ${sn}.pdf`, blob: blobT },
+        { name: `QA Copy - ${sn}.pdf`, blob: blobQ },
+      ]);
+      triggerBlobDownload(zipBlob, `Observation ${sn}.zip`);
+      setZipStatusMsg(
+        verT.offline || verQ.offline
+          ? "Downloaded ZIP (marked OFFLINE verification)."
+          : "Downloaded Teacher Copy & QA Copy ZIP."
+      );
+    } catch (err) {
+      setZipStatusMsg(
+        err instanceof Error ? err.message : "Could not generate observation PDFs."
+      );
+    } finally {
+      setZipDownloading(false);
     }
   }
 
@@ -217,63 +353,128 @@ export function ObservationsWorkspace({
       ) : (
         <div className="space-y-4">
           {/* Filter bar */}
-          <div className="rounded-2xl border border-[#E4E6F0] bg-white p-4 shadow-sm flex flex-wrap items-center gap-3">
-            <div className="relative flex-1 min-w-[220px]">
-              <Search
-                className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#55536B]"
-                strokeWidth={1.75}
-              />
-              <input
-                type="text"
-                value={q}
+          <div className="rounded-2xl border border-[#E4E6F0] bg-white p-4 shadow-sm space-y-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative flex-1 min-w-[220px]">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#55536B]"
+                  strokeWidth={1.75}
+                />
+                <input
+                  type="text"
+                  aria-label="Search observations"
+                  value={q}
+                  onChange={(e) => {
+                    setQ(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search teacher, observer, subject, topic…"
+                  className="w-full rounded-xl border border-[#D4D6E4] pl-9 pr-3 py-2 text-xs text-[#18153A] focus:border-[#1B1361]"
+                />
+              </div>
+
+              <select
+                aria-label="Filter by campus unit"
+                value={campus}
                 onChange={(e) => {
-                  setQ(e.target.value);
+                  setCampus(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Search teacher, observer, subject, topic..."
-                className="w-full rounded-xl border border-[#D4D6E4] pl-9 pr-3 py-2 text-xs text-[#18153A] focus:border-[#1B1361] focus:outline-none"
-              />
+                className="rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-xs font-medium text-[#18153A]"
+              >
+                <option value="">All campus units</option>
+                {campusOptions.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+
+              {observerOptions.length > 1 ? (
+                <select
+                  aria-label="Filter by observer"
+                  value={observerFilter}
+                  onChange={(e) => {
+                    setObserverFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  className="rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-xs font-medium text-[#18153A]"
+                >
+                  <option value="">All observers</option>
+                  {observerOptions.map((obs) => (
+                    <option key={obs} value={obs}>
+                      {obs}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+
+              <select
+                aria-label="Filter by score band"
+                value={band}
+                onChange={(e) => {
+                  setBand(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-xs font-medium text-[#18153A]"
+              >
+                <option value="">All score bands</option>
+                <option value="green">Green (&ge;85%)</option>
+                <option value="amber">Developing (50–84%)</option>
+                <option value="red">Red Flag (&lt;50%)</option>
+              </select>
+
+              <a
+                href={exportCsvHref}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+              >
+                <Download aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Export CSV
+              </a>
             </div>
 
-            <select
-              aria-label="Filter by campus unit"
-              value={campus}
-              onChange={(e) => {
-                setCampus(e.target.value);
-                setPage(1);
-              }}
-              className="rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-xs font-medium text-[#18153A]"
-            >
-              <option value="">All campus units</option>
-              {campusOptions.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-[#F0F1F7] text-xs">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className="inline-flex items-center gap-1.5 text-[#55536B] font-medium">
+                  <span>From</span>
+                  <input
+                    type="date"
+                    aria-label="Filter from date"
+                    value={fromDate}
+                    onChange={(e) => {
+                      setFromDate(e.target.value);
+                      setPage(1);
+                    }}
+                    className="rounded-lg border border-[#D4D6E4] bg-white px-2.5 py-1.5 text-xs text-[#18153A]"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-[#55536B] font-medium">
+                  <span>To</span>
+                  <input
+                    type="date"
+                    aria-label="Filter to date"
+                    value={toDate}
+                    onChange={(e) => {
+                      setToDate(e.target.value);
+                      setPage(1);
+                    }}
+                    className="rounded-lg border border-[#D4D6E4] bg-white px-2.5 py-1.5 text-xs text-[#18153A]"
+                  />
+                </label>
+              </div>
 
-            <select
-              aria-label="Filter by score band"
-              value={band}
-              onChange={(e) => {
-                setBand(e.target.value);
-                setPage(1);
-              }}
-              className="rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-xs font-medium text-[#18153A]"
-            >
-              <option value="">All score bands</option>
-              <option value="green">Green (&ge;85%)</option>
-              <option value="amber">Developing (50–84%)</option>
-              <option value="red">Red Flag (&lt;50%)</option>
-            </select>
-
-            <a
-              href="/api/exports?type=observations"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
-            >
-              <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
-              Export CSV
-            </a>
+              {hasActiveFilters ? (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4D6E4] bg-[#FAFBFD] px-2.5 py-1.5 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+                >
+                  <RotateCcw aria-hidden="true" className="h-3 w-3" strokeWidth={1.75} />
+                  Clear filters
+                </button>
+              ) : null}
+            </div>
           </div>
 
           {errorMsg ? (
@@ -287,12 +488,35 @@ export function ObservationsWorkspace({
           {loading ? (
             <SkeletonCard rows={6} />
           ) : rows.length === 0 ? (
-            <EmptyState
-              title="No observations match your filters"
-              description="Try clearing the search query or switch tabs to record a new lesson observation."
-              actionLabel="Record new observation"
-              actionHref="/observations?tab=rubric"
-            />
+            hasActiveFilters ? (
+              <div className="rounded-2xl border border-dashed border-[#D4D6E4] bg-white p-10 text-center space-y-3">
+                <p className="font-serif text-lg font-bold text-[#1B1361]">
+                  No observations match your filters
+                </p>
+                <p className="text-xs text-[#55536B] max-w-md mx-auto">
+                  Try clearing one or more filters or widening your date range to inspect saved observations.
+                </p>
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B1361] px-4 py-2 text-xs font-semibold text-white hover:opacity-95"
+                >
+                  <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  Clear filters
+                </button>
+              </div>
+            ) : (
+              <EmptyState
+                title="No lesson observations recorded yet"
+                description={
+                  canCreate
+                    ? "Use the New observation tab to score your first classroom lesson."
+                    : "Submitted classroom observations will appear here once recorded."
+                }
+                actionLabel={canCreate ? "Record new observation" : undefined}
+                actionHref={canCreate ? "/observations?tab=rubric" : undefined}
+              />
+            )
           ) : (
             <div className="rounded-2xl border border-[#E4E6F0] bg-white shadow-sm overflow-hidden">
               <div className="overflow-x-auto">
@@ -397,20 +621,39 @@ export function ObservationsWorkspace({
           onClick={() => setSelectedObs(null)}
         >
           <div
-            className="h-full w-full max-w-2xl overflow-y-auto bg-white p-6 shadow-2xl space-y-5"
+            className="h-full w-full max-w-2xl overflow-y-auto overscroll-contain bg-white p-6 shadow-2xl space-y-5"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-4 border-b border-[#E4E6F0] pb-4">
-              <div>
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E4E6F0] pb-4">
+              <div className="min-w-0 flex-1">
                 <h2 className="font-serif text-xl font-bold text-[#1B1361]">
                   {selectedObs.teacherName}
                 </h2>
                 <p className="text-xs text-[#55536B] mt-1">
-                  {formatDateDMY(selectedObs.observedDate)} · {selectedObs.reportingUnit} ({selectedObs.section}) · Observed by{" "}
+                  {formatDateDMY(selectedObs.observedDate)}
+                  {selectedObs.timeIn || selectedObs.timeOut
+                    ? ` · ${selectedObs.timeIn || "—"}–${selectedObs.timeOut || "—"}`
+                    : ""}{" "}
+                  · {selectedObs.reportingUnit}
+                  {selectedObs.section ? ` (${selectedObs.section})` : ""} · Observed by{" "}
                   {selectedObs.observerName}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {selectedObs.rubricPdfUrl ? (
+                  <PdfLink href={selectedObs.rubricPdfUrl} label="Saved PDF" />
+                ) : null}
+                {details.length > 0 ? (
+                  <button
+                    type="button"
+                    disabled={zipDownloading}
+                    onClick={() => void handleDownloadBreakdownZip()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
+                  >
+                    <FileArchive aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    {zipDownloading ? "Preparing ZIP…" : "Teacher & QA (.zip)"}
+                  </button>
+                ) : null}
                 {canDelete ? (
                   <button
                     type="button"
@@ -420,7 +663,7 @@ export function ObservationsWorkspace({
                     }}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-[#F1B7B1] bg-[#FDECEA] px-3 py-2 text-xs font-semibold text-[#B42318] hover:bg-[#FADBD8]"
                   >
-                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <Trash2 aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />
                     Delete
                   </button>
                 ) : null}
@@ -434,6 +677,12 @@ export function ObservationsWorkspace({
                 </button>
               </div>
             </div>
+
+            {zipStatusMsg ? (
+              <p role="status" aria-live="polite" className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] px-3.5 py-2 text-xs font-medium text-[#1B1361]">
+                {zipStatusMsg}
+              </p>
+            ) : null}
 
             {confirmDeleteOpen && canDelete ? (
               <div className="rounded-xl border border-[#F1B7B1] bg-[#FDECEA] p-4 text-xs text-[#7A1B12] space-y-2.5">
@@ -453,7 +702,7 @@ export function ObservationsWorkspace({
                     onClick={() => void handleDeleteObservation()}
                     className="rounded-lg bg-[#B42318] px-3 py-1.5 font-semibold text-white hover:opacity-95 disabled:opacity-50"
                   >
-                    {deletingObs ? "Deleting..." : "Confirm delete"}
+                    {deletingObs ? "Deleting…" : "Confirm delete"}
                   </button>
                   <button
                     type="button"
@@ -487,6 +736,39 @@ export function ObservationsWorkspace({
                 </p>
               </div>
             </div>
+
+            {selectedObs.subject || selectedObs.className || selectedObs.lessonTitle || selectedObs.learnersCount ? (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-3.5 text-xs">
+                <div>
+                  <p className="text-[#55536B] font-medium">Subject</p>
+                  <p className="font-semibold text-[#18153A] mt-0.5">{selectedObs.subject || "—"}</p>
+                </div>
+                <div>
+                  <p className="text-[#55536B] font-medium">Class</p>
+                  <p className="font-semibold text-[#18153A] mt-0.5">{selectedObs.className || "—"}</p>
+                </div>
+                <div>
+                  <p className="text-[#55536B] font-medium">Learners</p>
+                  <p className="font-semibold text-[#18153A] mt-0.5 tabular-nums">
+                    {selectedObs.learnersCount ?? "—"}
+                  </p>
+                </div>
+                <div className="col-span-2 sm:col-span-1">
+                  <p className="text-[#55536B] font-medium">Observation type</p>
+                  <p className="font-semibold text-[#18153A] mt-0.5">
+                    {selectedObs.observationType || "—"}
+                  </p>
+                </div>
+                {selectedObs.lessonTitle ? (
+                  <div className="col-span-2 sm:col-span-4 border-t border-[#E4E6F0] pt-2.5">
+                    <p className="text-[#55536B] font-medium">Lesson title</p>
+                    <p className="font-semibold text-[#18153A] mt-0.5 break-words">
+                      {selectedObs.lessonTitle}
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             {selectedObs.generalRemarks ? (
               <div className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-4 text-xs space-y-1">

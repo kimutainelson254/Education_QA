@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { desc } from "drizzle-orm";
 import { getDb } from "@/db";
-import { actionItems, observations, teachers } from "@/db/schema";
+import { actionItems, teachers } from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { getAllSettings } from "@/lib/settings/store";
-import { reportingUnit } from "@/lib/qa/rules";
+import { queryScopedObservations } from "@/lib/qa/observations-query";
 
 export function csvCell(raw: unknown): string {
   let s = raw === null || raw === undefined ? "" : String(raw);
@@ -51,10 +51,23 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Access denied to export observations." }, { status: 403 });
     }
 
-    const [{ values: settings }, allObs] = await Promise.all([
-      getAllSettings(env.DB),
-      db.select().from(observations).orderBy(desc(observations.observedDate)).limit(5000),
-    ]);
+    const sp = request.nextUrl.searchParams;
+    const { values: settings } = await getAllSettings(env.DB);
+    const { rows: allObs } = await queryScopedObservations(
+      db,
+      settings,
+      auth.user,
+      auth.perms,
+      {
+        q: sp.get("q") || "",
+        campus: sp.get("campus") || "",
+        band: sp.get("band") || "",
+        from: sp.get("from") || "",
+        to: sp.get("to") || "",
+        observer: sp.get("observer") || "",
+        limit: 5000,
+      }
+    );
 
     const csv = buildCsv(
       [
@@ -74,7 +87,7 @@ export async function GET(request: NextRequest) {
       allObs.map((o) => [
         o.id,
         o.observedDate,
-        reportingUnit(o.campus, o.section, settings.campuses, settings.new_hargeisa_units),
+        o.reportingUnit,
         o.section,
         o.teacherName,
         o.observerName,
