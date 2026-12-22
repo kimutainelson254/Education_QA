@@ -201,29 +201,36 @@ export class ElmReportApiClient {
     );
   }
 
-  async uploadPdf(month: string, filePath: string): Promise<ElmAttachment> {
-    const resolved = path.resolve(filePath);
-    if (!fs.existsSync(resolved)) {
-      throw new ElmApiError(400, `PDF file not found: ${resolved}`);
+  async uploadPdfBytes(
+    month: string,
+    bytes: Uint8Array,
+    fileName: string
+  ): Promise<ElmAttachment> {
+    if (bytes.byteLength === 0) {
+      throw new ElmApiError(400, "The selected PDF file is empty.");
     }
-    const buf = fs.readFileSync(resolved);
-    if (buf.byteLength === 0) {
-      throw new ElmApiError(400, `PDF file is empty: ${resolved}`);
-    }
-    if (buf.byteLength > MAX_PDF_BYTES) {
+    if (bytes.byteLength > MAX_PDF_BYTES) {
       throw new ElmApiError(400, "PDF exceeds the 10 MB upload limit.");
     }
-    if (buf.subarray(0, 4).toString("ascii") !== "%PDF") {
+    if (
+      bytes.byteLength < 4 ||
+      bytes[0] !== 0x25 ||
+      bytes[1] !== 0x50 ||
+      bytes[2] !== 0x44 ||
+      bytes[3] !== 0x46
+    ) {
       throw new ElmApiError(400, "The selected file is not a valid PDF document.");
     }
 
     const url = `${this.baseUrl}/report/${encodeURIComponent(month)}/files`;
-    const fileName = path.basename(resolved);
+    const cleanName = fileName.trim() || "IQA_Report.pdf";
     const attempts = this.retryDelaysMs.length + 1;
 
     for (let i = 0; i < attempts; i++) {
       const form = new FormData();
-      form.append("file", new Blob([buf], { type: "application/pdf" }), fileName);
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      form.append("file", new Blob([copy.buffer], { type: "application/pdf" }), cleanName);
 
       let res: Response;
       try {
@@ -254,8 +261,8 @@ export class ElmReportApiClient {
       if (res.ok && parsed && typeof parsed.id === "string") {
         return {
           id: parsed.id,
-          name: typeof parsed.name === "string" ? parsed.name : fileName,
-          size: typeof parsed.size === "number" ? parsed.size : buf.byteLength,
+          name: typeof parsed.name === "string" ? parsed.name : cleanName,
+          size: typeof parsed.size === "number" ? parsed.size : bytes.byteLength,
         };
       }
 
@@ -271,6 +278,15 @@ export class ElmReportApiClient {
     }
 
     throw new ElmApiError(500, "Failed uploading PDF after retries.");
+  }
+
+  async uploadPdf(month: string, filePath: string): Promise<ElmAttachment> {
+    const resolved = path.resolve(filePath);
+    if (!fs.existsSync(resolved)) {
+      throw new ElmApiError(400, `PDF file not found: ${resolved}`);
+    }
+    const buf = fs.readFileSync(resolved);
+    return this.uploadPdfBytes(month, new Uint8Array(buf), path.basename(resolved));
   }
 }
 

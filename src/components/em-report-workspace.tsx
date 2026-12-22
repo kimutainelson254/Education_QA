@@ -23,6 +23,7 @@ import {
   StatusBadge,
   UxErrorBanner,
 } from "./ui/feedback";
+import { EmReportSendPanel, type EmSendPanelDefaults } from "./em-report-send-panel";
 
 interface EmCampusRow {
   campus: string;
@@ -79,7 +80,7 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
   const [payloadText, setPayloadText] = useState("");
   const [iqaChallenges, setIqaChallenges] = useState<IqaChallengeItem[]>([]);
   const [iqaPlan, setIqaPlan] = useState<IqaPlanItem[]>([]);
-  const [iqaApiJson, setIqaApiJson] = useState<unknown>(null);
+  const [iqaApiJson, setIqaApiJson] = useState<EmSendPanelDefaults | null>(null);
   const [aiStatus, setAiStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [planAiStatus, setPlanAiStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [aiBrief, setAiBrief] = useState("");
@@ -108,7 +109,7 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
         storedPayload?: unknown;
         iqaChallenges?: IqaChallengeItem[];
         iqaPlan?: IqaPlanItem[];
-        iqaReport?: { data?: unknown };
+        iqaReport?: { data?: EmSendPanelDefaults };
         error?: string;
       };
       if (!res.ok) {
@@ -149,7 +150,7 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
           storedPayload?: unknown;
           iqaChallenges?: IqaChallengeItem[];
           iqaPlan?: IqaPlanItem[];
-          iqaReport?: { data?: unknown };
+          iqaReport?: { data?: EmSendPanelDefaults };
           error?: string;
         };
         if (!res.ok) {
@@ -618,10 +619,10 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="font-[family-name:var(--font-literata)] text-base font-bold text-[#1B1361]">
-                  IQA Challenges &amp; Next Month Plan (Report API Section 8)
+                  IQA Challenges &amp; Next Month Plan
                 </h2>
                 <p className="text-xs text-[#6B7280] mt-0.5">
-                  Challenges are pulled from open P1/P2 action items. Use AI to suggest next month&apos;s plan, then save before running <code className="text-[#1B1361]">npm run elm-report -- --draft</code>.
+                  Challenges are pulled automatically from open P1/P2 action items. Click Suggest Plans with AI, save your plan, then push below.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -802,137 +803,138 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
             </div>
           </section>
 
-          <section className="rounded-2xl border border-[#E2E4EB] bg-white p-5 space-y-4 no-print">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="font-[family-name:var(--font-literata)] text-base font-bold text-[#1B1361] flex items-center gap-2">
-                  <FileJson className="h-4 w-4 text-[#C9A227]" strokeWidth={1.75} />
-                  Autofill JSON Payload (EM Dashboard Integration)
-                </h2>
-                <p className="text-xs text-[#6B7280] mt-0.5">
-                  Compatible with <code className="text-[#1B1361]">dashboard-autofill/autofill.js --hod --month={month}</code> and{" "}
-                  <code className="text-[#1B1361]">/api/v1/em-report-payload</code>.
-                  {storedUpdatedAt ? ` Last saved ${formatDateTimeDMY(storedUpdatedAt)} by ${storedUpdatedBy || "staff"}.` : ""}
-                </p>
-              </div>
+          <EmReportSendPanel
+            key={month}
+            month={month}
+            canEdit={canEdit}
+            defaults={iqaApiJson}
+            aiBrief={aiBrief}
+            onNotice={setNotice}
+            onError={setErrorMsg}
+          />
 
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleSyncLiveJson}
-                  className="rounded-xl border border-[#E2E4EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#374151] hover:bg-[#F5F6FA] cursor-pointer"
-                >
-                  Load Live Metrics JSON
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCopyJson}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E4EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#1B1361] hover:bg-[#F5F6FA] cursor-pointer"
-                >
-                  <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  Copy JSON
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadJson}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E4EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#1B1361] hover:bg-[#F5F6FA] cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  Download JSON
-                </button>
-                {canEdit && (
+          <details className="rounded-2xl border border-[#E2E4EB] bg-white p-5 no-print">
+            <summary className="cursor-pointer font-[family-name:var(--font-literata)] text-sm font-bold text-[#1B1361] flex items-center gap-2 list-none">
+              <FileJson className="h-4 w-4 text-[#C9A227]" strokeWidth={1.75} aria-hidden="true" />
+              <span>Advanced: Raw JSON Payload &amp; Legacy Backup Controls</span>
+            </summary>
+            <div className="space-y-4 mt-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs text-[#6B7280]">
+                    Optional raw JSON view for backups or API exports.
+                    {storedUpdatedAt ? ` Last saved ${formatDateTimeDMY(storedUpdatedAt)} by ${storedUpdatedBy || "staff"}.` : ""}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={handleSavePayload}
-                    disabled={saving}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B1361] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#281E7E] disabled:opacity-50 cursor-pointer"
+                    onClick={handleSyncLiveJson}
+                    className="rounded-xl border border-[#E2E4EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#374151] hover:bg-[#F5F6FA] cursor-pointer"
                   >
-                    <Save className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    {saving ? "Saving..." : "Save EM Payload"}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <textarea
-              rows={12}
-              value={payloadText}
-              onChange={(e) => setPayloadText(e.target.value)}
-              readOnly={!canEdit}
-              spellCheck={false}
-              className="w-full rounded-xl border border-[#E2E4EB] bg-[#F8F9FC] p-3 font-mono text-xs text-[#1B1361]"
-            />
-
-            {confirmClear ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F1B7B1] bg-[#FEF3F2] px-4 py-2.5 text-xs">
-                <span className="font-semibold text-[#B42318]">
-                  Clear the executive briefing draft and reload default payload?
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAiBrief("");
-                      setAiStatus(null);
-                      setConfirmClear(false);
-                      try {
-                        localStorage.removeItem(EM_DRAFT_KEY);
-                      } catch {
-                        // ignore
-                      }
-                      setNotice("Executive briefing cleared.");
-                    }}
-                    className="rounded-lg bg-[#B42318] px-3 py-1 font-semibold text-white"
-                  >
-                    Yes, clear
+                    Load Live Metrics JSON
                   </button>
                   <button
                     type="button"
-                    onClick={() => setConfirmClear(false)}
-                    className="rounded-lg border border-[#D4D6E4] bg-white px-3 py-1 font-semibold text-[#55536B]"
+                    onClick={handleCopyJson}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E4EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#1B1361] hover:bg-[#F5F6FA] cursor-pointer"
                   >
-                    Cancel
+                    <Copy className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                    Copy JSON
                   </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadJson}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E4EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#1B1361] hover:bg-[#F5F6FA] cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                    Download JSON
+                  </button>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={handleSavePayload}
+                      disabled={saving}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B1361] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#281E7E] disabled:opacity-50 cursor-pointer"
+                    >
+                      <Save className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                      {saving ? "Saving…" : "Save JSON Snapshot"}
+                    </button>
+                  )}
                 </div>
               </div>
-            ) : null}
 
-            <div className="grid gap-3 sm:grid-cols-3 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  try {
-                    localStorage.setItem(EM_DRAFT_KEY, JSON.stringify({ aiBrief }));
-                    setNotice("Education Manager briefing draft saved on this device.");
-                  } catch {
-                    setErrorMsg("Could not save briefing draft locally.");
-                  }
-                }}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-4 py-2.5 text-xs font-semibold text-[#1B1361] hover:bg-[#F5F6FA] cursor-pointer"
-              >
-                <Save className="h-3.5 w-3.5" strokeWidth={1.75} />
-                Save draft
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmClear(true)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#F1B7B1] bg-white px-4 py-2.5 text-xs font-semibold text-[#B42318] hover:bg-[#FEF3F2] cursor-pointer"
-              >
-                Clear
-              </button>
-              {canEdit ? (
+              <textarea
+                rows={10}
+                value={payloadText}
+                onChange={(e) => setPayloadText(e.target.value)}
+                readOnly={!canEdit}
+                spellCheck={false}
+                aria-label="Raw Education Manager JSON payload"
+                className="w-full rounded-xl border border-[#E2E4EB] bg-[#F8F9FC] p-3 font-mono text-xs text-[#1B1361]"
+              />
+
+              {confirmClear ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F1B7B1] bg-[#FEF3F2] px-4 py-2.5 text-xs">
+                  <span className="font-semibold text-[#B42318]">
+                    Clear the executive briefing draft and reload default payload?
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAiBrief("");
+                        setAiStatus(null);
+                        setConfirmClear(false);
+                        try {
+                          localStorage.removeItem(EM_DRAFT_KEY);
+                        } catch {
+                          // ignore
+                        }
+                        setNotice("Executive briefing cleared.");
+                      }}
+                      className="rounded-lg bg-[#B42318] px-3 py-1 font-semibold text-white"
+                    >
+                      Yes, clear
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClear(false)}
+                      className="rounded-lg border border-[#D4D6E4] bg-white px-3 py-1 font-semibold text-[#55536B]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="grid gap-3 sm:grid-cols-2 pt-1">
                 <button
                   type="button"
-                  onClick={handleSavePayload}
-                  disabled={saving}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#8BBD42] px-5 py-2.5 text-xs font-extrabold text-[#24400A] hover:brightness-95 disabled:opacity-50 cursor-pointer"
+                  onClick={() => {
+                    try {
+                      localStorage.setItem(EM_DRAFT_KEY, JSON.stringify({ aiBrief }));
+                      setNotice("Education Manager briefing draft saved on this device.");
+                    } catch {
+                      setErrorMsg("Could not save briefing draft locally.");
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-4 py-2.5 text-xs font-semibold text-[#1B1361] hover:bg-[#F5F6FA] cursor-pointer"
                 >
-                  <Save className="h-4 w-4" strokeWidth={1.75} />
-                  {saving ? "Saving..." : "Submit EM report payload"}
+                  <Save className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                  Save briefing on this device
                 </button>
-              ) : null}
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(true)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#F1B7B1] bg-white px-4 py-2.5 text-xs font-semibold text-[#B42318] hover:bg-[#FEF3F2] cursor-pointer"
+                >
+                  Clear local briefing
+                </button>
+              </div>
             </div>
-          </section>
+          </details>
         </>
       ) : null}
     </div>

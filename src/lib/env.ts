@@ -42,6 +42,8 @@ export interface QuasoEnv {
   MAILER_KEY?: string;
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
+  ELM_KEY?: string;
+  ELM_REPORT_BASE_URL?: string;
 }
 
 export async function getEnv(): Promise<QuasoEnv> {
