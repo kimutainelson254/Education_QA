@@ -8,9 +8,11 @@ import {
   Copy,
   Download,
   FileJson,
+  Plus,
   Printer,
   Save,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import {
   AiActionStatus,
@@ -52,6 +54,21 @@ interface EmComputedSummary {
   concerns: string[];
 }
 
+interface IqaChallengeItem {
+  issue: string;
+  where: string;
+  impact: string;
+  action: string;
+  from: string;
+}
+
+interface IqaPlanItem {
+  activity: string;
+  where: string;
+  date: string;
+  owner: string;
+}
+
 export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
   const EM_DRAFT_KEY = "quaso_em_draft_v1";
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
@@ -60,17 +77,23 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
   const [storedUpdatedAt, setStoredUpdatedAt] = useState<string | null>(null);
   const [storedUpdatedBy, setStoredUpdatedBy] = useState<string | null>(null);
   const [payloadText, setPayloadText] = useState("");
+  const [iqaChallenges, setIqaChallenges] = useState<IqaChallengeItem[]>([]);
+  const [iqaPlan, setIqaPlan] = useState<IqaPlanItem[]>([]);
+  const [iqaApiJson, setIqaApiJson] = useState<unknown>(null);
   const [aiStatus, setAiStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [planAiStatus, setPlanAiStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [aiBrief, setAiBrief] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savingPlan, setSavingPlan] = useState(false);
   const [draftingAi, setDraftingAi] = useState(false);
+  const [suggestingPlan, setSuggestingPlan] = useState(false);
   const [notice, setNotice] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
-  const load = useCallback(async (targetMonth: string) => {
-    setLoading(true);
+  const load = useCallback(async (targetMonth: string, showSpinner = true) => {
+    if (showSpinner) setLoading(true);
     setErrorMsg("");
     try {
       const res = await fetch(
@@ -83,6 +106,9 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
         storedUpdatedAt?: string | null;
         storedUpdatedBy?: string | null;
         storedPayload?: unknown;
+        iqaChallenges?: IqaChallengeItem[];
+        iqaPlan?: IqaPlanItem[];
+        iqaReport?: { data?: unknown };
         error?: string;
       };
       if (!res.ok) {
@@ -92,6 +118,9 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
       setStoredSource(json.storedSource || "live");
       setStoredUpdatedAt(json.storedUpdatedAt || null);
       setStoredUpdatedBy(json.storedUpdatedBy || null);
+      setIqaChallenges(Array.isArray(json.iqaChallenges) ? json.iqaChallenges : []);
+      setIqaPlan(Array.isArray(json.iqaPlan) ? json.iqaPlan : []);
+      setIqaApiJson(json.iqaReport?.data || null);
       setPayloadText(
         json.storedPayload
           ? JSON.stringify(json.storedPayload, null, 2)
@@ -109,8 +138,53 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
   }, []);
 
   useEffect(() => {
-    load(month);
-  }, [month, load]);
+    let active = true;
+    fetch(`/api/department/em-report?month=${encodeURIComponent(month)}`)
+      .then(async (res) => {
+        const json = (await res.json()) as {
+          summary?: EmComputedSummary;
+          storedSource?: "synced" | "live";
+          storedUpdatedAt?: string | null;
+          storedUpdatedBy?: string | null;
+          storedPayload?: unknown;
+          iqaChallenges?: IqaChallengeItem[];
+          iqaPlan?: IqaPlanItem[];
+          iqaReport?: { data?: unknown };
+          error?: string;
+        };
+        if (!res.ok) {
+          throw new Error(json.error || "Could not load Education Manager report.");
+        }
+        if (!active) return;
+        setErrorMsg("");
+        setSummary(json.summary || null);
+        setStoredSource(json.storedSource || "live");
+        setStoredUpdatedAt(json.storedUpdatedAt || null);
+        setStoredUpdatedBy(json.storedUpdatedBy || null);
+        setIqaChallenges(Array.isArray(json.iqaChallenges) ? json.iqaChallenges : []);
+        setIqaPlan(Array.isArray(json.iqaPlan) ? json.iqaPlan : []);
+        setIqaApiJson(json.iqaReport?.data || null);
+        setPayloadText(
+          json.storedPayload
+            ? JSON.stringify(json.storedPayload, null, 2)
+            : json.summary
+              ? JSON.stringify(json.summary, null, 2)
+              : ""
+        );
+      })
+      .catch((err) => {
+        if (!active) return;
+        setErrorMsg(
+          err instanceof Error ? err.message : "Could not load Education Manager report."
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [month]);
 
   function handleSyncLiveJson() {
     if (!summary) return;
@@ -209,6 +283,95 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
       });
     } finally {
       setDraftingAi(false);
+    }
+  }
+
+  async function handleSuggestPlansWithAi() {
+    setSuggestingPlan(true);
+    setPlanAiStatus(null);
+    setErrorMsg("");
+    try {
+      const challengeLines = iqaChallenges.length
+        ? iqaChallenges
+            .map(
+              (c, idx) =>
+                `${idx + 1}. [${c.impact}] ${c.where}: ${c.issue}${c.action ? ` (Proposed: ${c.action})` : ""}`
+            )
+            .join("\n")
+        : "No open P1/P2 action items found.";
+      const concernLines = summary?.concerns?.length
+        ? summary.concerns.join("\n")
+        : "None logged";
+
+      const res = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "suggest_iqa_plan",
+          reportType: "em_report",
+          promptContext: `Month: ${month}\n\nOpen IQA Challenges (from action_items):\n${challengeLines}\n\nMonthly Key Concerns:\n${concernLines}`,
+        }),
+      });
+      const json = (await res.json()) as {
+        plans?: IqaPlanItem[];
+        model?: string;
+        error?: string;
+      };
+      if (!res.ok || !Array.isArray(json.plans)) {
+        throw new Error(json.error || "Could not suggest plans with AI.");
+      }
+      setIqaPlan(json.plans);
+      setPlanAiStatus({
+        ok: true,
+        text: `Suggested ${json.plans.length} follow-up plan row(s) (${json.model || "AI"}). Review, edit dates/owners if needed, then click Save IQA Plan.`,
+      });
+    } catch (err) {
+      setPlanAiStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : "Could not generate plan suggestions.",
+      });
+    } finally {
+      setSuggestingPlan(false);
+    }
+  }
+
+  async function handleSaveIqaPlan() {
+    if (!canEdit) return;
+    setSavingPlan(true);
+    setErrorMsg("");
+    setNotice("");
+    try {
+      const clean = iqaPlan
+        .map((r) => ({
+          activity: r.activity.trim(),
+          where: r.where.trim(),
+          date: r.date.trim(),
+          owner: r.owner.trim(),
+        }))
+        .filter((r) => r.activity);
+      const res = await fetch("/api/department/em-report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ month, iqaPlan: clean }),
+      });
+      const json = (await res.json()) as { message?: string; error?: string };
+      if (!res.ok) throw new Error(json.error || "Could not save IQA plan.");
+      setNotice(json.message || `Saved IQA next-month plan for ${month}.`);
+      await load(month);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not save IQA plan.");
+    } finally {
+      setSavingPlan(false);
+    }
+  }
+
+  async function handleCopyIqaApiJson() {
+    if (!iqaApiJson) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(iqaApiJson, null, 2));
+      setNotice(`Copied ELM Dashboard v1 IQA JSON for ${month}.`);
+    } catch {
+      setErrorMsg("Clipboard access was blocked by the browser.");
     }
   }
 
@@ -449,6 +612,194 @@ export function EmReportWorkspace({ canEdit }: { canEdit: boolean }) {
               className="w-full rounded-xl border border-[#E2E4EB] bg-[#FAFBFD] px-3.5 py-2.5 text-sm text-[#1B1361]"
             />
             <AiActionStatus status={aiStatus} />
+          </section>
+
+          <section className="rounded-2xl border border-[#E2E4EB] bg-white p-5 space-y-4 no-print">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="font-[family-name:var(--font-literata)] text-base font-bold text-[#1B1361]">
+                  IQA Challenges &amp; Next Month Plan (Report API Section 8)
+                </h2>
+                <p className="text-xs text-[#6B7280] mt-0.5">
+                  Challenges are pulled from open P1/P2 action items. Use AI to suggest next month&apos;s plan, then save before running <code className="text-[#1B1361]">npm run elm-report -- --draft</code>.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {iqaApiJson ? (
+                  <button
+                    type="button"
+                    onClick={handleCopyIqaApiJson}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E4EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#1B1361] hover:bg-[#F5F6FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A227] cursor-pointer"
+                  >
+                    <Copy className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                    Copy v1 API JSON
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={handleSuggestPlansWithAi}
+                  disabled={suggestingPlan}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#C9A227] bg-[#FDF8E6] px-3.5 py-1.5 text-xs font-semibold text-[#7A5D00] hover:bg-[#F9EECC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A227] disabled:opacity-50 cursor-pointer"
+                >
+                  <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                  {suggestingPlan ? "Suggesting plans…" : "Suggest Plans with AI"}
+                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={handleSaveIqaPlan}
+                    disabled={savingPlan}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B1361] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#281E7E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A227] disabled:opacity-50 cursor-pointer"
+                  >
+                    <Save className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                    {savingPlan ? "Saving…" : "Save IQA Plan"}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {iqaChallenges.length > 0 ? (
+              <div className="rounded-xl border border-[#E2E4EB] bg-[#FAFBFD] p-3.5 space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#55536B]">
+                  Pulled Open Challenges ({iqaChallenges.length})
+                </p>
+                <ul className="space-y-1.5 text-xs text-[#374151]">
+                  {iqaChallenges.map((c, idx) => (
+                    <li key={idx} className="flex flex-wrap items-baseline gap-2">
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
+                          c.impact === "High"
+                            ? "bg-[#FDECEA] text-[#B42318]"
+                            : "bg-[#FFFBEB] text-[#92400E]"
+                        }`}
+                      >
+                        {c.impact}
+                      </span>
+                      <span className="font-semibold text-[#1B1361]">{c.where}:</span>
+                      <span>{c.issue}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="text-xs text-[#6B7280]">No open High/Medium action items found for challenges.</p>
+            )}
+
+            <AiActionStatus status={planAiStatus} />
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#55536B]">
+                  Next Month Plan ({iqaPlan.length})
+                </p>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setIqaPlan((prev) => [
+                        ...prev,
+                        { activity: "", where: "", date: "", owner: "Head of IQA" },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#E2E4EB] bg-white px-2.5 py-1 text-xs font-semibold text-[#1B1361] hover:bg-[#F5F6FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A227] cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                    Add row
+                  </button>
+                )}
+              </div>
+
+              {iqaPlan.length === 0 ? (
+                <p className="text-xs text-[#6B7280] py-2">
+                  No next-month plan rows saved yet. Click &ldquo;Suggest Plans with AI&rdquo; or add rows manually.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {iqaPlan.map((row, idx) => (
+                    <div
+                      key={idx}
+                      className="grid gap-2 sm:grid-cols-[1.8fr_1fr_0.8fr_1fr_auto] items-center rounded-xl border border-[#E2E4EB] bg-[#FAFBFD] p-2.5"
+                    >
+                      <input
+                        type="text"
+                        name={`plan_activity_${idx}`}
+                        autoComplete="off"
+                        value={row.activity}
+                        readOnly={!canEdit}
+                        placeholder="Planned activity…"
+                        aria-label={`Plan activity ${idx + 1}`}
+                        onChange={(e) =>
+                          setIqaPlan((prev) =>
+                            prev.map((r, i) => (i === idx ? { ...r, activity: e.target.value } : r))
+                          )
+                        }
+                        className="rounded-lg border border-[#E2E4EB] bg-white px-2.5 py-1.5 text-xs text-[#1B1361] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A227]"
+                      />
+                      <input
+                        type="text"
+                        name={`plan_where_${idx}`}
+                        autoComplete="off"
+                        value={row.where}
+                        readOnly={!canEdit}
+                        placeholder="Campus / unit…"
+                        aria-label={`Plan campus ${idx + 1}`}
+                        onChange={(e) =>
+                          setIqaPlan((prev) =>
+                            prev.map((r, i) => (i === idx ? { ...r, where: e.target.value } : r))
+                          )
+                        }
+                        className="rounded-lg border border-[#E2E4EB] bg-white px-2.5 py-1.5 text-xs text-[#1B1361] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A227]"
+                      />
+                      <input
+                        type="date"
+                        name={`plan_date_${idx}`}
+                        value={row.date}
+                        readOnly={!canEdit}
+                        aria-label={`Plan target date ${idx + 1}`}
+                        onClick={(e) => {
+                          try {
+                            e.currentTarget.showPicker?.();
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        onChange={(e) =>
+                          setIqaPlan((prev) =>
+                            prev.map((r, i) => (i === idx ? { ...r, date: e.target.value } : r))
+                          )
+                        }
+                        className="rounded-lg border border-[#E2E4EB] bg-white px-2.5 py-1.5 text-xs text-[#1B1361] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A227]"
+                      />
+                      <input
+                        type="text"
+                        name={`plan_owner_${idx}`}
+                        autoComplete="off"
+                        value={row.owner}
+                        readOnly={!canEdit}
+                        placeholder="Owner…"
+                        aria-label={`Plan owner ${idx + 1}`}
+                        onChange={(e) =>
+                          setIqaPlan((prev) =>
+                            prev.map((r, i) => (i === idx ? { ...r, owner: e.target.value } : r))
+                          )
+                        }
+                        className="rounded-lg border border-[#E2E4EB] bg-white px-2.5 py-1.5 text-xs text-[#1B1361] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A227]"
+                      />
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => setIqaPlan((prev) => prev.filter((_, i) => i !== idx))}
+                          aria-label={`Remove plan row ${idx + 1}`}
+                          className="rounded-lg border border-[#F1B7B1] bg-white p-1.5 text-[#B42318] hover:bg-[#FEF3F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A227] cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </section>
 
           <section className="rounded-2xl border border-[#E2E4EB] bg-white p-5 space-y-4 no-print">

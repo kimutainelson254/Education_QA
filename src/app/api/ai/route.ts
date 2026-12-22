@@ -5,7 +5,7 @@ import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { runGeminiRequest } from "@/lib/ai/gemini";
 
 const AiRequestSchema = z.object({
-  mode: z.enum(["polish", "draft_section", "draft_full"]),
+  mode: z.enum(["polish", "draft_section", "draft_full", "suggest_iqa_plan"]),
   reportType: z.string().trim().min(1).max(60),
   fieldName: z.string().trim().max(60).optional(),
   fields: z.record(z.string(), z.string()).optional(),
@@ -208,6 +208,52 @@ export async function POST(request: NextRequest) {
         { status: 502 }
       );
     }
+  }
+
+  if (d.mode === "suggest_iqa_plan") {
+    const res = await runGeminiRequest(env, {
+      userEmail: auth.user.email,
+      reportType: d.reportType,
+      fieldName: d.fieldName || "suggestIqaPlan",
+      jsonMode: true,
+      scrubRoster: d.scrubRoster,
+      prompt: `Based strictly on the IQA department challenges and context below, propose 3 to 6 concrete follow-up plan items for next month. Do not invent campus names or dates not justified by the context (leave "date" as "" if no specific date is established, or use YYYY-MM-DD when a clear target date applies). Return ONLY one valid JSON object matching this exact schema: {"plans":[{"activity":"...","where":"exact campus label or Cross-campus","date":"","owner":"Head of IQA or specific QUASO role"}]}\n\nCONTEXT:\n${(
+        d.promptContext || "No challenges supplied."
+      ).slice(0, 9000)}`,
+    });
+    if (!res.ok) return NextResponse.json({ error: res.error }, { status: 400 });
+    const stripped = res.text
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+    let parsedObj = tryJsonParseObject(stripped);
+    if (!parsedObj) {
+      const a = stripped.indexOf("{");
+      const b = stripped.lastIndexOf("}");
+      if (a !== -1 && b > a) parsedObj = tryJsonParseObject(stripped.slice(a, b + 1));
+    }
+    const rawPlans = parsedObj && Array.isArray(parsedObj.plans) ? parsedObj.plans : [];
+    const plans = rawPlans
+      .map((item) => {
+        const rec = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
+        return {
+          activity: normalizeFieldVal(rec.activity),
+          where: normalizeFieldVal(rec.where),
+          date: /^\d{4}-\d{2}-\d{2}$/.test(normalizeFieldVal(rec.date))
+            ? normalizeFieldVal(rec.date)
+            : "",
+          owner: normalizeFieldVal(rec.owner),
+        };
+      })
+      .filter((p) => p.activity)
+      .slice(0, 8);
+    if (plans.length === 0) {
+      return NextResponse.json(
+        { error: "AI did not return valid plan suggestions. Please try again." },
+        { status: 502 }
+      );
+    }
+    return NextResponse.json({ ok: true, model: res.model, plans });
   }
 
   const res = await runGeminiRequest(env, {
