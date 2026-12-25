@@ -15,6 +15,7 @@ import {
 import { formatDateDMY } from "@/lib/qa/date-format";
 import {
   buildAppBPdfInputFromRecord,
+  createSampleRubricsZipBlob,
   createZipOfObservationPdfs,
   renderAppBPdfBlob,
   requestObservationVerification,
@@ -62,11 +63,13 @@ interface DetailRow {
 export function ObservationsWorkspace({
   canCreate = true,
   canDelete = false,
+  isHod = false,
   defaultToForm = false,
   isCampusLeader = false,
 }: {
   canCreate?: boolean;
   canDelete?: boolean;
+  isHod?: boolean;
   defaultToForm?: boolean;
   isCampusLeader?: boolean;
 }) {
@@ -112,6 +115,8 @@ export function ObservationsWorkspace({
   const [deleteError, setDeleteError] = useState("");
   const [zipDownloading, setZipDownloading] = useState(false);
   const [zipStatusMsg, setZipStatusMsg] = useState("");
+  const [sampleZipDownloading, setSampleZipDownloading] = useState(false);
+  const [sampleZipStatus, setSampleZipStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [targetSummary, setTargetSummary] = useState<TargetProgressProps | null>(null);
 
   useEffect(() => {
@@ -301,6 +306,27 @@ export function ObservationsWorkspace({
     }
   }
 
+  async function handleDownloadSampleRubricsZip() {
+    if (!isHod || sampleZipDownloading) return;
+    setSampleZipDownloading(true);
+    setSampleZipStatus(null);
+    try {
+      const zipBlob = await createSampleRubricsZipBlob();
+      triggerBlobDownload(zipBlob, "ELM_QA_Sample_Rubrics_All_Sections.zip");
+      setSampleZipStatus({
+        ok: true,
+        text: "Downloaded ELM_QA_Sample_Rubrics_All_Sections.zip (4 Landscape A4 PDFs: KG, Lower Primary, Upper Primary, Secondary).",
+      });
+    } catch (err) {
+      setSampleZipStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : "Could not generate sample QA rubrics ZIP.",
+      });
+    } finally {
+      setSampleZipDownloading(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Header + Dual-Tab Switcher (New observation vs Observation records) */}
@@ -314,35 +340,71 @@ export function ObservationsWorkspace({
           </p>
         </div>
 
-        <div className="inline-flex rounded-2xl border border-[#E4E6F0] bg-white p-1.5 shadow-sm text-xs font-semibold">
-          {canCreate ? (
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isHod ? (
             <button
               type="button"
-              onClick={() => setTabOverride("rubric")}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 transition-colors ${
-                activeTab === "rubric"
-                  ? "bg-[#C9A227] text-[#1B1361]"
-                  : "text-[#55536B] hover:bg-[#FDF8E7]"
-              }`}
+              onClick={() => void handleDownloadSampleRubricsZip()}
+              disabled={sampleZipDownloading}
+              title="Download Landscape A4 QA reference rubrics for KG, Lower Primary, Upper Primary, and Secondary as a ZIP"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#C9A227] bg-[#FDF8E7] px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#F9EECC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A227] disabled:opacity-50 cursor-pointer"
             >
-              <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
-              New observation
+              <FileArchive className="h-3.5 w-3.5 text-[#7A5D00]" strokeWidth={1.75} aria-hidden="true" />
+              {sampleZipDownloading ? "Building Rubrics ZIP…" : "Sample QA Rubrics (ZIP)"}
             </button>
           ) : null}
-          <button
-            type="button"
-            onClick={() => setTabOverride("explorer")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 transition-colors ${
-              activeTab === "explorer"
-                ? "bg-[#1B1361] text-white"
-                : "text-[#55536B] hover:bg-[#EEEDF7]"
-            }`}
-          >
-            <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />
-            Observation records ({total})
-          </button>
+
+          <div className="inline-flex rounded-2xl border border-[#E4E6F0] bg-white p-1.5 shadow-sm text-xs font-semibold">
+            {canCreate ? (
+              <button
+                type="button"
+                onClick={() => setTabOverride("rubric")}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 transition-colors ${
+                  activeTab === "rubric"
+                    ? "bg-[#C9A227] text-[#1B1361]"
+                    : "text-[#55536B] hover:bg-[#FDF8E7]"
+                }`}
+              >
+                <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
+                New observation
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setTabOverride("explorer")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 transition-colors ${
+                activeTab === "explorer"
+                  ? "bg-[#1B1361] text-white"
+                  : "text-[#55536B] hover:bg-[#EEEDF7]"
+              }`}
+            >
+              <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Observation records ({total})
+            </button>
+          </div>
         </div>
       </div>
+
+      {sampleZipStatus ? (
+        <div
+          aria-live="polite"
+          className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs ${
+            sampleZipStatus.ok
+              ? "border-[#B7E4C7] bg-[#EAF7EF] text-[#145A32]"
+              : "border-[#F1B7B1] bg-[#FDECEA] text-[#B42318]"
+          }`}
+        >
+          <span>{sampleZipStatus.text}</span>
+          <button
+            type="button"
+            onClick={() => setSampleZipStatus(null)}
+            aria-label="Dismiss sample rubrics notice"
+            className="font-semibold underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
 
       {isCampusLeader ? <TeacherReviewPrompt enabled /> : null}
 

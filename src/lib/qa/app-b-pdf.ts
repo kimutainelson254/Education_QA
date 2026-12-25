@@ -278,19 +278,25 @@ function buildCopyHtml(
 </html>`;
 }
 
-export async function renderAppBPdfBlob(
-  d: AppBPdfObservationInput,
-  kind: "teacher" | "internal",
-  verText: string
+export async function rasterizeHtmlToPdfBlob(
+  html: string,
+  options: {
+    orientation?: "portrait" | "landscape";
+    widthPx?: number;
+    marginX?: number;
+    marginY?: number;
+  } = {}
 ): Promise<Blob> {
-  const originUrl = typeof window !== "undefined" ? window.location.origin : "";
-  const html = buildCopyHtml(d, kind, verText, originUrl);
+  const orientation = options.orientation ?? "portrait";
+  const widthPx = options.widthPx ?? 1100;
+  const marginX = options.marginX ?? 6;
+  const marginY = options.marginY ?? 8;
 
   const iframe = document.createElement("iframe");
   iframe.style.position = "fixed";
   iframe.style.left = "-10000px";
   iframe.style.top = "0";
-  iframe.style.width = "1100px";
+  iframe.style.width = `${widthPx}px`;
   iframe.style.height = "1600px";
   iframe.style.opacity = "0";
   iframe.style.pointerEvents = "none";
@@ -322,13 +328,13 @@ export async function renderAppBPdfBlob(
       /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
       navigator.maxTouchPoints > 1;
     const maxArea = isMobile ? 12e6 : 100e6;
-    const capScale = Math.max(0.8, Math.min(2, Math.sqrt(maxArea / (1100 * h)), 15000 / h));
+    const capScale = Math.max(0.8, Math.min(2, Math.sqrt(maxArea / (widthPx * h)), 15000 / h));
 
     // Measure avoid-break elements BEFORE rasterising so rows never split mid-text
     const containerRect = container.getBoundingClientRect();
     const avoidBlocks = Array.from(
       container.querySelectorAll(
-        "tr, .rubric-row, .summary-box, .aggregate-bar, .section-title, .footer"
+        "tr, .rubric-row, .summary-box, .aggregate-bar, .section-title, .footer, .grading-banner"
       )
     )
       .map((el) => {
@@ -345,16 +351,16 @@ export async function renderAppBPdfBlob(
       useCORS: true,
       allowTaint: false,
       backgroundColor: "#ffffff",
-      width: 1100,
+      width: widthPx,
       height: h,
-      windowWidth: 1100,
+      windowWidth: widthPx,
     });
 
-    const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
-    const marginX = 6;
-    const marginY = 8;
-    const pageW = 210 - marginX * 2; // 198 mm
-    const pageH = 297 - marginY * 2; // 281 mm
+    const pdf = new jsPDF({ unit: "mm", format: "a4", orientation });
+    const fullW = orientation === "landscape" ? 297 : 210;
+    const fullH = orientation === "landscape" ? 210 : 297;
+    const pageW = fullW - marginX * 2;
+    const pageH = fullH - marginY * 2;
     const pxPerMm = canvas.width / pageW;
     const idealPagePx = pageH * pxPerMm;
 
@@ -403,6 +409,235 @@ export async function renderAppBPdfBlob(
   } finally {
     iframe.remove();
   }
+}
+
+export async function renderAppBPdfBlob(
+  d: AppBPdfObservationInput,
+  kind: "teacher" | "internal",
+  verText: string
+): Promise<Blob> {
+  const originUrl = typeof window !== "undefined" ? window.location.origin : "";
+  const html = buildCopyHtml(d, kind, verText, originUrl);
+  return rasterizeHtmlToPdfBlob(html, {
+    orientation: "portrait",
+    widthPx: 1100,
+    marginX: 6,
+    marginY: 8,
+  });
+}
+
+export interface SampleRubricThresholds {
+  greenScoreMin?: number;
+  redScoreMax?: number;
+  watchScoreMax?: number;
+}
+
+export const SAMPLE_RUBRIC_SECTIONS: ReadonlyArray<{
+  key: RubricKey;
+  label: string;
+  fileName: string;
+}> = [
+  { key: "KG", label: "Kindergarten (KG)", fileName: "ELM_QA_Sample_Rubric_KG.pdf" },
+  { key: "Lower", label: "Lower Primary", fileName: "ELM_QA_Sample_Rubric_Lower_Primary.pdf" },
+  { key: "Upper", label: "Upper Primary", fileName: "ELM_QA_Sample_Rubric_Upper_Primary.pdf" },
+  { key: "Secondary", label: "Secondary", fileName: "ELM_QA_Sample_Rubric_Secondary.pdf" },
+];
+
+/** Builds print-ready Landscape A4 HTML for a blank QA reference rubric with all 0–3 descriptors and grading key. */
+export function buildSampleRubricHtml(
+  rubricKey: RubricKey,
+  sectionLabel: string,
+  originUrl: string,
+  thresholds: SampleRubricThresholds = {}
+): string {
+  const rubricDef = APP_B_RUBRICS[rubricKey] || APP_B_RUBRICS.Lower;
+  const greenMin = thresholds.greenScoreMin ?? 85;
+  const redMax = thresholds.redScoreMax ?? 50;
+  const watchMax = thresholds.watchScoreMax ?? 65;
+  const year = new Date().getFullYear();
+  const logoSrc = `${originUrl}/icons/elm-crest.png`;
+  const totalIndicators = rubricDef.reduce((s, d) => s + d.indicators.length, 0);
+  const maxMarks = totalIndicators * 3;
+
+  const domainSectionsHtml = rubricDef
+    .map((domain, dIndex) => {
+      const domMax = domain.indicators.length * 3;
+      const rowsHtml = domain.indicators
+        .map(
+          (ind) => `
+          <tr class="rubric-row">
+            <td class="indicator">${escHtml(ind.name)}</td>
+            <td class="focus">${escHtml(ind.focus)}</td>
+            <td class="score-cell s3">${escHtml(ind.scores[3])}</td>
+            <td class="score-cell s2">${escHtml(ind.scores[2])}</td>
+            <td class="score-cell s1">${escHtml(ind.scores[1])}</td>
+            <td class="score-cell s0">${escHtml(ind.scores[0])}</td>
+          </tr>`
+        )
+        .join("");
+
+      return `
+        <div class="domain-section">
+          <div class="section-title">
+            <div class="section-left">
+              <div class="section-number">${dIndex + 1}</div>
+              <h2>${escHtml(domain.title)}</h2>
+            </div>
+            <div class="domain-max">${domain.indicators.length} indicators · Max ${domMax} marks</div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th style="width:13%;">Indicator</th>
+                <th style="width:15%;">Observation Focus</th>
+                <th class="s3-h" style="width:18%;">3 · Exemplary / Compliant</th>
+                <th class="s2-h" style="width:18%;">2 · Fair / Developing</th>
+                <th class="s1-h" style="width:18%;">1 · Weak / Basic</th>
+                <th class="s0-h" style="width:18%;">0 · Missing / Not Observed</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      `;
+    })
+    .join("");
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --navy:#14284b; --gold:#c9a44a; --border:#d8dde8; --muted:#4b5563; }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-print-color-adjust:exact !important; print-color-adjust:exact !important; }
+  body { font-family:'DM Sans', system-ui, sans-serif; background:#fff; color:#111827; width:1400px; }
+  .container { width:1400px; max-width:1400px; background:#fff; }
+  .ref-banner { text-align:center; background:#14284b; color:#f9e7b2; font-weight:700; letter-spacing:1.2px; font-size:12px; padding:7px 14px; border-bottom:1px solid rgba(201,164,74,0.4); }
+  .header-container { background:var(--navy); padding:18px 34px; display:flex; justify-content:space-between; align-items:center; border-bottom:5px solid var(--gold); color:#fff; }
+  .logo-box img { max-height:76px; max-width:130px; object-fit:contain; background:#fff; padding:4px; border-radius:4px; display:block; }
+  .header-text { text-align:right; }
+  .header-text h1 { font-family:'EB Garamond', Georgia, serif; font-size:32px; letter-spacing:1.4px; margin-bottom:2px; color:#fff; }
+  .header-text .motto { font-size:12px; letter-spacing:2.5px; text-transform:uppercase; font-weight:700; color:var(--gold); margin-bottom:3px; }
+  .header-text .contact { font-size:11.5px; color:#e5e7eb; }
+  .form-title-bar { background:var(--gold); padding:9px 30px; display:flex; justify-content:space-between; align-items:center; }
+  .form-title-bar h2 { color:var(--navy); font-family:'EB Garamond', Georgia, serif; font-size:19px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; }
+  .form-title-bar .meta-pill { background:var(--navy); color:#fff; font-size:12px; font-weight:700; padding:4px 12px; border-radius:999px; letter-spacing:0.4px; }
+  .grading-banner { margin:18px 30px 6px; border:1.5px solid var(--navy); background:#f8f9fc; border-radius:6px; padding:12px 18px; display:grid; grid-template-columns:1.25fr 1fr; gap:18px; }
+  .grading-block h3 { font-size:12px; text-transform:uppercase; letter-spacing:0.8px; color:var(--navy); margin-bottom:6px; font-weight:700; }
+  .grading-grid { display:flex; flex-wrap:wrap; gap:8px; font-size:12px; }
+  .band-pill { padding:4px 10px; border-radius:5px; font-weight:600; border:1px solid rgba(0,0,0,0.08); }
+  .b-green { background:#e8f6ee; color:#145a32; }
+  .b-amber { background:#fffbeb; color:#92400e; }
+  .b-red { background:#fdecea; color:#b42318; }
+  .b-watch { background:#eef2ff; color:#1e3a8a; }
+  .b-na { background:#f3f4f6; color:#374151; }
+  .rubric-container { padding:14px 30px 24px; }
+  .domain-section { margin-bottom:20px; }
+  .section-title { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px; }
+  .section-left { display:flex; align-items:center; gap:10px; }
+  .section-number { background:var(--navy); color:#fff; font-family:'EB Garamond', Georgia, serif; width:26px; height:26px; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:15px; }
+  .section-title h2 { font-family:'EB Garamond', Georgia, serif; font-size:18px; color:var(--navy); letter-spacing:0.8px; text-transform:uppercase; }
+  .domain-max { font-size:12px; font-weight:700; color:var(--navy); background:#fdf8e7; border:1px solid var(--gold); padding:3px 10px; border-radius:999px; }
+  table { width:100%; border-collapse:collapse; border:1.5px solid var(--navy); table-layout:fixed; }
+  th { background:var(--navy); color:var(--gold); font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; padding:9px 8px; text-align:left; border-right:1px solid rgba(255,255,255,0.2); }
+  th.s3-h { background:#184a2c; color:#e8f6ee; }
+  th.s2-h { background:#6b4f00; color:#fdf8e7; }
+  th.s1-h { background:#7c3a00; color:#ffedd5; }
+  th.s0-h { background:#7f1d1d; color:#fdecea; }
+  td { padding:9px 8px; border-right:1px solid var(--border); border-bottom:1px solid var(--border); vertical-align:top; font-size:12.5px; line-height:1.42; overflow-wrap:break-word; }
+  td.indicator { font-weight:700; color:var(--navy); background:#fafbfd; }
+  td.focus { color:var(--muted); background:#fff; }
+  td.score-cell.s3 { background:#f6fbf8; }
+  td.score-cell.s2 { background:#fffdf4; }
+  td.score-cell.s1 { background:#fff9f2; }
+  td.score-cell.s0 { background:#fff6f6; }
+  .aggregate-bar { display:flex; align-items:center; justify-content:space-between; padding:14px 24px; border:2px solid var(--navy); background:rgba(201,164,74,0.1); margin-top:16px; border-radius:4px; }
+  .agg-title { font-family:'EB Garamond', Georgia, serif; font-size:17px; font-weight:700; color:var(--navy); }
+  .agg-sub { font-size:12.5px; color:#374151; margin-top:2px; }
+  .agg-formula { text-align:right; font-size:12.5px; font-weight:600; color:var(--navy); }
+  .footer { background:var(--navy); color:#fff; text-align:center; padding:12px 20px; font-size:11px; letter-spacing:0.8px; text-transform:uppercase; border-top:4px solid var(--gold); }
+</style>
+</head>
+<body>
+  <div class="container">
+    <div class="ref-banner">QA SAMPLE REFERENCE RUBRIC – FULL MARKS &amp; GRADING DESCRIPTORS – QUALITY ASSURANCE USE</div>
+    <div class="header-container">
+      <div class="logo-box"><img src="${escHtml(logoSrc)}" alt="ELM Schools Logo"></div>
+      <div class="header-text">
+        <h1>ELM INTERNATIONAL SCHOOLS</h1>
+        <p class="motto">Passion for Knowledge</p>
+        <p class="contact">Quality Assurance &amp; Standards Department</p>
+      </div>
+    </div>
+    <div class="form-title-bar">
+      <h2>Lesson Observation Rubric (${escHtml(year)}) — ${escHtml(sectionLabel)}</h2>
+      <div class="meta-pill">${totalIndicators} Indicators · Maximum ${maxMarks} Marks</div>
+    </div>
+
+    <div class="grading-banner">
+      <div class="grading-block">
+        <h3>Indicator Scoring Scale (0–3 Marks per Rated Indicator)</h3>
+        <div class="grading-grid">
+          <span class="band-pill b-green">3 · Exemplary / Compliant</span>
+          <span class="band-pill b-amber">2 · Fair / Developing</span>
+          <span class="band-pill b-watch">1 · Weak / Basic</span>
+          <span class="band-pill b-red">0 · Missing / Not Observed</span>
+          <span class="band-pill b-na">N/A · Excluded from denominator</span>
+        </div>
+      </div>
+      <div class="grading-block">
+        <h3>Overall Observation Grading Bands</h3>
+        <div class="grading-grid">
+          <span class="band-pill b-green">Green (Good or better): &ge; ${greenMin}%</span>
+          <span class="band-pill b-amber">Amber (Developing): ${redMax}–${greenMin - 1}%</span>
+          <span class="band-pill b-red">Red Flag (Urgent Support): &lt; ${redMax}%</span>
+          <span class="band-pill b-watch">Watch List: &lt; ${watchMax}% (3 weeks)</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="rubric-container">
+      ${domainSectionsHtml}
+      <div class="aggregate-bar">
+        <div>
+          <div class="agg-title">AGGREGATE SCORING FORMULA</div>
+          <div class="agg-sub">Percentage (%) = (Total Marks Earned ÷ Total Marks Possible for Rated Indicators) × 100</div>
+        </div>
+        <div class="agg-formula">Full Rubric Maximum: ${maxMarks} Marks (${totalIndicators} × 3) · Rated Indicators Only</div>
+      </div>
+    </div>
+
+    <div class="footer">ELM International Schools | Quality Assurance Sample Reference Rubric | ${escHtml(sectionLabel)} (Landscape A4)</div>
+  </div>
+</body>
+</html>`;
+}
+
+export async function renderSampleRubricPdfBlob(
+  rubricKey: RubricKey,
+  sectionLabel: string,
+  thresholds?: SampleRubricThresholds
+): Promise<Blob> {
+  const originUrl = typeof window !== "undefined" ? window.location.origin : "";
+  const html = buildSampleRubricHtml(rubricKey, sectionLabel, originUrl, thresholds);
+  return rasterizeHtmlToPdfBlob(html, {
+    orientation: "landscape",
+    widthPx: 1400,
+    marginX: 7,
+    marginY: 7,
+  });
+}
+
+export async function createSampleRubricsZipBlob(
+  thresholds?: SampleRubricThresholds
+): Promise<Blob> {
+  const files: Array<{ name: string; blob: Blob }> = [];
+  for (const sec of SAMPLE_RUBRIC_SECTIONS) {
+    const blob = await renderSampleRubricPdfBlob(sec.key, sec.label, thresholds);
+    files.push({ name: sec.fileName, blob });
+  }
+  return createZipOfObservationPdfs(files);
 }
 
 export async function createZipOfObservationPdfs(

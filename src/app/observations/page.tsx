@@ -33,6 +33,7 @@ export default async function ObservationsPage() {
           <ObservationsWorkspace
             canCreate={canCreate}
             canDelete={user.role === "HOD"}
+            isHod={user.role === "HOD"}
             defaultToForm={isSchoolLeaderRole(user.role)}
             isCampusLeader={isSchoolLeaderRole(user.role)}
           />
