@@ -1,0 +1,10 @@
+CREATE INDEX IF NOT EXISTS `idx_users_status` ON `users` (`status`);
+CREATE INDEX IF NOT EXISTS `idx_users_role_status` ON `users` (`role`, `status`);
+CREATE INDEX IF NOT EXISTS `idx_invites_email` ON `invitations` (`email`);
+CREATE INDEX IF NOT EXISTS `idx_invites_created` ON `invitations` (`created_at`);
+CREATE INDEX IF NOT EXISTS `idx_sessions_user` ON `sessions` (`user_id`);
+CREATE INDEX IF NOT EXISTS `idx_sessions_active` ON `sessions` (`revoked_at`, `expires_at`);
+CREATE INDEX IF NOT EXISTS `idx_file_chunks_lookup` ON `stored_file_chunks` (`file_id`, `chunk_index`);
+CREATE INDEX IF NOT EXISTS `idx_obs_obs_date` ON `observations` (`observer_name`, `observed_date`);
+CREATE INDEX IF NOT EXISTS `idx_action_created` ON `action_items` (`created_at`);
+CREATE INDEX IF NOT EXISTS `idx_notif_log_type_created` ON `notification_delivery_log` (`reminder_type`, `created_at`);

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   BookOpen,
@@ -13,19 +14,14 @@ import {
   X,
 } from "lucide-react";
 import { formatDateDMY } from "@/lib/qa/date-format";
-import {
-  buildAppBPdfInputFromRecord,
-  createSampleRubricsZipBlob,
-  createZipOfObservationPdfs,
-  renderAppBPdfBlob,
-  requestObservationVerification,
-  shortObsFileName,
-  triggerBlobDownload,
-} from "@/lib/qa/app-b-pdf";
-import { ObservationRubricForm } from "./observation-rubric-form";
 import { EmptyState, PdfLink, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
 import { TargetProgressBanner, type TargetProgressProps } from "./ui/target-progress-banner";
 import { TeacherReviewPrompt } from "./teacher-review-prompt";
+
+const ObservationRubricForm = dynamic(
+  () => import("./observation-rubric-form").then((m) => m.ObservationRubricForm),
+  { loading: () => <SkeletonCard rows={6} /> }
+);
 
 interface ObservationRow {
   id: string;
@@ -119,6 +115,23 @@ export function ObservationsWorkspace({
   const [sampleZipStatus, setSampleZipStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [targetSummary, setTargetSummary] = useState<TargetProgressProps | null>(null);
 
+  const listCacheRef = useRef<
+    Map<
+      string,
+      {
+        rows: ObservationRow[];
+        total: number;
+        totalPages: number;
+        campusOptions: string[];
+        observerOptions: string[];
+        targetSummary?: TargetProgressProps;
+      }
+    >
+  >(new Map());
+  const detailCacheRef = useRef<
+    Map<string, { observation?: Partial<ObservationRow>; details: DetailRow[] }>
+  >(new Map());
+
   useEffect(() => {
     const t = window.setTimeout(() => setDebouncedQ(q), 220);
     return () => window.clearTimeout(t);
@@ -154,14 +167,29 @@ export function ObservationsWorkspace({
     window.history.replaceState(null, "", nextUrl);
   }, [activeTab, canCreate, filterParamsString, page]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (forceRefresh = false) => {
+    const qs = new URLSearchParams(filterParamsString);
+    qs.set("page", String(page));
+    const cacheKey = qs.toString();
+
+    if (!forceRefresh) {
+      const hit = listCacheRef.current.get(cacheKey);
+      if (hit) {
+        setRows(hit.rows);
+        setTotal(hit.total);
+        setTotalPages(hit.totalPages);
+        if (hit.campusOptions.length) setCampusOptions(hit.campusOptions);
+        if (hit.observerOptions.length) setObserverOptions(hit.observerOptions);
+        if (hit.targetSummary) setTargetSummary(hit.targetSummary);
+        setLoading(false);
+        return;
+      }
+    }
+
     setLoading(true);
     setErrorMsg("");
     try {
-      const qs = new URLSearchParams(filterParamsString);
-      qs.set("page", String(page));
-
-      const res = await fetch(`/api/observations?${qs.toString()}`);
+      const res = await fetch(`/api/observations?${cacheKey}`);
       const json = (await res.json()) as {
         rows?: ObservationRow[];
         total?: number;
@@ -172,12 +200,23 @@ export function ObservationsWorkspace({
         error?: string;
       };
       if (!res.ok) throw new Error(json.error || "Could not load observations.");
-      setRows(json.rows || []);
-      setTotal(json.total ?? 0);
-      setTotalPages(json.totalPages ?? 1);
+      const nextRows = json.rows || [];
+      const nextTotal = json.total ?? 0;
+      const nextPages = json.totalPages ?? 1;
+      setRows(nextRows);
+      setTotal(nextTotal);
+      setTotalPages(nextPages);
       if (json.campusOptions) setCampusOptions(json.campusOptions);
       if (json.observerOptions) setObserverOptions(json.observerOptions);
       if (json.targetSummary) setTargetSummary(json.targetSummary);
+      listCacheRef.current.set(cacheKey, {
+        rows: nextRows,
+        total: nextTotal,
+        totalPages: nextPages,
+        campusOptions: json.campusOptions || [],
+        observerOptions: json.observerOptions || [],
+        targetSummary: json.targetSummary,
+      });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not load observations.");
     } finally {
@@ -218,6 +257,16 @@ export function ObservationsWorkspace({
     setConfirmDeleteOpen(false);
     setDeleteError("");
     setZipStatusMsg("");
+    const cached = detailCacheRef.current.get(obs.id);
+    if (cached) {
+      if (cached.observation) {
+        setSelectedObs((prev) => (prev ? { ...prev, ...cached.observation } : prev));
+      }
+      setDetails(cached.details);
+      setLoadingDetail(false);
+      return;
+    }
+
     setDetails([]);
     setLoadingDetail(true);
     try {
@@ -227,10 +276,12 @@ export function ObservationsWorkspace({
           observation?: Partial<ObservationRow>;
           details?: DetailRow[];
         };
+        const dets = json.details || [];
+        detailCacheRef.current.set(obs.id, { observation: json.observation, details: dets });
         if (json.observation) {
           setSelectedObs((prev) => (prev ? { ...prev, ...json.observation } : prev));
         }
-        setDetails(json.details || []);
+        setDetails(dets);
       }
     } finally {
       setLoadingDetail(false);
@@ -242,6 +293,14 @@ export function ObservationsWorkspace({
     setZipDownloading(true);
     setZipStatusMsg("");
     try {
+      const {
+        buildAppBPdfInputFromRecord,
+        createZipOfObservationPdfs,
+        renderAppBPdfBlob,
+        requestObservationVerification,
+        shortObsFileName,
+        triggerBlobDownload,
+      } = await import("@/lib/qa/app-b-pdf");
       const pdfInput = buildAppBPdfInputFromRecord(selectedObs, details);
       const verReq = {
         date: pdfInput.date,
@@ -298,7 +357,9 @@ export function ObservationsWorkspace({
       if (!res.ok) throw new Error(json.error || "Could not delete observation.");
       setSelectedObs(null);
       setConfirmDeleteOpen(false);
-      await load();
+      listCacheRef.current.clear();
+      detailCacheRef.current.delete(selectedObs.id);
+      await load(true);
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : "Could not delete observation.");
     } finally {
@@ -311,6 +372,7 @@ export function ObservationsWorkspace({
     setSampleZipDownloading(true);
     setSampleZipStatus(null);
     try {
+      const { createSampleRubricsZipBlob, triggerBlobDownload } = await import("@/lib/qa/app-b-pdf");
       const zipBlob = await createSampleRubricsZipBlob();
       triggerBlobDownload(zipBlob, "ELM_QA_Sample_Rubrics_All_Sections.zip");
       setSampleZipStatus({
@@ -411,7 +473,12 @@ export function ObservationsWorkspace({
       {canCreate && targetSummary ? <TargetProgressBanner {...targetSummary} compact /> : null}
 
       {activeTab === "rubric" && canCreate ? (
-        <ObservationRubricForm onSaved={() => void load()} />
+        <ObservationRubricForm
+          onSaved={() => {
+            listCacheRef.current.clear();
+            void load(true);
+          }}
+        />
       ) : (
         <div className="space-y-4">
           {/* Filter bar */}

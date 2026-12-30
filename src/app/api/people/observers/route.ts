@@ -70,11 +70,63 @@ export async function GET(request: NextRequest) {
   const [{ values: settings }, allObs, obsDirectory, rosterTeachers, activeUsers, allInvites] =
     await Promise.all([
       getAllSettings(env.DB),
-      db.select().from(observations),
-      db.select().from(observers),
-      db.select().from(teachers),
-      db.select().from(users),
-      db.select().from(invitations),
+      db
+        .select({
+          observedDate: observations.observedDate,
+          campus: observations.campus,
+          section: observations.section,
+          teacherName: observations.teacherName,
+          observerName: observations.observerName,
+          observerTitle: observations.observerTitle,
+          percentage: observations.percentage,
+          subject: observations.subject,
+          lessonTitle: observations.lessonTitle,
+        })
+        .from(observations),
+      db
+        .select({
+          id: observers.id,
+          name: observers.name,
+          status: observers.status,
+          alsoWrittenAs: observers.alsoWrittenAs,
+        })
+        .from(observers),
+      db
+        .select({
+          id: teachers.id,
+          name: teachers.name,
+          normalizedName: teachers.normalizedName,
+          campus: teachers.campus,
+          section: teachers.section,
+          medium: teachers.medium,
+          status: teachers.status,
+          dateAdded: teachers.dateAdded,
+          dateLeft: teachers.dateLeft,
+          historyText: teachers.historyText,
+        })
+        .from(teachers),
+      db
+        .select({
+          name: users.name,
+          email: users.email,
+          role: users.role,
+          section: users.section,
+          sectionHead: users.sectionHead,
+          dailyTarget: users.dailyTarget,
+          status: users.status,
+        })
+        .from(users),
+      db
+        .select({
+          name: invitations.name,
+          email: invitations.email,
+          role: invitations.role,
+          section: invitations.section,
+          sectionHead: invitations.sectionHead,
+          acceptedAt: invitations.acceptedAt,
+          cancelledAt: invitations.cancelledAt,
+        })
+        .from(invitations),
     ]);
 
   // Build alias -> canonical observer name map & removed observer filter

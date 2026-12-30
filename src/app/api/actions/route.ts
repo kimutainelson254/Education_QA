@@ -51,7 +51,27 @@ export async function GET(request: NextRequest) {
   const db = getDb(env.DB);
   const [{ values: settings }, rows, teamRows] = await Promise.all([
     getAllSettings(env.DB),
-    db.select().from(actionItems).orderBy(desc(actionItems.createdAt)),
+    db
+      .select({
+        id: actionItems.id,
+        createdAt: actionItems.createdAt,
+        officerName: actionItems.officerName,
+        category: actionItems.category,
+        campus: actionItems.campus,
+        issueTitle: actionItems.issueTitle,
+        issue: actionItems.issue,
+        actionPlan: actionItems.actionPlan,
+        status: actionItems.status,
+        closedOn: actionItems.closedOn,
+        dueDate: actionItems.dueDate,
+        ownerName: actionItems.ownerName,
+        priority: actionItems.priority,
+        closureNote: actionItems.closureNote,
+        escalated: actionItems.escalated,
+        safeguarding: actionItems.safeguarding,
+      })
+      .from(actionItems)
+      .orderBy(desc(actionItems.createdAt)),
     db
       .select({ name: users.name, role: users.role, status: users.status })
       .from(users)

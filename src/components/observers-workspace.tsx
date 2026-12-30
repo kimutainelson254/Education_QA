@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -22,18 +23,8 @@ import {
 import { formatDateDMY } from "@/lib/qa/date-format";
 import { printWithTitle, sanitizeDownloadName } from "@/lib/qa/print";
 import { addDaysIso, todayNairobiIso, weekStartFor } from "@/lib/qa/rules";
-import {
-  AvgScoreHorizontalChart,
-  LessonsObservedHorizontalChart,
-  ScoreBandsDonutChart,
-  SHARE_PALETTE,
-  ShareOfObservationsDonutChart,
-  scoreBandColor,
-} from "./ui/charts";
-import {
-  ObserversPrintReport,
-  type ObserversPrintScope,
-} from "./observers-print-report";
+import { SHARE_PALETTE, scoreBandColor } from "@/lib/qa/chart-colors";
+import type { ObserversPrintScope } from "./observers-print-report";
 import {
   EmptyState,
   PrintLetterhead,
@@ -42,6 +33,27 @@ import {
   StatusBadge,
   UxErrorBanner,
 } from "./ui/feedback";
+
+const AvgScoreHorizontalChart = dynamic(
+  () => import("./ui/charts").then((m) => m.AvgScoreHorizontalChart),
+  { ssr: false, loading: () => <SkeletonCard rows={4} /> }
+);
+const LessonsObservedHorizontalChart = dynamic(
+  () => import("./ui/charts").then((m) => m.LessonsObservedHorizontalChart),
+  { ssr: false, loading: () => <SkeletonCard rows={4} /> }
+);
+const ScoreBandsDonutChart = dynamic(
+  () => import("./ui/charts").then((m) => m.ScoreBandsDonutChart),
+  { ssr: false, loading: () => <SkeletonCard rows={3} /> }
+);
+const ShareOfObservationsDonutChart = dynamic(
+  () => import("./ui/charts").then((m) => m.ShareOfObservationsDonutChart),
+  { ssr: false, loading: () => <SkeletonCard rows={3} /> }
+);
+const ObserversPrintReport = dynamic(
+  () => import("./observers-print-report").then((m) => m.ObserversPrintReport),
+  { ssr: false }
+);
 
 interface ObserverStatRow {
   name: string;

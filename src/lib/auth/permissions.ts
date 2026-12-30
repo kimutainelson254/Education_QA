@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
-import { users } from "@/db/schema";
-import { type UserRole } from "@/lib/settings/defaults";
-import { getSettingValue } from "@/lib/settings/store";
+import { appSettings, users } from "@/db/schema";
+import { SETTING_DEFAULTS, type UserRole } from "@/lib/settings/defaults";
 import { getSessionUser, type SessionUser } from "./session";
 import {
   computeUserPermissions,
@@ -14,10 +13,27 @@ import {
 export { computeUserPermissions, evaluateLastHodSafeguard, type PermissionMatrix };
 
 export async function getUserPermissions(d1: D1Database, user: SessionUser): Promise<Set<string>> {
-  const [rolePerms, sectionHeadPerms] = await Promise.all([
-    getSettingValue(d1, "role_perms"),
-    getSettingValue(d1, "section_head_perms"),
-  ]);
+  const db = getDb(d1);
+  const rows = await db
+    .select({ key: appSettings.key, valueJson: appSettings.valueJson })
+    .from(appSettings)
+    .where(inArray(appSettings.key, ["role_perms", "section_head_perms"]));
+
+  let rolePerms = SETTING_DEFAULTS.role_perms as Record<string, string[]>;
+  let sectionHeadPerms = SETTING_DEFAULTS.section_head_perms;
+
+  for (const r of rows) {
+    try {
+      const parsed = JSON.parse(r.valueJson);
+      if (r.key === "role_perms" && parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        rolePerms = { ...SETTING_DEFAULTS.role_perms, ...(parsed as Record<string, string[]>) };
+      } else if (r.key === "section_head_perms" && Array.isArray(parsed)) {
+        sectionHeadPerms = parsed as string[];
+      }
+    } catch {
+      // ignore malformed JSON and fall back to defaults
+    }
+  }
   return computeUserPermissions(user, { rolePerms, sectionHeadPerms });
 }
 

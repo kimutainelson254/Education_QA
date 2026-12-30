@@ -18,14 +18,7 @@ import {
   type RubricKey,
 } from "@/lib/qa/app-b-rubrics";
 import { todayNairobiIso } from "@/lib/qa/rules";
-import {
-  createZipOfObservationPdfs,
-  renderAppBPdfBlob,
-  requestObservationVerification,
-  shortObsFileName,
-  triggerBlobDownload,
-  type AppBPdfObservationInput,
-} from "@/lib/qa/app-b-pdf";
+import type { AppBPdfObservationInput } from "@/lib/qa/app-b-pdf";
 
 const ebGaramond = EB_Garamond({
   subsets: ["latin"],
@@ -871,6 +864,11 @@ export function ObservationRubricForm({
     if (!navigator.onLine) return;
     try {
       await withPdfLock(async () => {
+        const {
+          renderAppBPdfBlob,
+          requestObservationVerification,
+          shortObsFileName,
+        } = await import("@/lib/qa/app-b-pdf");
         const verQ = await requestObservationVerification(payload, "QA", {
           testMode: isTestMode,
         });
@@ -1064,6 +1062,13 @@ export function ObservationRubricForm({
 
     try {
       await withPdfLock(async () => {
+        const {
+          createZipOfObservationPdfs,
+          renderAppBPdfBlob,
+          requestObservationVerification,
+          shortObsFileName,
+          triggerBlobDownload,
+        } = await import("@/lib/qa/app-b-pdf");
         const verT = await requestObservationVerification(payload, "Teacher", {
           testMode: isTestMode,
         });

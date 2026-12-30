@@ -50,13 +50,86 @@ export async function GET(request: NextRequest) {
     allActions,
   ] = await Promise.all([
     getAllSettings(env.DB),
-    db.select().from(users).where(eq(users.status, "Active")),
-    db.select().from(invitations),
-    db.select().from(dailyReports),
-    db.select().from(weeklyReports),
-    db.select().from(monthlyReports),
-    db.select().from(analystReports),
-    db.select().from(actionItems),
+    db
+      .select({
+        name: users.name,
+        email: users.email,
+        role: users.role,
+        section: users.section,
+      })
+      .from(users)
+      .where(eq(users.status, "Active")),
+    db
+      .select({
+        name: invitations.name,
+        email: invitations.email,
+        role: invitations.role,
+        section: invitations.section,
+        acceptedAt: invitations.acceptedAt,
+        cancelledAt: invitations.cancelledAt,
+      })
+      .from(invitations),
+    db
+      .select({
+        officerName: dailyReports.officerName,
+        officerEmail: dailyReports.officerEmail,
+        section: dailyReports.section,
+        visitDate: dailyReports.visitDate,
+        campus: dailyReports.campus,
+        pdfUrl: dailyReports.pdfUrl,
+      })
+      .from(dailyReports),
+    db
+      .select({
+        officerName: weeklyReports.officerName,
+        officerEmail: weeklyReports.officerEmail,
+        section: weeklyReports.section,
+        weekStart: weeklyReports.weekStart,
+        status: weeklyReports.status,
+        lessonsObserved: weeklyReports.lessonsObserved,
+        avgScore: weeklyReports.avgScore,
+        pdfUrl: weeklyReports.pdfUrl,
+      })
+      .from(weeklyReports),
+    db
+      .select({
+        officerName: monthlyReports.officerName,
+        officerEmail: monthlyReports.officerEmail,
+        section: monthlyReports.section,
+        month: monthlyReports.month,
+        status: monthlyReports.status,
+        pdfUrl: monthlyReports.pdfUrl,
+      })
+      .from(monthlyReports),
+    db
+      .select({
+        reportType: analystReports.reportType,
+        periodStart: analystReports.periodStart,
+        periodEnd: analystReports.periodEnd,
+        month: analystReports.month,
+        uploadedBy: analystReports.uploadedBy,
+        uploaderEmail: analystReports.uploaderEmail,
+        status: analystReports.status,
+        pdfUrl: analystReports.pdfUrl,
+      })
+      .from(analystReports),
+    db
+      .select({
+        id: actionItems.id,
+        campus: actionItems.campus,
+        issueTitle: actionItems.issueTitle,
+        issue: actionItems.issue,
+        ownerName: actionItems.ownerName,
+        officerName: actionItems.officerName,
+        priority: actionItems.priority,
+        status: actionItems.status,
+        createdAt: actionItems.createdAt,
+        closedOn: actionItems.closedOn,
+        dueDate: actionItems.dueDate,
+        safeguarding: actionItems.safeguarding,
+        escalated: actionItems.escalated,
+      })
+      .from(actionItems),
   ]);
 
   interface TeamRosterEntry {

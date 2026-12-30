@@ -89,7 +89,22 @@ export async function queryScopedObservations(
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
   const baseQuery = db
-    .select()
+    .select({
+      id: observations.id,
+      observedDate: observations.observedDate,
+      teacherName: observations.teacherName,
+      campus: observations.campus,
+      section: observations.section,
+      observerName: observations.observerName,
+      observerTitle: observations.observerTitle,
+      observationType: observations.observationType,
+      rubric: observations.rubric,
+      subject: observations.subject,
+      className: observations.className,
+      lessonTitle: observations.lessonTitle,
+      percentage: observations.percentage,
+      rubricPdfUrl: observations.rubricPdfUrl,
+    })
     .from(observations)
     .where(whereClause)
     .orderBy(desc(observations.observedDate), desc(observations.submittedAt));

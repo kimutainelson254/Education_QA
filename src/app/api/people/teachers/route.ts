@@ -74,8 +74,30 @@ export async function GET(request: NextRequest) {
   const db = getDb(env.DB);
   const [{ values: settings }, roster, allObs, allUsers] = await Promise.all([
     getAllSettings(env.DB),
-    db.select().from(teachers),
-    db.select().from(observations),
+    db
+      .select({
+        id: teachers.id,
+        name: teachers.name,
+        normalizedName: teachers.normalizedName,
+        campus: teachers.campus,
+        section: teachers.section,
+        medium: teachers.medium,
+        status: teachers.status,
+      })
+      .from(teachers),
+    db
+      .select({
+        teacherName: observations.teacherName,
+        observedDate: observations.observedDate,
+        percentage: observations.percentage,
+        campus: observations.campus,
+        section: observations.section,
+        subject: observations.subject,
+        lessonTitle: observations.lessonTitle,
+        observerName: observations.observerName,
+        observerTitle: observations.observerTitle,
+      })
+      .from(observations),
     db.select({ name: users.name, section: users.section, role: users.role }).from(users),
   ]);
 

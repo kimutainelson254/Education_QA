@@ -1,7 +1,22 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { animate, motion, useReducedMotion } from "motion/react";
+
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReduced(mq.matches);
+    const id = window.setTimeout(update, 0);
+    mq.addEventListener("change", update);
+    return () => {
+      window.clearTimeout(id);
+      mq.removeEventListener("change", update);
+    };
+  }, []);
+  return reduced;
+}
 
 export function AnimatedNumber({
   value,
@@ -14,24 +29,27 @@ export function AnimatedNumber({
   suffix?: string;
   className?: string;
 }) {
-  const prefersReduced = useReducedMotion();
-  const [display, setDisplay] = useState<number>(prefersReduced ? value : 0);
+  const prefersReduced = usePrefersReducedMotion();
+  const [display, setDisplay] = useState<number>(value);
 
   useEffect(() => {
-    if (prefersReduced) {
-      setDisplay(value);
-      return;
-    }
-    const controls = animate(0, value, {
-      duration: 0.45,
-      ease: [0.22, 1, 0.36, 1],
-      onUpdate: (latest) => setDisplay(latest),
-    });
-    return () => controls.stop();
+    if (prefersReduced) return;
+    let raf = 0;
+    const start = performance.now();
+    const duration = 350;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplay(value * eased);
+      if (t < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
   }, [value, prefersReduced]);
 
+  const shown = prefersReduced ? value : display;
   const formatted =
-    decimals > 0 ? display.toFixed(decimals) : Math.round(display).toLocaleString("en-GB");
+    decimals > 0 ? shown.toFixed(decimals) : Math.round(shown).toLocaleString("en-GB");
 
   return (
     <span className={`tabular-nums ${className}`}>
@@ -42,7 +60,7 @@ export function AnimatedNumber({
 }
 
 /**
- * ReactBits-inspired cursor spotlight card with subtle navy/gold radial sheen.
+ * Lightweight CSS spotlight card with subtle navy/gold radial sheen (no framer-motion bundle).
  */
 export function SpotlightCard({
   children,
@@ -56,7 +74,7 @@ export function SpotlightCard({
   style?: React.CSSProperties;
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
-  const prefersReduced = useReducedMotion();
+  const prefersReduced = usePrefersReducedMotion();
   const [pos, setPos] = useState<{ x: number; y: number; active: boolean }>({
     x: 0,
     y: 0,
@@ -78,13 +96,10 @@ export function SpotlightCard({
     variant === "hero" ? "rgba(201, 162, 39, 0.22)" : "rgba(27, 19, 97, 0.06)";
 
   return (
-    <motion.div
+    <div
       ref={cardRef}
       onPointerMove={handlePointerMove}
       onPointerLeave={() => setPos((p) => ({ ...p, active: false }))}
-      initial={prefersReduced ? false : { opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
       style={style}
       className={`relative overflow-hidden rounded-2xl border transition-colors duration-150 ${baseStyle} ${className}`}
     >
@@ -98,28 +113,17 @@ export function SpotlightCard({
         />
       ) : null}
       <div className="relative z-10">{children}</div>
-    </motion.div>
+    </div>
   );
 }
 
 export function FadeSection({
   children,
-  delay = 0,
   className = "",
 }: {
   children: React.ReactNode;
   delay?: number;
   className?: string;
 }) {
-  const prefersReduced = useReducedMotion();
-  return (
-    <motion.div
-      initial={prefersReduced ? false : { opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.22, delay, ease: [0.22, 1, 0.36, 1] }}
-      className={className}
-    >
-      {children}
-    </motion.div>
-  );
+  return <div className={className}>{children}</div>;
 }

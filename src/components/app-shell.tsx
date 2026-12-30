@@ -6,17 +6,18 @@ import { useEffect, useState } from "react";
 import { formatDateDMY } from "@/lib/qa/date-format";
 import type { SchoolClosureStatus } from "@/lib/qa/rules";
 import { isSchoolLeaderRole } from "@/lib/settings/defaults";
-import { motion, useReducedMotion } from "motion/react";
 import {
   Activity,
   ArrowLeft,
   BarChart3,
   Bell,
+  BookOpen,
   Briefcase,
   CalendarCheck,
   CalendarDays,
   CheckSquare,
   ClipboardCheck,
+  ExternalLink,
   Eye,
   FileCheck2,
   FileSpreadsheet,
@@ -87,7 +88,6 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const prefersReduced = useReducedMotion();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [busySignOut, setBusySignOut] = useState<"" | "one" | "all">("");
   const [busyPreview, setBusyPreview] = useState(false);
@@ -172,6 +172,13 @@ export function AppShell({
           icon: PieChart,
           show: canObservers,
         },
+        {
+          href: "/api/auth/pd-sso",
+          label: "Teacher PD",
+          icon: BookOpen,
+          show: true,
+          external: true,
+        },
         { href: "/workplans", label: "Workplans", icon: Briefcase, show: canWorkplan },
       ],
     },
@@ -229,9 +236,41 @@ export function AppShell({
 
   useEffect(() => {
     let active = true;
+    const cacheKey = `quaso_bell_summary_v1_${user.email.toLowerCase()}`;
+    const now = Date.now();
+
+    // Hydrate cached bell summary immediately so route changes never stall on a fetch
+    try {
+      const raw = window.sessionStorage.getItem(cacheKey);
+      if (raw) {
+        const cached = JSON.parse(raw) as {
+          ts: number;
+          notifications?: Array<{ id: string; title: string; body: string; link: string; readAt: string | null }>;
+          unreadCount?: number;
+          closureStatus?: SchoolClosureStatus | null;
+        };
+        if (cached && Array.isArray(cached.notifications)) {
+          const timer = window.setTimeout(() => {
+            if (!active) return;
+            setBellItems(cached.notifications!.slice(0, 5));
+            setUnreadCount(cached.unreadCount ?? 0);
+            setClosureStatus(cached.closureStatus || null);
+          }, 0);
+          if (now - cached.ts < 60_000) {
+            return () => {
+              active = false;
+              window.clearTimeout(timer);
+            };
+          }
+        }
+      }
+    } catch {
+      // ignore sessionStorage failure
+    }
+
     async function loadBell() {
       try {
-        const res = await fetch("/api/notifications");
+        const res = await fetch("/api/notifications?summary=1");
         if (!res.ok) return;
         const json = (await res.json()) as {
           notifications?: Array<{
@@ -245,9 +284,23 @@ export function AppShell({
           closureStatus?: SchoolClosureStatus;
         };
         if (!active) return;
-        setBellItems((json.notifications || []).slice(0, 5));
+        const items = (json.notifications || []).slice(0, 5);
+        setBellItems(items);
         setUnreadCount(json.unreadCount ?? 0);
         setClosureStatus(json.closureStatus || null);
+        try {
+          window.sessionStorage.setItem(
+            cacheKey,
+            JSON.stringify({
+              ts: Date.now(),
+              notifications: items,
+              unreadCount: json.unreadCount ?? 0,
+              closureStatus: json.closureStatus || null,
+            })
+          );
+        } catch {
+          // ignore
+        }
       } catch {
         // ignore transient network glitches
       }
@@ -256,13 +309,12 @@ export function AppShell({
     return () => {
       active = false;
     };
-  }, [pathname]);
+  }, [pathname, user.email]);
 
   useEffect(() => {
     if (!searchOpen) return;
     const trimmed = query.trim();
     if (trimmed.length < 2) {
-      setResults(null);
       return;
     }
     const timer = setTimeout(async () => {
@@ -383,24 +435,36 @@ export function AppShell({
                 {group.heading}
               </p>
               {visible.map((item) => {
-                const active = pathname === item.href;
+                const isExternal = "external" in item && Boolean(item.external);
+                const active = !isExternal && pathname === item.href;
                 const Icon = item.icon;
+                if (isExternal) {
+                  return (
+                    <a
+                      key={item.href}
+                      href={item.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setMobileOpen(false)}
+                      className="relative flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-[#E6E3FA] hover:bg-white/10 transition-colors"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-75" strokeWidth={1.75} aria-hidden="true" />
+                    </a>
+                  );
+                }
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
                     onClick={() => setMobileOpen(false)}
                     className={`relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
-                      active ? "text-[#1B1361]" : "text-[#E6E3FA] hover:bg-white/10"
+                      active ? "bg-[#C9A227] text-[#1B1361]" : "text-[#E6E3FA] hover:bg-white/10"
                     }`}
                   >
-                    {active ? (
-                      <motion.span
-                        layoutId={prefersReduced ? undefined : "sidebar-active-pill"}
-                        transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                        className="absolute inset-0 rounded-xl bg-[#C9A227]"
-                      />
-                    ) : null}
                     <Icon className="relative z-10 h-4 w-4 shrink-0" strokeWidth={1.75} />
                     <span className="relative z-10">{item.label}</span>
                   </Link>
@@ -783,7 +847,11 @@ export function AppShell({
                 autoFocus
                 type="text"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setQuery(next);
+                  if (next.trim().length < 2) setResults(null);
+                }}
                 placeholder={
                   canActions
                     ? "Type at least 2 characters (teacher, campus, action, observer)..."

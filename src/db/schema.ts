@@ -4,50 +4,71 @@ import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core
 // 1. Auth, Users, Invitations, Sessions & Private File Store (Phase 1 & 3)
 // ============================================================================
 
-export const users = sqliteTable("users", {
-  id: text("id").primaryKey(),
-  email: text("email").notNull().unique(),
-  name: text("name").notNull(),
-  role: text("role").notNull(), // HOD | QUASO | Data Analyst | Education Manager | Headteacher | Principal
-  section: text("section"),
-  sectionHead: integer("section_head", { mode: "boolean" }).notNull().default(false),
-  campusScope: text("campus_scope"),
-  dailyTarget: integer("daily_target").notNull().default(3),
-  status: text("status").notNull().default("Active"), // Active | Suspended | Revoked
-  revokedAt: text("revoked_at"),
-  lastLoginAt: text("last_login_at"),
-  createdAt: text("created_at").notNull(),
-});
+export const users = sqliteTable(
+  "users",
+  {
+    id: text("id").primaryKey(),
+    email: text("email").notNull().unique(),
+    name: text("name").notNull(),
+    role: text("role").notNull(), // HOD | QUASO | Data Analyst | Education Manager | Headteacher | Principal
+    section: text("section"),
+    sectionHead: integer("section_head", { mode: "boolean" }).notNull().default(false),
+    campusScope: text("campus_scope"),
+    dailyTarget: integer("daily_target").notNull().default(3),
+    status: text("status").notNull().default("Active"), // Active | Suspended | Revoked
+    revokedAt: text("revoked_at"),
+    lastLoginAt: text("last_login_at"),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [
+    index("idx_users_status").on(t.status),
+    index("idx_users_role_status").on(t.role, t.status),
+  ]
+);
 
-export const invitations = sqliteTable("invitations", {
-  id: text("id").primaryKey(),
-  email: text("email").notNull(),
-  name: text("name").notNull(),
-  role: text("role").notNull(),
-  section: text("section"),
-  sectionHead: integer("section_head", { mode: "boolean" }).notNull().default(false),
-  campusScope: text("campus_scope"),
-  dailyTarget: integer("daily_target").notNull().default(3),
-  tokenHash: text("token_hash"),
-  invitedBy: text("invited_by").notNull(),
-  expiresAt: text("expires_at").notNull(),
-  acceptedAt: text("accepted_at"),
-  cancelledAt: text("cancelled_at"),
-  createdAt: text("created_at").notNull(),
-});
+export const invitations = sqliteTable(
+  "invitations",
+  {
+    id: text("id").primaryKey(),
+    email: text("email").notNull(),
+    name: text("name").notNull(),
+    role: text("role").notNull(),
+    section: text("section"),
+    sectionHead: integer("section_head", { mode: "boolean" }).notNull().default(false),
+    campusScope: text("campus_scope"),
+    dailyTarget: integer("daily_target").notNull().default(3),
+    tokenHash: text("token_hash"),
+    invitedBy: text("invited_by").notNull(),
+    expiresAt: text("expires_at").notNull(),
+    acceptedAt: text("accepted_at"),
+    cancelledAt: text("cancelled_at"),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [
+    index("idx_invites_email").on(t.email),
+    index("idx_invites_created").on(t.createdAt),
+  ]
+);
 
-export const sessions = sqliteTable("sessions", {
-  id: text("id").primaryKey(),
-  userId: text("user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
-  userAgent: text("user_agent"),
-  ipHint: text("ip_hint"),
-  createdAt: text("created_at").notNull(),
-  lastSeenAt: text("last_seen_at").notNull(),
-  expiresAt: text("expires_at").notNull(),
-  revokedAt: text("revoked_at"),
-});
+export const sessions = sqliteTable(
+  "sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    userAgent: text("user_agent"),
+    ipHint: text("ip_hint"),
+    createdAt: text("created_at").notNull(),
+    lastSeenAt: text("last_seen_at").notNull(),
+    expiresAt: text("expires_at").notNull(),
+    revokedAt: text("revoked_at"),
+  },
+  (t) => [
+    index("idx_sessions_user").on(t.userId),
+    index("idx_sessions_active").on(t.revokedAt, t.expiresAt),
+  ]
+);
 
 export const phase1ProbeRows = sqliteTable("phase1_probe_rows", {
   id: text("id").primaryKey(),
@@ -73,14 +94,18 @@ export const storedFiles = sqliteTable("stored_files", {
   createdAt: text("created_at").notNull(),
 });
 
-export const storedFileChunks = sqliteTable("stored_file_chunks", {
-  id: text("id").primaryKey(),
-  fileId: text("file_id")
-    .notNull()
-    .references(() => storedFiles.id, { onDelete: "cascade" }),
-  chunkIndex: integer("chunk_index").notNull(),
-  dataBase64: text("data_base64").notNull(),
-});
+export const storedFileChunks = sqliteTable(
+  "stored_file_chunks",
+  {
+    id: text("id").primaryKey(),
+    fileId: text("file_id")
+      .notNull()
+      .references(() => storedFiles.id, { onDelete: "cascade" }),
+    chunkIndex: integer("chunk_index").notNull(),
+    dataBase64: text("data_base64").notNull(),
+  },
+  (t) => [index("idx_file_chunks_lookup").on(t.fileId, t.chunkIndex)]
+);
 
 // ============================================================================
 // 2. Settings, Audit Log & Importer Run Telemetry
@@ -179,6 +204,7 @@ export const observations = sqliteTable(
     index("idx_obs_campus_date").on(t.campus, t.observedDate),
     index("idx_obs_teacher").on(t.teacherName),
     index("idx_obs_observer").on(t.observerName),
+    index("idx_obs_obs_date").on(t.observerName, t.observedDate),
   ]
 );
 
@@ -402,6 +428,7 @@ export const actionItems = sqliteTable(
     index("idx_action_status_due").on(t.status, t.dueDate),
     index("idx_action_owner").on(t.ownerName),
     index("idx_action_campus_status").on(t.campus, t.status),
+    index("idx_action_created").on(t.createdAt),
   ]
 );
 
@@ -660,6 +687,7 @@ export const notificationDeliveryLog = sqliteTable(
   (t) => [
     index("idx_notif_log_quota").on(t.eatDate, t.channel, t.status),
     index("idx_notif_log_status").on(t.status, t.createdAt),
+    index("idx_notif_log_type_created").on(t.reminderType, t.createdAt),
   ]
 );
 

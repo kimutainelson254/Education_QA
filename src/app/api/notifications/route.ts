@@ -12,6 +12,7 @@ import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import {
   evaluateAndEnqueueReminders,
+  getUserNotificationSummary,
   getUserNotificationsAndStatus,
 } from "@/lib/notifications/service";
 
@@ -37,10 +38,15 @@ const PostNotifSchema = z.object({
   forceRun: z.boolean().optional().default(false),
 });
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const env = await getEnv();
   const auth = await requireAuthorizedUser(env.DB);
   if ("response" in auth) return auth.response;
+
+  if (request.nextUrl.searchParams.get("summary") === "1") {
+    const summary = await getUserNotificationSummary(env.DB, auth.user.email);
+    return NextResponse.json(summary);
+  }
 
   const isHod = auth.user.role === "HOD";
   const payload = await getUserNotificationsAndStatus(env.DB, auth.user.email, isHod);

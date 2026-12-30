@@ -184,7 +184,7 @@ export async function evaluateAndEnqueueReminders(
     };
 
     const inAppDedupe = `${eatDate}:in_app:${email}:${c.dedupeItemKey}`;
-    let notifId = crypto.randomUUID();
+    const notifId = crypto.randomUUID();
 
     if (pref.inAppEnabled && !sentDedupeKeys.has(inAppDedupe)) {
       sentDedupeKeys.add(inAppDedupe);
@@ -447,6 +447,43 @@ export async function getUserNotificationsAndStatus(
           recentDeliveries: logs,
         }
       : null,
+  };
+}
+
+/** Lightweight bell summary for AppShell navigation (avoids reading preferences or delivery logs). */
+export async function getUserNotificationSummary(
+  d1: D1Database,
+  userEmail: string
+) {
+  const db = getDb(d1);
+  const email = userEmail.trim().toLowerCase();
+  const eatDate = todayNairobiIso();
+
+  const [list, { values: settings }] = await Promise.all([
+    db
+      .select({
+        id: notifications.id,
+        title: notifications.title,
+        body: notifications.body,
+        link: notifications.link,
+        readAt: notifications.readAt,
+      })
+      .from(notifications)
+      .where(eq(notifications.userEmail, email))
+      .orderBy(desc(notifications.createdAt))
+      .limit(20),
+    getAllSettings(d1),
+  ]);
+
+  const closureStatus = evaluateSchoolClosureStatus({
+    dateIso: eatDate,
+    calendar: settings.academic_calendar,
+  });
+
+  return {
+    notifications: list.slice(0, 5),
+    unreadCount: list.filter((n) => !n.readAt).length,
+    closureStatus,
   };
 }
 

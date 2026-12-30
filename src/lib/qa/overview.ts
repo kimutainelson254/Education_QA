@@ -1,4 +1,4 @@
-import { desc } from "drizzle-orm";
+import { desc, eq, gte } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   actionItems,
@@ -190,6 +190,9 @@ export async function getHomeOverviewData(
   const bounds = periodBounds(period, today);
   const canAll = perms.has("all.observations") || user.role === "HOD" || user.role === "Education Manager";
   const canSafeguarding = user.role === "HOD" || user.role === "Education Manager";
+  const wsToday = weekStartFor(today);
+  const weToday = addDaysIso(wsToday, 4);
+  const curMonth = today.slice(0, 7);
 
   const db = getDb(d1);
   const [
@@ -204,9 +207,55 @@ export async function getHomeOverviewData(
     allAnalyst,
   ] = await Promise.all([
     getAllSettings(d1),
-    db.select().from(observations).orderBy(desc(observations.observedDate)),
-    db.select().from(teachers),
-    db.select().from(actionItems).orderBy(desc(actionItems.createdAt)),
+    db
+      .select({
+        id: observations.id,
+        observedDate: observations.observedDate,
+        campus: observations.campus,
+        section: observations.section,
+        teacherName: observations.teacherName,
+        observerName: observations.observerName,
+        observerTitle: observations.observerTitle,
+        percentage: observations.percentage,
+        subject: observations.subject,
+        lessonTitle: observations.lessonTitle,
+        rubricPdfUrl: observations.rubricPdfUrl,
+      })
+      .from(observations)
+      .orderBy(desc(observations.observedDate)),
+    db
+      .select({
+        id: teachers.id,
+        name: teachers.name,
+        normalizedName: teachers.normalizedName,
+        campus: teachers.campus,
+        section: teachers.section,
+        medium: teachers.medium,
+        status: teachers.status,
+        dateAdded: teachers.dateAdded,
+        dateLeft: teachers.dateLeft,
+        historyText: teachers.historyText,
+      })
+      .from(teachers),
+    db
+      .select({
+        id: actionItems.id,
+        category: actionItems.category,
+        issueTitle: actionItems.issueTitle,
+        issue: actionItems.issue,
+        campus: actionItems.campus,
+        ownerName: actionItems.ownerName,
+        officerName: actionItems.officerName,
+        priority: actionItems.priority,
+        status: actionItems.status,
+        createdAt: actionItems.createdAt,
+        closedOn: actionItems.closedOn,
+        dueDate: actionItems.dueDate,
+        escalated: actionItems.escalated,
+        safeguarding: actionItems.safeguarding,
+      })
+      .from(actionItems)
+      .orderBy(desc(actionItems.createdAt)),
     db
       .select({
         name: users.name,
@@ -219,20 +268,25 @@ export async function getHomeOverviewData(
       .from(users),
     db
       .select({ visitDate: dailyReports.visitDate, officerEmail: dailyReports.officerEmail, officerName: dailyReports.officerName })
-      .from(dailyReports),
+      .from(dailyReports)
+      .where(gte(dailyReports.visitDate, wsToday)),
     db
       .select({ weekStart: weeklyReports.weekStart, officerEmail: weeklyReports.officerEmail, officerName: weeklyReports.officerName })
-      .from(weeklyReports),
+      .from(weeklyReports)
+      .where(eq(weeklyReports.weekStart, wsToday)),
     db
       .select({ month: monthlyReports.month, officerEmail: monthlyReports.officerEmail, officerName: monthlyReports.officerName })
-      .from(monthlyReports),
+      .from(monthlyReports)
+      .where(eq(monthlyReports.month, curMonth)),
     db
       .select({
         reportType: analystReports.reportType,
         periodStart: analystReports.periodStart,
         month: analystReports.month,
       })
-      .from(analystReports),
+      .from(analystReports)
+      .orderBy(desc(analystReports.uploadedAt))
+      .limit(24),
   ]);
 
   const thresholds = settings.thresholds;
@@ -391,8 +445,6 @@ export async function getHomeOverviewData(
   });
 
   // Observer leaderboard vs holiday-adjusted daily/weekly target
-  const wsToday = weekStartFor(today);
-  const weToday = addDaysIso(wsToday, 4);
   const cal = settings.academic_calendar;
   const myTargetSections =
     isCampusLeader && campusScopeLabel
@@ -520,7 +572,6 @@ export async function getHomeOverviewData(
   const weeklyFiled = myWeekly.some(
     (w) => isMine(w.officerEmail, w.officerName) && w.weekStart === wsToday
   );
-  const curMonth = today.slice(0, 7);
   const monthlyFiled = myMonthly.some(
     (m) => isMine(m.officerEmail, m.officerName) && m.month === curMonth
   );

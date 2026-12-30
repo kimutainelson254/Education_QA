@@ -50,6 +50,15 @@ export function TeacherReviewPrompt({
       try {
         if (window.sessionStorage.getItem(SESSION_DISMISS_KEY) === "1") {
           setDismissed(true);
+          return;
+        }
+        const cachedRaw = window.sessionStorage.getItem("elm_teacher_review_cache_v1");
+        if (cachedRaw) {
+          const cached = JSON.parse(cachedRaw) as { ts: number; data: ReviewSummaryResponse };
+          if (cached && Date.now() - cached.ts < 300_000) {
+            if (active) setInfo(cached.data);
+            return;
+          }
         }
       } catch {
         // ignore storage restrictions
@@ -58,6 +67,14 @@ export function TeacherReviewPrompt({
         const res = await fetch("/api/people/teachers/review");
         if (!res.ok) return;
         const json = (await res.json()) as ReviewSummaryResponse;
+        try {
+          window.sessionStorage.setItem(
+            "elm_teacher_review_cache_v1",
+            JSON.stringify({ ts: Date.now(), data: json })
+          );
+        } catch {
+          // ignore
+        }
         if (active) setInfo(json);
       } catch {
         // silent background check

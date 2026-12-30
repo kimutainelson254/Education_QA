@@ -34,9 +34,27 @@ export async function getAllSettings(d1: D1Database): Promise<{
   values: AppSettingsSnapshot;
   meta: Record<string, { updatedBy: string | null; updatedAt: string }>;
 }> {
-  await ensureDefaultSettings(d1);
   const db = getDb(d1);
-  const rows = await db.select().from(appSettings);
+  let rows = await db.select().from(appSettings);
+
+  // Only seed missing keys if table doesn't yet have every known setting row
+  const presentKeys = new Set(rows.map((r) => r.key));
+  const missingKeys = (SETTING_KEYS as string[]).filter((k) => !presentKeys.has(k));
+  if (missingKeys.length > 0) {
+    const now = new Date().toISOString();
+    for (const key of missingKeys) {
+      await db
+        .insert(appSettings)
+        .values({
+          key,
+          valueJson: JSON.stringify(SETTING_DEFAULTS[key as SettingKey]),
+          updatedBy: "system",
+          updatedAt: now,
+        })
+        .onConflictDoNothing();
+    }
+    rows = await db.select().from(appSettings);
+  }
 
   const values = structuredClone(SETTING_DEFAULTS) as AppSettingsSnapshot;
   const meta: Record<string, { updatedBy: string | null; updatedAt: string }> = {};

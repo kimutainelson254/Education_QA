@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { Award, CheckCircle2, ClipboardList, Eye, Flag, Trash2 } from "lucide-react";
 import {
@@ -16,11 +17,19 @@ import {
   UxErrorBanner,
 } from "./ui/feedback";
 import { FadeSection } from "./ui/motion-primitives";
-import {
-  CampusBarChart,
-  ScoreBandsDonutChart,
-  ScoreTrendAreaChart,
-} from "./ui/charts";
+
+const CampusBarChart = dynamic(
+  () => import("./ui/charts").then((m) => m.CampusBarChart),
+  { ssr: false, loading: () => <SkeletonCard rows={4} /> }
+);
+const ScoreBandsDonutChart = dynamic(
+  () => import("./ui/charts").then((m) => m.ScoreBandsDonutChart),
+  { ssr: false, loading: () => <SkeletonCard rows={3} /> }
+);
+const ScoreTrendAreaChart = dynamic(
+  () => import("./ui/charts").then((m) => m.ScoreTrendAreaChart),
+  { ssr: false, loading: () => <SkeletonCard rows={4} /> }
+);
 
 const DEMO_TREND = [
   { label: "Wk 1", avgPct: 71.2, lessons: 42 },

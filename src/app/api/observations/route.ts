@@ -46,15 +46,48 @@ export async function GET(request: NextRequest) {
   const isCampusLeader = isSchoolLeaderRole(auth.user.role);
   const campusScope = isCampusLeader ? (auth.user.campusScope || "").trim() : "";
 
-  const [{ values: settings }] = await Promise.all([getAllSettings(env.DB)]);
-
   // Rubric indicator breakdown drawer lookup
   if (detailId) {
-    const headerRows = await db
-      .select()
-      .from(observations)
-      .where(eq(observations.id, detailId))
-      .limit(1);
+    const [{ values: settings }, headerRows, details] = await Promise.all([
+      getAllSettings(env.DB),
+      db
+        .select({
+          id: observations.id,
+          observedDate: observations.observedDate,
+          timeIn: observations.timeIn,
+          timeOut: observations.timeOut,
+          teacherName: observations.teacherName,
+          campus: observations.campus,
+          section: observations.section,
+          observerName: observations.observerName,
+          observerTitle: observations.observerTitle,
+          observationType: observations.observationType,
+          rubric: observations.rubric,
+          subject: observations.subject,
+          className: observations.className,
+          lessonTitle: observations.lessonTitle,
+          learnersCount: observations.learnersCount,
+          scoreEarned: observations.scoreEarned,
+          scorePossible: observations.scorePossible,
+          percentage: observations.percentage,
+          generalRemarks: observations.generalRemarks,
+          rubricPdfUrl: observations.rubricPdfUrl,
+        })
+        .from(observations)
+        .where(eq(observations.id, detailId))
+        .limit(1),
+      db
+        .select({
+          id: observationDetails.id,
+          domain: observationDetails.domain,
+          indicator: observationDetails.indicator,
+          score: observationDetails.score,
+          status: observationDetails.status,
+          remark: observationDetails.remark,
+        })
+        .from(observationDetails)
+        .where(eq(observationDetails.observationId, detailId)),
+    ]);
     const header = headerRows[0];
     if (!header) {
       return NextResponse.json({ error: "Observation not found." }, { status: 404 });
@@ -77,10 +110,6 @@ export async function GET(request: NextRequest) {
         { status: 403 }
       );
     }
-    const details = await db
-      .select()
-      .from(observationDetails)
-      .where(eq(observationDetails.observationId, detailId));
 
     return NextResponse.json({ observation: header, details });
   }
@@ -93,6 +122,23 @@ export async function GET(request: NextRequest) {
   const observerFilter = (sp.get("observer") || "").trim();
   const page = Math.max(1, Number(sp.get("page") || 1));
   const pageSize = 25;
+
+  const today = todayNairobiIso();
+  const ws = weekStartFor(today);
+  const myNameLow = auth.user.name.trim().toLowerCase();
+
+  const [{ values: settings }, myObsDates] = await Promise.all([
+    getAllSettings(env.DB),
+    db
+      .select({ observedDate: observations.observedDate })
+      .from(observations)
+      .where(
+        and(
+          sql`lower(trim(${observations.observerName})) = ${myNameLow}`,
+          gte(observations.observedDate, ws)
+        )
+      ),
+  ]);
 
   const {
     rows: filteredRows,
@@ -108,8 +154,6 @@ export async function GET(request: NextRequest) {
   });
 
   // Compute current observer's holiday-adjusted daily & weekly target summary
-  const today = todayNairobiIso();
-  const ws = weekStartFor(today);
   const perDay = isCampusLeader
     ? auth.user.dailyTarget > 0
       ? auth.user.dailyTarget
@@ -126,16 +170,6 @@ export async function GET(request: NextRequest) {
     calendar: settings.academic_calendar,
     targetSections,
   });
-  const myNameLow = auth.user.name.trim().toLowerCase();
-  const myObsDates = await db
-    .select({ observedDate: observations.observedDate })
-    .from(observations)
-    .where(
-      and(
-        sql`lower(trim(${observations.observerName})) = ${myNameLow}`,
-        gte(observations.observedDate, ws)
-      )
-    );
   const lessonsToday = myObsDates.filter((r) => r.observedDate === today).length;
   const lessonsThisWeek = myObsDates.filter(
     (r) => r.observedDate && r.observedDate >= ws && r.observedDate <= adj.weekEnd

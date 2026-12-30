@@ -48,7 +48,15 @@ export async function GET() {
   const db = getDb(env.DB);
   const [{ values: settings }, allD1Teachers] = await Promise.all([
     getAllSettings(env.DB),
-    db.select().from(teachers),
+    db
+      .select({
+        name: teachers.name,
+        campus: teachers.campus,
+        section: teachers.section,
+        status: teachers.status,
+        historyText: teachers.historyText,
+      })
+      .from(teachers),
   ]);
 
   // Suppress hardcoded App B legacy names that have been renamed ([alias: ...]) or resigned in D1
