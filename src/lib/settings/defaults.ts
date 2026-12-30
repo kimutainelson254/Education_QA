@@ -186,6 +186,19 @@ export const DEFAULT_NEW_HARGEISA_UNITS: NewHargeisaUnitConfig[] = [
   },
 ];
 
+export interface AcademicSemesterConfig {
+  id: string;
+  name: string;
+  start: string;
+  end: string;
+}
+
+export interface AcademicYearConfig {
+  id: string;
+  label: string;
+  semesters: AcademicSemesterConfig[];
+}
+
 export const DEFAULT_REMINDERS: ReminderSettings = {
   dailyMissingEnabled: true,
   dailyMissingHourEat: 20,
@@ -216,6 +229,8 @@ export const SETTING_DEFAULTS = {
     term1End: "" as string,
     term2Start: "" as string,
     term2End: "" as string,
+    activeTermId: "auto" as string,
+    academicYears: [] as AcademicYearConfig[],
     holidays: [] as string[],
     holidayRanges: [] as Array<{
       label?: string;

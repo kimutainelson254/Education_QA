@@ -15,15 +15,17 @@ async function OverviewStream({
   user,
   perms,
   period,
+  term,
   greeting,
 }: {
   db: D1Database;
   user: SessionUser;
   perms: Set<string>;
   period?: string;
+  term?: string;
   greeting: string;
 }) {
-  const overview = await getHomeOverviewData(db, user, perms, period);
+  const overview = await getHomeOverviewData(db, user, perms, period, term);
   const canReports = perms.has("reports") || user.role === "HOD";
   const canObserve =
     user.role === "HOD" ||
@@ -93,7 +95,13 @@ function renderAuthMessage(authError?: string, email?: string, dateStr?: string)
 export default async function HomePage({
   searchParams,
 }: {
-  searchParams: Promise<{ authError?: string; email?: string; date?: string; period?: string }>;
+  searchParams: Promise<{
+    authError?: string;
+    email?: string;
+    date?: string;
+    period?: string;
+    term?: string;
+  }>;
 }) {
   const params = await searchParams;
   let user: Awaited<ReturnType<typeof getSessionUser>> = null;
@@ -142,6 +150,7 @@ export default async function HomePage({
             user={user}
             perms={perms}
             period={params.period}
+            term={params.term}
             greeting={greeting}
           />
         </Suspense>

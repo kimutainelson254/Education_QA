@@ -17,6 +17,7 @@ import {
 } from "@/lib/qa/rules";
 import { getRotationalElmCode, normalizeTeacherLookupKey, validateTwoPartTeacherName } from "@/lib/qa/app-b-rubrics";
 import { queryScopedObservations } from "@/lib/qa/observations-query";
+import { buildAcademicTermCatalog, resolveTermSelection } from "@/lib/qa/terms";
 
 export async function GET(request: NextRequest) {
   const env = await getEnv();
@@ -117,8 +118,10 @@ export async function GET(request: NextRequest) {
   const q = (sp.get("q") || "").trim();
   const campusFilter = (sp.get("campus") || "").trim();
   const band = (sp.get("band") || "").trim();
-  const from = (sp.get("from") || "").trim();
-  const to = (sp.get("to") || "").trim();
+  const hasExplicitDates = sp.has("from") || sp.has("to");
+  const rawFrom = (sp.get("from") || "").trim();
+  const rawTo = (sp.get("to") || "").trim();
+  const requestedTerm = (sp.get("term") || "").trim();
   const observerFilter = (sp.get("observer") || "").trim();
   const page = Math.max(1, Number(sp.get("page") || 1));
   const pageSize = 25;
@@ -139,6 +142,14 @@ export async function GET(request: NextRequest) {
         )
       ),
   ]);
+
+  const termCatalog = buildAcademicTermCatalog(settings.academic_calendar, today);
+  const resolvedTerm =
+    !hasExplicitDates && (requestedTerm || !q)
+      ? resolveTermSelection(termCatalog, requestedTerm || "current")
+      : resolveTermSelection(termCatalog, "all");
+  const from = hasExplicitDates ? rawFrom : resolvedTerm.from || "";
+  const to = hasExplicitDates ? rawTo : resolvedTerm.to || "";
 
   const {
     rows: filteredRows,
@@ -188,6 +199,13 @@ export async function GET(request: NextRequest) {
     campusOptions,
     observerOptions,
     rows: filteredRows.slice(start, start + pageSize),
+    term: {
+      selectedId: hasExplicitDates ? "custom" : resolvedTerm.selectedId,
+      defaultTermId: termCatalog.defaultTermId,
+      from,
+      to,
+      options: termCatalog.options,
+    },
     targetSummary: {
       lessonsToday,
       dailyTargetToday: adj.dailyTargetToday,

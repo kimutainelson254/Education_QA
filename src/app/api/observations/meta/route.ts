@@ -10,6 +10,7 @@ import {
   APP_B_SCHOOL_DATA,
   normalizeTeacherLookupKey,
 } from "@/lib/qa/app-b-rubrics";
+import { resolveAcademicYears } from "@/lib/qa/terms";
 
 function inferObserverTitle(name: string, role: string, section?: string | null): string {
   if (role === "Principal") return "Principal";
@@ -126,6 +127,13 @@ export async function GET() {
     schoolData,
     observerGroups: APP_B_OBSERVER_GROUPS,
     observerTitles: APP_B_OBSERVER_TITLES,
+    academicCalendar: {
+      term1Start: settings.academic_calendar.term1Start,
+      term1End: settings.academic_calendar.term1End,
+      term2Start: settings.academic_calendar.term2Start,
+      term2End: settings.academic_calendar.term2End,
+      academicYears: resolveAcademicYears(settings.academic_calendar),
+    },
     currentUser: {
       name: auth.user.name,
       email: auth.user.email,

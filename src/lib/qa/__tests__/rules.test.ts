@@ -17,6 +17,7 @@ import {
   inferTeachingTrackFromObservation,
   isSchoolDay,
   isValidLuhn12,
+  isWithinSemesterCalendar,
   lastWednesday,
   monthlyDeadlineIso,
   normalizeCampus,
@@ -39,6 +40,12 @@ import {
   formatDateTimeDMY,
   formatPeriodTextDMY,
 } from "../date-format.ts";
+import {
+  buildAcademicTermCatalog,
+  resolveAcademicLabelForDate,
+  resolveAcademicYears,
+  resolveTermSelection,
+} from "../terms.ts";
 import { buildEmailDispatches, evaluateDueReminders } from "../../notifications/rules.ts";
 import { DEFAULT_REMINDERS } from "../../settings/defaults.ts";
 import { isSafeMutationRequest } from "../../security/origin.ts";
@@ -768,4 +775,63 @@ test("Section-specific holiday breaks apply selectively while opening/closing ap
   });
   assert.equal(closedSecOutside.isClosed, true);
   assert.equal(closedSecOutside.kind, "outside_semester");
+});
+
+test("academic year and semester term catalog resolves active terms cleanly", () => {
+  const legacyCal = {
+    term1Start: "2026-08-01",
+    term1End: "2026-12-15",
+    term2Start: "2027-01-03",
+    term2End: "2027-06-15",
+    holidays: [],
+    holidayRanges: [],
+  };
+
+  // Synthesizes 2026/2027 automatically from legacy term1/term2 fields
+  const years = resolveAcademicYears(legacyCal);
+  assert.equal(years.length, 1);
+  assert.equal(years[0].label, "2026/2027");
+  assert.equal(years[0].semesters.length, 2);
+
+  // During Dec break before Jan 3 opening, stays on Semester 1 until Jan 3 arrives
+  const decBreakCat = buildAcademicTermCatalog(legacyCal, "2026-12-30");
+  assert.equal(decBreakCat.activeSemester?.semester.name, "Semester 1");
+  const decResolved = resolveTermSelection(decBreakCat, "current");
+  assert.equal(decResolved.from, "2026-08-01");
+  assert.equal(decResolved.to, "2026-12-15");
+
+  // Once 2027-01-03 arrives, switches automatically to Semester 2
+  const sem2Cat = buildAcademicTermCatalog(legacyCal, "2027-01-03");
+  assert.equal(sem2Cat.activeSemester?.semester.name, "Semester 2");
+  const sem2Resolved = resolveTermSelection(sem2Cat, "current");
+  assert.equal(sem2Resolved.from, "2027-01-03");
+  assert.equal(sem2Resolved.to, "2027-06-15");
+  assert.equal(sem2Resolved.previousTerm?.from, "2026-08-01");
+  assert.equal(sem2Resolved.previousTerm?.to, "2026-12-15");
+
+  // Full year and All options resolve cleanly
+  const yearResolved = resolveTermSelection(sem2Cat, "year:2026-2027");
+  assert.equal(yearResolved.from, "2026-08-01");
+  assert.equal(yearResolved.to, "2027-06-15");
+  assert.equal(resolveTermSelection(sem2Cat, "all").from, null);
+
+  // Multi-year academic calendar supports 2027/2028 alongside 2026/2027
+  const multiCal = {
+    ...legacyCal,
+    academicYears: [
+      {
+        id: "2027-2028",
+        label: "2027/2028",
+        semesters: [
+          { id: "2027-2028:s1", name: "Semester 1", start: "2027-08-01", end: "2027-12-15" },
+          { id: "2027-2028:s2", name: "Semester 2", start: "2028-01-03", end: "2028-06-15" },
+        ],
+      },
+      years[0],
+    ],
+  };
+  assert.equal(isWithinSemesterCalendar("2027-09-10", multiCal), true);
+  assert.equal(isWithinSemesterCalendar("2027-07-15", multiCal), false);
+  assert.equal(resolveAcademicLabelForDate(multiCal, "2027-02-10"), "2026/2027 · Semester 2");
+  assert.equal(resolveAcademicLabelForDate(multiCal, "2027-10-01"), "2027/2028 · Semester 1");
 });

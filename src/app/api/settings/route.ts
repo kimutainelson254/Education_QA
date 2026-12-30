@@ -4,6 +4,8 @@ import { getEnv } from "@/lib/env";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { SETTING_KEYS, type SettingKey } from "@/lib/settings/defaults";
 import { getAllSettings, saveSettingValue } from "@/lib/settings/store";
+import { todayNairobiIso } from "@/lib/qa/rules";
+import { syncLegacyTermFields } from "@/lib/qa/terms";
 
 const PatchSettingSchema = z.object({
   key: z.enum(SETTING_KEYS as [SettingKey, ...SettingKey[]]),
@@ -168,12 +170,25 @@ export async function PATCH(request: NextRequest) {
   }
 
   if (key === "academic_calendar") {
+    const SemesterSchema = z.object({
+      id: z.string().trim().min(1).max(80),
+      name: z.string().trim().min(1).max(60),
+      start: z.string().trim(),
+      end: z.string().trim(),
+    });
+    const YearSchema = z.object({
+      id: z.string().trim().min(1).max(60),
+      label: z.string().trim().min(2).max(40),
+      semesters: z.array(SemesterSchema).min(1),
+    });
     const checked = z
       .object({
-        term1Start: z.string().trim(),
-        term1End: z.string().trim(),
-        term2Start: z.string().trim(),
-        term2End: z.string().trim(),
+        term1Start: z.string().trim().optional().default(""),
+        term1End: z.string().trim().optional().default(""),
+        term2Start: z.string().trim().optional().default(""),
+        term2End: z.string().trim().optional().default(""),
+        activeTermId: z.string().trim().optional().default("auto"),
+        academicYears: z.array(YearSchema).optional().default([]),
         holidays: z.array(z.string().trim()),
         holidayRanges: z
           .array(
@@ -191,7 +206,25 @@ export async function PATCH(request: NextRequest) {
     if (!checked.success) {
       return NextResponse.json({ error: "Invalid academic calendar fields." }, { status: 400 });
     }
-    await saveSettingValue(env.DB, "academic_calendar", checked.data, auth.user);
+    const payload = checked.data;
+    const legacySynced =
+      payload.academicYears.length > 0
+        ? syncLegacyTermFields(payload.academicYears, todayNairobiIso(), payload)
+        : {
+            term1Start: payload.term1Start,
+            term1End: payload.term1End,
+            term2Start: payload.term2Start,
+            term2End: payload.term2End,
+          };
+    await saveSettingValue(
+      env.DB,
+      "academic_calendar",
+      {
+        ...payload,
+        ...legacySynced,
+      },
+      auth.user
+    );
     return NextResponse.json({ ok: true });
   }
 

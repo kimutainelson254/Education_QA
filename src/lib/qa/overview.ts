@@ -36,14 +36,42 @@ import {
 } from "./rules";
 import { buildUnifiedTeacherRoster } from "./teacher-tracks";
 import { formatDateDMY } from "./date-format";
+import {
+  buildAcademicTermCatalog,
+  resolveTermSelection,
+  type TermFilterOption,
+} from "./terms";
 
 export type OverviewPeriod = "week" | "month" | "term" | "all";
+
+export interface SemesterComparisonItem {
+  id: string;
+  name: string;
+  start: string;
+  end: string;
+  lessons: number;
+  avgPct: number | null;
+  redFlags: number;
+  teachersObserved: number;
+}
 
 export interface HomeOverviewData {
   period: OverviewPeriod;
   periodLabel: string;
   fromDate: string | null;
   toDate: string;
+  prevLabel: string | null;
+  term: {
+    selectedId: string;
+    label: string;
+    shortLabel: string;
+    kind: "semester" | "year" | "all";
+    options: TermFilterOption[];
+  };
+  semesterComparison?: {
+    yearLabel: string;
+    semesters: SemesterComparisonItem[];
+  };
   scope: "all" | "campus" | "mine";
   campusScopeLabel: string | null;
   kpi: {
@@ -132,19 +160,27 @@ export interface HomeOverviewData {
   };
 }
 
-function periodBounds(period: OverviewPeriod, today: string): {
+function periodBounds(
+  period: OverviewPeriod,
+  today: string,
+  resolvedTerm?: ReturnType<typeof resolveTermSelection>
+): {
   label: string;
   from: string | null;
+  to: string;
   prevFrom: string | null;
   prevTo: string | null;
+  prevLabel: string | null;
 } {
   if (period === "week") {
     const from = weekStartFor(today);
     return {
       label: "This week",
       from,
+      to: today,
       prevFrom: addDaysIso(from, -7),
       prevTo: addDaysIso(from, -1),
+      prevLabel: "previous period",
     };
   }
   if (period === "month") {
@@ -154,8 +190,10 @@ function periodBounds(period: OverviewPeriod, today: string): {
     return {
       label: "This month",
       from,
+      to: today,
       prevFrom,
       prevTo: prevEnd,
+      prevLabel: "previous period",
     };
   }
   if (period === "term") {
@@ -163,15 +201,19 @@ function periodBounds(period: OverviewPeriod, today: string): {
     return {
       label: "Last 90 days",
       from,
+      to: today,
       prevFrom: addDaysIso(from, -90),
       prevTo: addDaysIso(from, -1),
+      prevLabel: "previous period",
     };
   }
   return {
-    label: "All semester records",
-    from: null,
-    prevFrom: null,
-    prevTo: null,
+    label: resolvedTerm?.label || "All semester records",
+    from: resolvedTerm?.from ?? null,
+    to: resolvedTerm?.to || today,
+    prevFrom: resolvedTerm?.previousTerm?.from ?? null,
+    prevTo: resolvedTerm?.previousTerm?.to ?? null,
+    prevLabel: resolvedTerm?.previousTerm?.label ?? null,
   };
 }
 
@@ -179,7 +221,8 @@ export async function getHomeOverviewData(
   d1: D1Database,
   user: SessionUser,
   perms: Set<string>,
-  rawPeriod?: string
+  rawPeriod?: string,
+  rawTermId?: string
 ): Promise<HomeOverviewData> {
   const period: OverviewPeriod =
     rawPeriod === "week" || rawPeriod === "month" || rawPeriod === "term" || rawPeriod === "all"
@@ -187,7 +230,6 @@ export async function getHomeOverviewData(
       : "all";
 
   const today = todayNairobiIso();
-  const bounds = periodBounds(period, today);
   const canAll = perms.has("all.observations") || user.role === "HOD" || user.role === "Education Manager";
   const canSafeguarding = user.role === "HOD" || user.role === "Education Manager";
   const wsToday = weekStartFor(today);
@@ -360,15 +402,28 @@ export async function getHomeOverviewData(
     ? campusTeachers.filter((t) => t.track === null).length
     : 0;
 
+  const termCatalog = buildAcademicTermCatalog(settings.academic_calendar, today);
+  const resolvedTerm = resolveTermSelection(termCatalog, rawTermId);
+  const bounds = periodBounds(period, today, resolvedTerm);
+
   const inRange = (d: string | null) => {
     if (!d) return false;
-    if (!bounds.from) return d <= today;
-    return d >= bounds.from && d <= today;
+    if (!bounds.from) return d <= bounds.to;
+    return d >= bounds.from && d <= bounds.to;
   };
   const inPrevRange = (d: string | null) => {
     if (!d || !bounds.prevFrom || !bounds.prevTo) return false;
     return d >= bounds.prevFrom && d <= bounds.prevTo;
   };
+
+  const termScopedObs = resolvedTerm.from
+    ? scopedObs.filter(
+        (o) =>
+          Boolean(o.observedDate) &&
+          o.observedDate! >= resolvedTerm.from! &&
+          (!resolvedTerm.to || o.observedDate! <= resolvedTerm.to)
+      )
+    : scopedObs;
 
   const curObs = scopedObs.filter((o) => inRange(o.observedDate));
   const prevObs = scopedObs.filter((o) => inPrevRange(o.observedDate));
@@ -422,9 +477,9 @@ export async function getHomeOverviewData(
     campusMap.set(unit, curC);
   }
 
-  // Weekly trend across all scoped observations (last 8 active school weeks)
+  // Weekly trend across the selected term (or all scoped observations when All Time is selected)
   const weekBuckets = new Map<string, { lessons: number; sum: number; red: number }>();
-  for (const o of scopedObs) {
+  for (const o of termScopedObs) {
     if (!o.observedDate || !/^\d{4}-\d{2}-\d{2}$/.test(o.observedDate)) continue;
     const ws = weekStartFor(o.observedDate);
     const pct = Number(o.percentage ?? 0);
@@ -469,6 +524,15 @@ export async function getHomeOverviewData(
         eachDayIso(`${today.slice(0, 7)}-01`, today).filter((d) => isSchoolDay(d, cal.holidays, cal)).length
       );
     }
+    if (bounds.from) {
+      const capTo = bounds.to < today ? bounds.to : today;
+      if (capTo >= bounds.from) {
+        const count = eachDayIso(bounds.from, capTo, 400).filter((d) =>
+          isSchoolDay(d, cal.holidays, cal, myTargetSections)
+        ).length;
+        return Math.max(1, count);
+      }
+    }
     return Math.max(1, Math.min(60, Math.round(curObs.length / 6) || 15));
   })();
 
@@ -505,9 +569,9 @@ export async function getHomeOverviewData(
     .sort((a, b) => b.lessons - a.lessons)
     .slice(0, 7);
 
-  // Watch List computed across full history of observations matching Code.js 3-week rule
+  // Watch List computed within the selected term/year using the 3-week rule
   const watchList = computeWatchList(
-    scopedObs
+    termScopedObs
       .filter((o) => o.teacherName && o.observedDate && typeof o.percentage === "number")
       .map((o) => ({
         teacherName: o.teacherName!,
@@ -627,11 +691,52 @@ export async function getHomeOverviewData(
     return "Other observers";
   };
 
+  const semesterComparison =
+    resolvedTerm.yearSemesters.length >= 2
+      ? {
+          yearLabel: resolvedTerm.yearSemesters[0].yearLabel,
+          semesters: resolvedTerm.yearSemesters.map((sem) => {
+            const semRows = scopedObs.filter(
+              (o) =>
+                Boolean(o.observedDate) &&
+                (!sem.start || o.observedDate! >= sem.start) &&
+                (!sem.end || o.observedDate! <= sem.end)
+            );
+            const teachersInSem = new Set(
+              semRows
+                .map((o) => (o.teacherName || "").trim().toLowerCase())
+                .filter(Boolean)
+            );
+            return {
+              id: sem.id,
+              name: sem.name,
+              start: sem.start,
+              end: sem.end,
+              lessons: semRows.length,
+              avgPct: calcAvg(semRows),
+              redFlags: semRows.filter(
+                (o) => Number(o.percentage ?? 0) > 0 && Number(o.percentage ?? 0) < thresholds.redScoreMax
+              ).length,
+              teachersObserved: teachersInSem.size,
+            };
+          }),
+        }
+      : undefined;
+
   return {
     period,
     periodLabel: bounds.label,
     fromDate: bounds.from,
-    toDate: today,
+    toDate: bounds.to,
+    prevLabel: bounds.prevLabel,
+    term: {
+      selectedId: resolvedTerm.selectedId,
+      label: resolvedTerm.label,
+      shortLabel: resolvedTerm.shortLabel,
+      kind: resolvedTerm.kind,
+      options: termCatalog.options,
+    },
+    semesterComparison,
     scope: canAll ? "all" : isCampusLeader && campusScopeLabel ? "campus" : "mine",
     campusScopeLabel,
     kpi: {

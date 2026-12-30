@@ -29,6 +29,7 @@ import {
   todayNairobiIso,
 } from "@/lib/qa/rules";
 import { buildUnifiedTeacherRoster } from "@/lib/qa/teacher-tracks";
+import { buildAcademicTermCatalog, resolveTermSelection } from "@/lib/qa/terms";
 
 const MergeObserversSchema = z.object({
   action: z.literal("merge"),
@@ -63,8 +64,11 @@ export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
   const campusFilter = (sp.get("campus") || "").trim();
   const observerFilter = (sp.get("observer") || "").trim();
-  const from = sp.get("from") || "";
-  const to = sp.get("to") || todayNairobiIso();
+  const hasExplicitDates = sp.has("from") || sp.has("to");
+  const rawFrom = (sp.get("from") || "").trim();
+  const rawTo = (sp.get("to") || "").trim();
+  const requestedTerm = (sp.get("term") || "").trim();
+  const today = todayNairobiIso();
 
   const db = getDb(env.DB);
   const [{ values: settings }, allObs, obsDirectory, rosterTeachers, activeUsers, allInvites] =
@@ -176,10 +180,18 @@ export async function GET(request: NextRequest) {
     unifiedActiveTeachers.map((t) => [normalizeTeacherLookupKey(t.name), t.track])
   );
 
+  const cal = settings.academic_calendar;
+  const termCatalog = buildAcademicTermCatalog(cal, today);
+  const resolvedTerm =
+    hasExplicitDates && requestedTerm === "custom"
+      ? resolveTermSelection(termCatalog, "all")
+      : resolveTermSelection(termCatalog, requestedTerm || "current");
+  const from = hasExplicitDates ? rawFrom : resolvedTerm.from || "";
+  const to = hasExplicitDates ? rawTo || today : resolvedTerm.to || today;
+
   // School Heads (Headteacher / Principal) see ALL observations at their campus,
   // including English Medium, Arabic QUASO, and Somali QUASO visits.
-  const mappedObs = allObs
-    .filter((o) => (!from || (o.observedDate && o.observedDate >= from)) && (!to || (o.observedDate && o.observedDate <= to)))
+  const scopedAllObs = allObs
     .map((o) => {
       const rawObs = (o.observerName || "").trim() || "(Not recorded)";
       const canonicalObserver = aliasMap.get(rawObs.toLowerCase()) || rawObs;
@@ -211,8 +223,12 @@ export async function GET(request: NextRequest) {
       });
     });
 
-  const campusOptions = Array.from(new Set(mappedObs.map((o) => o.reportingUnit))).sort();
-  const observerOptions = Array.from(new Set(mappedObs.map((o) => o.canonicalObserver))).sort();
+  const mappedObs = scopedAllObs.filter(
+    (o) => (!from || (o.observedDate && o.observedDate >= from)) && (!to || (o.observedDate && o.observedDate <= to))
+  );
+
+  const campusOptions = Array.from(new Set(scopedAllObs.map((o) => o.reportingUnit))).sort();
+  const observerOptions = Array.from(new Set(scopedAllObs.map((o) => o.canonicalObserver))).sort();
 
   const filtered = mappedObs.filter(
     (o) =>
@@ -221,7 +237,6 @@ export async function GET(request: NextRequest) {
   );
 
   // Per-observer statistics + holiday-adjusted bands
-  const cal = settings.academic_calendar;
   const targetByName = new Map(
     activeUsers.map((u) => {
       const fallbackPerDay =
@@ -236,10 +251,11 @@ export async function GET(request: NextRequest) {
     isCampusLeader && campusScope
       ? sectionsForCampusScope(campusScope, settings.campuses)
       : undefined;
+  const schoolDaysEnd = to && to < today ? to : today;
   const schoolDays = from
     ? Math.max(
         0,
-        eachDayIso(from, to, 180).filter((d) =>
+        eachDayIso(from, schoolDaysEnd, 400).filter((d) =>
           isSchoolDay(d, cal.holidays, cal, scopeTargetSections)
         ).length
       )
@@ -620,6 +636,42 @@ export async function GET(request: NextRequest) {
     }))
     .sort((a, b) => a.campus.localeCompare(b.campus) || a.name.localeCompare(b.name));
 
+  const semesterComparison =
+    resolvedTerm.yearSemesters.length >= 2
+      ? {
+          yearLabel: resolvedTerm.yearSemesters[0].yearLabel,
+          semesters: resolvedTerm.yearSemesters.map((sem) => {
+            const rowsInSem = scopedAllObs.filter(
+              (o) =>
+                (!campusFilter || o.reportingUnit === campusFilter) &&
+                (!observerFilter || o.canonicalObserver === observerFilter) &&
+                Boolean(o.observedDate) &&
+                (!sem.start || o.observedDate! >= sem.start) &&
+                (!sem.end || o.observedDate! <= sem.end)
+            );
+            const sum = rowsInSem.reduce((s, r) => s + Number(r.percentage ?? 0), 0);
+            const green = rowsInSem.filter((r) => Number(r.percentage ?? 0) >= settings.thresholds.greenScoreMin).length;
+            const red = rowsInSem.filter(
+              (r) => Number(r.percentage ?? 0) > 0 && Number(r.percentage ?? 0) < settings.thresholds.redScoreMax
+            ).length;
+            const teachersInSem = new Set(
+              rowsInSem.map((r) => normalizeTeacherLookupKey(r.teacherName || "")).filter(Boolean)
+            );
+            return {
+              id: sem.id,
+              name: sem.name,
+              start: sem.start,
+              end: sem.end,
+              lessons: rowsInSem.length,
+              avgPct: rowsInSem.length ? Math.round((sum / rowsInSem.length) * 10) / 10 : null,
+              green,
+              red,
+              teachersObserved: teachersInSem.size,
+            };
+          }),
+        }
+      : null;
+
   return NextResponse.json({
     canEdit: auth.perms.has("observers.edit") || auth.user.role === "HOD",
     canObserveForm: auth.user.role === "HOD" || auth.perms.has("lesson.observation"),
@@ -629,6 +681,15 @@ export async function GET(request: NextRequest) {
     expectedTrackLabel: !isCampusScoped && expectedTrack ? teachingTrackLabel(expectedTrack) : null,
     scopeMode: effectiveScopeMode,
     scopeLabel,
+    term: {
+      selectedId: hasExplicitDates && requestedTerm === "custom" ? "custom" : resolvedTerm.selectedId,
+      defaultTermId: termCatalog.defaultTermId,
+      label: hasExplicitDates && requestedTerm === "custom" ? "Custom range" : resolvedTerm.label,
+      from,
+      to,
+      options: termCatalog.options,
+    },
+    semesterComparison,
     totalLessons: filtered.length,
     bands,
     campusOptions,

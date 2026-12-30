@@ -17,6 +17,7 @@ import { formatDateDMY } from "@/lib/qa/date-format";
 import { EmptyState, PdfLink, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
 import { TargetProgressBanner, type TargetProgressProps } from "./ui/target-progress-banner";
 import { TeacherReviewPrompt } from "./teacher-review-prompt";
+import type { TermFilterOption } from "@/lib/qa/terms";
 
 const ObservationRubricForm = dynamic(
   () => import("./observation-rubric-form").then((m) => m.ObservationRubricForm),
@@ -81,6 +82,9 @@ export function ObservationsWorkspace({
   const initialBand = sp.get("band") || "";
   const initialFrom = sp.get("from") || "";
   const initialTo = sp.get("to") || "";
+  const initialTerm =
+    sp.get("term") ||
+    (initialFrom || initialTo || initialQ ? "all" : "current");
   const initialObserver = sp.get("observer") || "";
   const initialPage = Math.max(1, Number(sp.get("page") || 1) || 1);
 
@@ -90,6 +94,13 @@ export function ObservationsWorkspace({
   const [debouncedQ, setDebouncedQ] = useState(initialQ);
   const [campus, setCampus] = useState(initialCampus);
   const [band, setBand] = useState(initialBand);
+  const [termFilter, setTermFilter] = useState(initialTerm);
+  const [termOptions, setTermOptions] = useState<TermFilterOption[]>([]);
+  const [defaultTermId, setDefaultTermId] = useState("current");
+  const [resolvedRange, setResolvedRange] = useState<{ from: string; to: string }>({
+    from: initialFrom,
+    to: initialTo,
+  });
   const [fromDate, setFromDate] = useState(initialFrom);
   const [toDate, setToDate] = useState(initialTo);
   const [observerFilter, setObserverFilter] = useState(initialObserver);
@@ -138,7 +149,13 @@ export function ObservationsWorkspace({
   }, [q]);
 
   const hasActiveFilters = Boolean(
-    q.trim() || campus || band || fromDate || toDate || observerFilter
+    q.trim() ||
+      campus ||
+      band ||
+      fromDate ||
+      toDate ||
+      observerFilter ||
+      (termFilter !== "current" && termFilter !== defaultTermId)
   );
 
   const filterParamsString = useMemo(() => {
@@ -146,17 +163,26 @@ export function ObservationsWorkspace({
     if (debouncedQ.trim()) qs.set("q", debouncedQ.trim());
     if (campus) qs.set("campus", campus);
     if (band) qs.set("band", band);
-    if (fromDate) qs.set("from", fromDate);
-    if (toDate) qs.set("to", toDate);
+    if (termFilter === "custom" || fromDate || toDate) {
+      if (fromDate) qs.set("from", fromDate);
+      if (toDate) qs.set("to", toDate);
+    } else if (termFilter) {
+      qs.set("term", termFilter);
+    }
     if (observerFilter) qs.set("observer", observerFilter);
     return qs.toString();
-  }, [debouncedQ, campus, band, fromDate, toDate, observerFilter]);
+  }, [debouncedQ, campus, band, termFilter, fromDate, toDate, observerFilter]);
 
   const exportCsvHref = useMemo(() => {
     const qs = new URLSearchParams(filterParamsString);
+    qs.delete("term");
+    if (termFilter !== "custom" && !fromDate && !toDate) {
+      if (resolvedRange.from) qs.set("from", resolvedRange.from);
+      if (resolvedRange.to) qs.set("to", resolvedRange.to);
+    }
     qs.set("type", "observations");
     return `/api/exports?${qs.toString()}`;
-  }, [filterParamsString]);
+  }, [filterParamsString, termFilter, fromDate, toDate, resolvedRange]);
 
   // Sync tab, active filters, and page into the URL so reload / Back preserves context
   useEffect(() => {
@@ -196,6 +222,13 @@ export function ObservationsWorkspace({
         totalPages?: number;
         campusOptions?: string[];
         observerOptions?: string[];
+        term?: {
+          selectedId: string;
+          defaultTermId: string;
+          from: string;
+          to: string;
+          options: TermFilterOption[];
+        };
         targetSummary?: TargetProgressProps;
         error?: string;
       };
@@ -208,6 +241,11 @@ export function ObservationsWorkspace({
       setTotalPages(nextPages);
       if (json.campusOptions) setCampusOptions(json.campusOptions);
       if (json.observerOptions) setObserverOptions(json.observerOptions);
+      if (json.term) {
+        setTermOptions(json.term.options || []);
+        setDefaultTermId(json.term.defaultTermId || "current");
+        setResolvedRange({ from: json.term.from || "", to: json.term.to || "" });
+      }
       if (json.targetSummary) setTargetSummary(json.targetSummary);
       listCacheRef.current.set(cacheKey, {
         rows: nextRows,
@@ -246,6 +284,7 @@ export function ObservationsWorkspace({
     setDebouncedQ("");
     setCampus("");
     setBand("");
+    setTermFilter(defaultTermId || "current");
     setFromDate("");
     setToDate("");
     setObserverFilter("");
@@ -565,14 +604,51 @@ export function ObservationsWorkspace({
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-[#F0F1F7] text-xs">
               <div className="flex flex-wrap items-center gap-2.5">
+                {termOptions.length > 0 ? (
+                  <label className="inline-flex items-center gap-1.5 text-[#55536B] font-medium">
+                    <span>Term</span>
+                    <select
+                      aria-label="Filter by academic term or year"
+                      value={
+                        termFilter === "custom" || fromDate || toDate
+                          ? "custom"
+                          : termFilter === "current"
+                            ? defaultTermId
+                            : termFilter
+                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === "custom") {
+                          setTermFilter("custom");
+                        } else {
+                          setTermFilter(val);
+                          setFromDate("");
+                          setToDate("");
+                        }
+                        setPage(1);
+                      }}
+                      className="rounded-lg border border-[#D4D6E4] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1B1361]"
+                    >
+                      {termOptions.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}{opt.isCurrent ? " · Current" : ""}
+                        </option>
+                      ))}
+                      {termFilter === "custom" || fromDate || toDate ? (
+                        <option value="custom">Custom date range</option>
+                      ) : null}
+                    </select>
+                  </label>
+                ) : null}
                 <label className="inline-flex items-center gap-1.5 text-[#55536B] font-medium">
                   <span>From</span>
                   <input
                     type="date"
                     aria-label="Filter from date"
-                    value={fromDate}
+                    value={fromDate || (termFilter !== "custom" ? resolvedRange.from : "")}
                     onChange={(e) => {
                       setFromDate(e.target.value);
+                      setTermFilter("custom");
                       setPage(1);
                     }}
                     className="rounded-lg border border-[#D4D6E4] bg-white px-2.5 py-1.5 text-xs text-[#18153A]"
@@ -583,9 +659,10 @@ export function ObservationsWorkspace({
                   <input
                     type="date"
                     aria-label="Filter to date"
-                    value={toDate}
+                    value={toDate || (termFilter !== "custom" ? resolvedRange.to : "")}
                     onChange={(e) => {
                       setToDate(e.target.value);
+                      setTermFilter("custom");
                       setPage(1);
                     }}
                     className="rounded-lg border border-[#D4D6E4] bg-white px-2.5 py-1.5 text-xs text-[#18153A]"

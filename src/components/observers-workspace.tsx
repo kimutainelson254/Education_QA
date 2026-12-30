@@ -24,6 +24,7 @@ import { formatDateDMY } from "@/lib/qa/date-format";
 import { printWithTitle, sanitizeDownloadName } from "@/lib/qa/print";
 import { addDaysIso, todayNairobiIso, weekStartFor } from "@/lib/qa/rules";
 import { SHARE_PALETTE, scoreBandColor } from "@/lib/qa/chart-colors";
+import type { TermFilterOption } from "@/lib/qa/terms";
 import type { ObserversPrintScope } from "./observers-print-report";
 import {
   EmptyState,
@@ -139,6 +140,27 @@ export function ObserversWorkspace() {
   const [hasExplicitTab, setHasExplicitTab] = useState(false);
   const [singleChartAxis, setSingleChartAxis] = useState<SingleChartAxis>("teachers");
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>("all");
+  const [termId, setTermId] = useState<string>("current");
+  const [defaultTermId, setDefaultTermId] = useState<string>("current");
+  const [termOptions, setTermOptions] = useState<TermFilterOption[]>([]);
+  const [resolvedRange, setResolvedRange] = useState<{ from: string; to: string }>({
+    from: "",
+    to: "",
+  });
+  const [semesterComparison, setSemesterComparison] = useState<{
+    yearLabel: string;
+    semesters: Array<{
+      id: string;
+      name: string;
+      start: string;
+      end: string;
+      lessons: number;
+      avgPct: number | null;
+      green: number;
+      red: number;
+      teachersObserved: number;
+    }>;
+  } | null>(null);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [campus, setCampus] = useState("");
@@ -223,8 +245,13 @@ export function ObserversWorkspace() {
     setErrorMsg("");
     try {
       const qs = new URLSearchParams();
-      if (from) qs.set("from", from);
-      if (to) qs.set("to", to);
+      if (periodPreset === "all" && termId !== "custom") {
+        qs.set("term", termId);
+      } else {
+        qs.set("term", "custom");
+        if (from) qs.set("from", from);
+        if (to) qs.set("to", to);
+      }
       if (campus) qs.set("campus", campus);
       if (observer) qs.set("observer", observer);
       const res = await fetch(`/api/people/observers?${qs.toString()}`);
@@ -235,6 +262,28 @@ export function ObserversWorkspace() {
         canViewUnobserved?: boolean;
         scopeMode?: "all" | "section" | "campus" | "self";
         scopeLabel?: string;
+        term?: {
+          selectedId: string;
+          defaultTermId: string;
+          label: string;
+          from: string;
+          to: string;
+          options: TermFilterOption[];
+        };
+        semesterComparison?: {
+          yearLabel: string;
+          semesters: Array<{
+            id: string;
+            name: string;
+            start: string;
+            end: string;
+            lessons: number;
+            avgPct: number | null;
+            green: number;
+            red: number;
+            teachersObserved: number;
+          }>;
+        } | null;
         totalLessons?: number;
         bands?: { green: number; amber: number; red: number };
         campusOptions?: string[];
@@ -286,12 +335,18 @@ export function ObserversWorkspace() {
       setSuggestions(json.suggestions || []);
       setNotObserved(json.notObservedTeachers || []);
       setExpectedTrackLabel(json.expectedTrackLabel || null);
+      if (json.term) {
+        setTermOptions(json.term.options || []);
+        setDefaultTermId(json.term.defaultTermId || "current");
+        setResolvedRange({ from: json.term.from || "", to: json.term.to || "" });
+      }
+      setSemesterComparison(json.semesterComparison ?? null);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not load observer statistics.");
     } finally {
       setLoading(false);
     }
-  }, [from, to, campus, observer, hasExplicitTab]);
+  }, [periodPreset, termId, from, to, campus, observer, hasExplicitTab]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -304,15 +359,19 @@ export function ObserversWorkspace() {
     setPeriodPreset(next);
     const today = todayNairobiIso();
     if (next === "all") {
+      if (termId === "custom") setTermId(defaultTermId || "current");
       setFrom("");
       setTo("");
     } else if (next === "week") {
+      setTermId("custom");
       setFrom(weekStartFor(today));
       setTo(today);
     } else if (next === "month") {
+      setTermId("custom");
       setFrom(`${today.slice(0, 7)}-01`);
       setTo(today);
     } else if (next === "term") {
+      setTermId("custom");
       setFrom(addDaysIso(today, -89));
       setTo(today);
     }
@@ -847,8 +906,11 @@ export function ObserversWorkspace() {
     });
   }, [notObserved, unobservedQuery, unobservedTrackFilter]);
 
+  const effectiveFrom = periodPreset === "all" && termId !== "custom" ? resolvedRange.from : from;
+  const effectiveTo = periodPreset === "all" && termId !== "custom" ? resolvedRange.to : to;
+
   const observersPdfName = `ELM_QA_Observers_${tab}_${campus || "All_Campuses"}${
-    from ? `_${formatDateDMY(from)}` : ""
+    effectiveFrom ? `_${formatDateDMY(effectiveFrom)}` : ""
   }`;
 
   const printOrientationMode = tab === "charts" ? "landscape" : "portrait";
@@ -923,15 +985,55 @@ export function ObserversWorkspace() {
 
       {/* Filter Toolbar + 4 Clean Navigation Pills matching uploaded screenshot */}
       <div className="no-print rounded-2xl border border-[#E4E6F0] bg-white p-4 shadow-sm space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6 text-xs items-end">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-7 text-xs items-end">
           <label className="space-y-1 font-semibold">
-            Period
+            Academic Term
+            <select
+              aria-label="Select academic term or year"
+              value={
+                periodPreset === "all" && termId !== "custom"
+                  ? termId === "current"
+                    ? defaultTermId
+                    : termId
+                  : "custom"
+              }
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val === "custom") {
+                  setTermId("custom");
+                  setPeriodPreset("custom");
+                } else {
+                  setTermId(val);
+                  setPeriodPreset("all");
+                  setFrom("");
+                  setTo("");
+                }
+              }}
+              className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 font-semibold text-[#1B1361]"
+            >
+              {termOptions.length > 0 ? (
+                termOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}{opt.isCurrent ? " · Current" : ""}
+                  </option>
+                ))
+              ) : (
+                <option value="current">Current semester</option>
+              )}
+              {periodPreset !== "all" || termId === "custom" ? (
+                <option value="custom">Custom / Quick range</option>
+              ) : null}
+            </select>
+          </label>
+
+          <label className="space-y-1 font-semibold">
+            Quick Period
             <select
               value={periodPreset}
               onChange={(e) => handlePresetChange(e.target.value as PeriodPreset)}
               className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 font-normal"
             >
-              <option value="all">All semester records</option>
+              <option value="all">Selected academic term</option>
               <option value="week">This week</option>
               <option value="month">This month</option>
               <option value="term">Last 90 days</option>
@@ -940,12 +1042,13 @@ export function ObserversWorkspace() {
           </label>
 
           <label className="space-y-1 font-semibold">
-            From {from ? `(${formatDateDMY(from)})` : ""}
+            From {effectiveFrom ? `(${formatDateDMY(effectiveFrom)})` : ""}
             <input
               type="date"
-              value={from}
+              value={effectiveFrom}
               onChange={(e) => {
                 setFrom(e.target.value);
+                setTermId("custom");
                 setPeriodPreset("custom");
               }}
               className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 font-normal"
@@ -953,12 +1056,13 @@ export function ObserversWorkspace() {
           </label>
 
           <label className="space-y-1 font-semibold">
-            To {to ? `(${formatDateDMY(to)})` : ""}
+            To {effectiveTo ? `(${formatDateDMY(effectiveTo)})` : ""}
             <input
               type="date"
-              value={to}
+              value={effectiveTo}
               onChange={(e) => {
                 setTo(e.target.value);
+                setTermId("custom");
                 setPeriodPreset("custom");
               }}
               className="w-full rounded-xl border border-[#D4D6E4] px-3 py-2 font-normal"
@@ -1149,7 +1253,7 @@ export function ObserversWorkspace() {
                 : "Observer Activity Leaderboard"
           }
           subtitle={`${campus || "All campuses"} · ${observer || "All observers"}`}
-          meta={`Range: ${from ? formatDateDMY(from) : "All dates"} – ${to ? formatDateDMY(to) : "Present"}`}
+          meta={`Range: ${effectiveFrom ? formatDateDMY(effectiveFrom) : "All dates"} – ${effectiveTo ? formatDateDMY(effectiveTo) : "Present"}`}
         />
       ) : null}
 
@@ -1157,6 +1261,82 @@ export function ObserversWorkspace() {
         <SkeletonCard rows={6} />
       ) : (
         <>
+          {semesterComparison && semesterComparison.semesters.length >= 2 ? (
+            <div className="no-print rounded-2xl border border-[#E4E6F0] bg-white p-4 shadow-sm space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-serif text-sm font-bold text-[#1B1361]">
+                  Academic Year {semesterComparison.yearLabel}: Semester comparison
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const yOpt = termOptions.find(
+                      (o) => o.kind === "year" && o.yearLabel === semesterComparison.yearLabel
+                    );
+                    if (yOpt) {
+                      setTermId(yOpt.id);
+                      setPeriodPreset("all");
+                      setFrom("");
+                      setTo("");
+                    }
+                  }}
+                  className="text-xs font-semibold text-[#1B1361] hover:underline"
+                >
+                  View full year {semesterComparison.yearLabel}
+                </button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+                {semesterComparison.semesters.map((sem) => {
+                  const active =
+                    periodPreset === "all" &&
+                    (termId === sem.id || (termId === "current" && defaultTermId === sem.id));
+                  return (
+                    <button
+                      key={sem.id}
+                      type="button"
+                      onClick={() => {
+                        setTermId(sem.id);
+                        setPeriodPreset("all");
+                        setFrom("");
+                        setTo("");
+                      }}
+                      className={`text-left rounded-xl border p-3 transition-colors ${
+                        active
+                          ? "border-2 border-[#1B1361] bg-[#EEEDF7]/60"
+                          : "border-[#E4E6F0] bg-[#FAFBFD] hover:border-[#1B1361]/40"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#1B1361]">{sem.name}</span>
+                        <span className="text-[11px] text-[#55536B] tabular-nums">
+                          {formatDateDMY(sem.start)} – {formatDateDMY(sem.end)}
+                        </span>
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] tabular-nums">
+                        <span className="font-semibold text-[#18153A]">
+                          {sem.lessons} lessons
+                        </span>
+                        <span className="text-[#55536B]">
+                          Avg:{" "}
+                          <strong className="text-[#1B1361]">
+                            {sem.avgPct !== null ? `${sem.avgPct}%` : "0%"}
+                          </strong>
+                        </span>
+                        <span className="text-[#55536B]">
+                          Teachers: <strong>{sem.teachersObserved}</strong>
+                        </span>
+                        <span className="text-[#24400A]">{sem.green} green</span>
+                        {sem.red > 0 ? (
+                          <span className="text-[#B42318] font-semibold">{sem.red} red</span>
+                        ) : null}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
           {/* Tab 1: By Observer */}
           {tab === "observer" ? (
             observerStats.length === 0 ? (
@@ -1634,7 +1814,7 @@ export function ObserversWorkspace() {
                 scope={printChartScope}
                 campusLabel={activeSingleSchoolLabel}
                 observerLabel={observer || "All observers"}
-                rangeLabel={`${from ? formatDateDMY(from) : "All dates"} – ${to ? formatDateDMY(to) : "Present"}`}
+                rangeLabel={`${effectiveFrom ? formatDateDMY(effectiveFrom) : "All dates"} – ${effectiveTo ? formatDateDMY(effectiveTo) : "Present"}`}
                 totalLessons={totalLessons}
                 bands={bands}
                 campusStats={campusStats}
@@ -1723,7 +1903,7 @@ export function ObserversWorkspace() {
                             printChartsWithScope(
                               1,
                               `ELM_QA_Observer_Chart_1_${campus || "All_Campuses"}${
-                                from ? `_${formatDateDMY(from)}` : ""
+                                effectiveFrom ? `_${formatDateDMY(effectiveFrom)}` : ""
                               }`
                             )
                           }
@@ -1762,7 +1942,7 @@ export function ObserversWorkspace() {
                             printChartsWithScope(
                               2,
                               `ELM_QA_Observer_Chart_2_${campus || "All_Campuses"}${
-                                from ? `_${formatDateDMY(from)}` : ""
+                                effectiveFrom ? `_${formatDateDMY(effectiveFrom)}` : ""
                               }`
                             )
                           }
@@ -1809,7 +1989,7 @@ export function ObserversWorkspace() {
                             printChartsWithScope(
                               3,
                               `ELM_QA_Observer_Chart_3_${campus || "All_Campuses"}${
-                                from ? `_${formatDateDMY(from)}` : ""
+                                effectiveFrom ? `_${formatDateDMY(effectiveFrom)}` : ""
                               }`
                             )
                           }
@@ -1852,7 +2032,7 @@ export function ObserversWorkspace() {
                             printChartsWithScope(
                               4,
                               `ELM_QA_Observer_Chart_4_${campus || "All_Campuses"}${
-                                from ? `_${formatDateDMY(from)}` : ""
+                                effectiveFrom ? `_${formatDateDMY(effectiveFrom)}` : ""
                               }`
                             )
                           }

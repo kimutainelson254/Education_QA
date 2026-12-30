@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   ArrowRight,
@@ -75,6 +76,7 @@ export function HomeOverview({
   userRole?: string;
   greeting?: string;
 }) {
+  const router = useRouter();
   const [trendMetric, setTrendMetric] = useState<"avgPct" | "lessons">("avgPct");
   const [draftCampus, setDraftCampus] = useState<string | null>(null);
   const [obsGroupFilter, setObsGroupFilter] = useState<string>("All");
@@ -82,49 +84,49 @@ export function HomeOverview({
   const [liveGreeting, setLiveGreeting] = useState(greeting);
 
   useEffect(() => {
-    try {
-      const hourStr = new Intl.DateTimeFormat("en-GB", {
-        timeZone: "Africa/Nairobi",
-        hour: "numeric",
-        hour12: false,
-      }).format(new Date());
-      const hr = Number(hourStr);
-      if (Number.isFinite(hr)) {
-        setLiveGreeting(
-          hr >= 5 && hr < 12 ? "Good morning" : hr >= 12 && hr < 17 ? "Good afternoon" : "Good evening"
-        );
-      }
-    } catch {
-      // keep server-rendered EAT greeting
-    }
-  }, []);
-
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(DAILY_DRAFT_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as { campus?: string; generalNotes?: string; nonObsNotes?: string };
-        if (parsed.campus || parsed.generalNotes || parsed.nonObsNotes) {
-          setDraftCampus(parsed.campus || "Saved on this device");
+    const t = window.setTimeout(() => {
+      try {
+        const hourStr = new Intl.DateTimeFormat("en-GB", {
+          timeZone: "Africa/Nairobi",
+          hour: "numeric",
+          hour12: false,
+        }).format(new Date());
+        const hr = Number(hourStr);
+        if (Number.isFinite(hr)) {
+          setLiveGreeting(
+            hr >= 5 && hr < 12 ? "Good morning" : hr >= 12 && hr < 17 ? "Good afternoon" : "Good evening"
+          );
         }
+      } catch {
+        // keep server-rendered EAT greeting
       }
-    } catch {
-      // ignore storage errors
-    }
+      try {
+        const raw = localStorage.getItem(DAILY_DRAFT_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { campus?: string; generalNotes?: string; nonObsNotes?: string };
+          if (parsed.campus || parsed.generalNotes || parsed.nonObsNotes) {
+            setDraftCampus(parsed.campus || "Saved on this device");
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }, 0);
+    return () => window.clearTimeout(t);
   }, []);
 
-  const lessonsDelta = !data.fromDate
+  const lessonsDelta = !data.fromDate || data.period === "all"
     ? `${data.kpi.teachersObserved} of ${data.kpi.teachersActive} ${data.kpi.observedTrackLabel ? `${data.kpi.observedTrackLabel} ` : ""}teachers observed${data.kpi.unassignedTeachersCount > 0 ? ` (${data.kpi.unassignedTeachersCount} untagged)` : ""}`
     : (() => {
         const diff = data.kpi.lessons - data.kpi.lessonsPrev;
-        return `${diff >= 0 ? "+" : ""}${diff} vs previous period`;
+        return `${diff >= 0 ? "+" : ""}${diff} vs ${data.prevLabel || "previous period"}`;
       })();
 
   const avgDelta =
     data.kpi.avgScore !== null && data.kpi.avgScorePrev !== null
       ? `${data.kpi.avgScore - data.kpi.avgScorePrev >= 0 ? "+" : ""}${(
           data.kpi.avgScore - data.kpi.avgScorePrev
-        ).toFixed(1)} pts vs previous`
+        ).toFixed(1)} pts vs ${data.prevLabel || "previous"}`
       : data.scope === "all"
         ? "All campuses combined"
         : "Your observations";
@@ -159,20 +161,41 @@ export function HomeOverview({
         <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#E4E6F0] bg-white p-1.5 shadow-sm">
           {PERIODS.map((p) => {
             const active = data.period === p.key;
+            const label = p.key === "all" ? data.term.shortLabel : p.label;
+            const href =
+              p.key === "all"
+                ? `/?period=all&term=${encodeURIComponent(data.term.selectedId)}`
+                : `/?period=${p.key}&term=${encodeURIComponent(data.term.selectedId)}`;
             return (
               <Link
                 key={p.key}
-                href={`/?period=${p.key}`}
+                href={href}
                 className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
                   active
                     ? "bg-[#1B1361] text-white"
                     : "text-[#55536B] hover:bg-[#EEEDF7] hover:text-[#1B1361]"
                 }`}
               >
-                {p.label}
+                {label}
               </Link>
             );
           })}
+          {data.term.options.length > 1 ? (
+            <select
+              aria-label="Select academic term or year"
+              value={data.term.selectedId}
+              onChange={(e) => {
+                router.push(`/?period=all&term=${encodeURIComponent(e.target.value)}`);
+              }}
+              className="rounded-xl border border-[#D4D6E4] bg-[#FAFBFD] px-2.5 py-1.5 text-xs font-semibold text-[#1B1361]"
+            >
+              {data.term.options.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}{opt.isCurrent ? " · Current" : ""}
+                </option>
+              ))}
+            </select>
+          ) : null}
         </div>
       </FadeSection>
 
@@ -182,6 +205,66 @@ export function HomeOverview({
         userRole={userRole}
         isHod={isHod}
       />
+
+      {/* Academic year semester comparison strip when viewing full term/year */}
+      {data.period === "all" &&
+      data.semesterComparison &&
+      data.semesterComparison.semesters.length >= 2 ? (
+        <SpotlightCard className="p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h2 className="font-serif text-sm font-bold text-[#1B1361]">
+              Academic year {data.semesterComparison.yearLabel} breakdown
+            </h2>
+            <Link
+              href={`/?period=all&term=${encodeURIComponent(
+                `year:${data.semesterComparison.semesters[0]?.id.split(":")[0] || ""}`
+              )}`}
+              className="text-xs font-semibold text-[#1B1361] hover:underline"
+            >
+              Compare full year
+            </Link>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {data.semesterComparison.semesters.map((sem) => {
+              const selected = data.term.selectedId === sem.id;
+              return (
+                <Link
+                  key={sem.id}
+                  href={`/?period=all&term=${encodeURIComponent(sem.id)}`}
+                  className={`rounded-xl border p-3 text-xs transition-colors ${
+                    selected
+                      ? "border-2 border-[#1B1361] bg-[#EEEDF7]/60"
+                      : "border-[#E4E6F0] bg-[#FAFBFD] hover:border-[#1B1361]/40"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#1B1361]">{sem.name}</span>
+                    <span className="text-[11px] text-[#55536B] tabular-nums">
+                      {formatDateDMY(sem.start)} – {formatDateDMY(sem.end)}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] tabular-nums">
+                    <span className="font-semibold text-[#18153A]">
+                      {sem.lessons} lessons
+                    </span>
+                    <span className="text-[#55536B]">
+                      Avg: <strong className="text-[#1B1361]">{sem.avgPct !== null ? `${sem.avgPct}%` : "0%"}</strong>
+                    </span>
+                    <span className="text-[#55536B]">
+                      Teachers: <strong>{sem.teachersObserved}</strong>
+                    </span>
+                    {sem.redFlags > 0 ? (
+                      <span className="text-[#B42318] font-semibold">
+                        {sem.redFlags} red
+                      </span>
+                    ) : null}
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </SpotlightCard>
+      ) : null}
 
       {/* Initial onboarding / 5-week campus teacher review reminder */}
       {isCampusLeader ? <TeacherReviewPrompt enabled /> : null}

@@ -41,11 +41,26 @@ export interface HolidayRangeInput {
   sections?: string[];
 }
 
+export interface AcademicSemesterConfig {
+  id: string;
+  name: string;
+  start: string;
+  end: string;
+}
+
+export interface AcademicYearConfig {
+  id: string;
+  label: string;
+  semesters: AcademicSemesterConfig[];
+}
+
 export interface AcademicCalendarInput {
   term1Start?: string;
   term1End?: string;
   term2Start?: string;
   term2End?: string;
+  activeTermId?: string;
+  academicYears?: AcademicYearConfig[];
   holidays?: string[];
   holidayRanges?: HolidayRangeInput[];
 }
@@ -164,6 +179,11 @@ export function isWithinSemesterCalendar(iso: string, calendar?: AcademicCalenda
     [(calendar.term1Start || "").trim(), (calendar.term1End || "").trim()],
     [(calendar.term2Start || "").trim(), (calendar.term2End || "").trim()],
   ];
+  for (const yr of calendar.academicYears || []) {
+    for (const sem of yr.semesters || []) {
+      rawSpans.push([(sem.start || "").trim(), (sem.end || "").trim()]);
+    }
+  }
   const spans = rawSpans.filter(([s, e]) => Boolean(s || e));
 
   // If no semester dates are configured yet, do not block reminders unexpectedly
@@ -919,6 +939,9 @@ function findNextSchoolOpenDate(
   const upcomingStarts = [
     (calendar?.term1Start || "").trim(),
     (calendar?.term2Start || "").trim(),
+    ...(calendar?.academicYears || []).flatMap((y) =>
+      (y.semesters || []).map((s) => (s.start || "").trim())
+    ),
   ]
     .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d > afterIso)
     .sort();

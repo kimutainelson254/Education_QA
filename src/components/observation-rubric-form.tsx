@@ -17,7 +17,8 @@ import {
   validateTwoPartTeacherName,
   type RubricKey,
 } from "@/lib/qa/app-b-rubrics";
-import { todayNairobiIso } from "@/lib/qa/rules";
+import { todayNairobiIso, type AcademicCalendarInput } from "@/lib/qa/rules";
+import { resolveAcademicLabelForDate } from "@/lib/qa/terms";
 import type { AppBPdfObservationInput } from "@/lib/qa/app-b-pdf";
 
 const ebGaramond = EB_Garamond({
@@ -91,6 +92,7 @@ interface MetaResponse {
   schoolData?: Record<string, Record<string, string[]>>;
   observerGroups?: Array<{ label: string; names: string[] }>;
   observerTitles?: Record<string, string>;
+  academicCalendar?: AcademicCalendarInput;
   currentUser?: {
     name: string;
     email: string;
@@ -166,6 +168,7 @@ export function ObservationRubricForm({
   const [observerTitles, setObserverTitles] = useState<Record<string, string>>(
     APP_B_OBSERVER_TITLES
   );
+  const [academicCalendar, setAcademicCalendar] = useState<AcademicCalendarInput | null>(null);
   const [currentUser, setCurrentUser] = useState<MetaResponse["currentUser"] | null>(null);
 
   const [obsId, setObsId] = useState<string>(() => makeObsId());
@@ -289,9 +292,11 @@ export function ObservationRubricForm({
   );
 
   const displayYear = useMemo(() => {
-    if (/^\d{4}/.test(dateIso)) return dateIso.slice(0, 4);
-    return todayNairobiIso().slice(0, 4);
-  }, [dateIso]);
+    const activeDate = /^\d{4}-\d{2}-\d{2}$/.test(dateIso) ? dateIso : todayNairobiIso();
+    const resolved = resolveAcademicLabelForDate(academicCalendar, activeDate);
+    if (resolved) return resolved;
+    return activeDate.slice(0, 4);
+  }, [academicCalendar, dateIso]);
 
   const { earned, possible, percentage, ratedCount, excludedCount, totalIndicators, remainingCount } = useMemo(() => {
     let e = 0;
@@ -471,6 +476,7 @@ export function ObservationRubricForm({
         if (json.schoolData) setSchoolData(json.schoolData);
         if (json.observerGroups) setObserverGroups(json.observerGroups);
         if (json.observerTitles) setObserverTitles(json.observerTitles);
+        if (json.academicCalendar) setAcademicCalendar(json.academicCalendar);
         if (json.currentUser) {
           setCurrentUser(json.currentUser);
           const hasAuto = Boolean(localStorage.getItem(AUTO_DRAFT_KEY));

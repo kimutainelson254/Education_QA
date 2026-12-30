@@ -3,8 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { CalendarDays, CheckCircle2, Eye, Plus, RefreshCw, Save, Settings, Trash2 } from "lucide-react";
 import { formatDateDMY } from "@/lib/qa/date-format";
-import { CALENDAR_SCHOOL_SECTIONS } from "@/lib/settings/defaults";
-import { daysBetweenIso, formatCalendarSectionName } from "@/lib/qa/rules";
+import { CALENDAR_SCHOOL_SECTIONS, type AcademicYearConfig } from "@/lib/settings/defaults";
+import { daysBetweenIso, formatCalendarSectionName, todayNairobiIso } from "@/lib/qa/rules";
+import {
+  buildAcademicTermCatalog,
+  resolveAcademicYears,
+  syncLegacyTermFields,
+} from "@/lib/qa/terms";
 
 interface SettingsPayload {
   values: {
@@ -39,6 +44,8 @@ interface SettingsPayload {
       term1End: string;
       term2Start: string;
       term2End: string;
+      activeTermId?: string;
+      academicYears?: AcademicYearConfig[];
       holidays: string[];
       holidayRanges?: Array<{
         label?: string;
@@ -105,6 +112,20 @@ export function SettingsManager() {
       setCoveredJson(JSON.stringify(json.values.covered_by, null, 2));
       setRolePermsJson(JSON.stringify(json.values.role_perms, null, 2));
       setHolidaysText((json.values.academic_calendar.holidays || []).join(", "));
+      const resolvedYears = resolveAcademicYears(json.values.academic_calendar);
+      if (!json.values.academic_calendar.academicYears?.length && resolvedYears.length > 0) {
+        setData({
+          ...json,
+          values: {
+            ...json.values,
+            academic_calendar: {
+              ...json.values.academic_calendar,
+              activeTermId: json.values.academic_calendar.activeTermId || "auto",
+              academicYears: resolvedYears,
+            },
+          },
+        });
+      }
 
       if (previewRes && previewRes.ok) {
         const pJson = (await previewRes.json()) as {
@@ -627,16 +648,28 @@ export function SettingsManager() {
             <button
               type="button"
               disabled={busyKey === "academic_calendar"}
-              onClick={() =>
+              onClick={() => {
+                const yearsToSave =
+                  values.academic_calendar.academicYears && values.academic_calendar.academicYears.length > 0
+                    ? values.academic_calendar.academicYears
+                    : resolveAcademicYears(values.academic_calendar);
+                const synced = syncLegacyTermFields(
+                  yearsToSave,
+                  todayNairobiIso(),
+                  values.academic_calendar
+                );
                 void saveSetting("academic_calendar", {
                   ...values.academic_calendar,
+                  ...synced,
+                  activeTermId: values.academic_calendar.activeTermId || "auto",
+                  academicYears: yearsToSave,
                   holidays: holidaysText
                     .split(",")
                     .map((s) => s.trim())
                     .filter(Boolean),
                   holidayRanges: values.academic_calendar.holidayRanges || [],
-                })
-              }
+                });
+              }}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B1361] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -644,38 +677,234 @@ export function SettingsManager() {
             </button>
           ) : null}
         </div>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {(
-            [
-              ["term1Start", "Semester 1 start"],
-              ["term1End", "Semester 1 end"],
-              ["term2Start", "Semester 2 start"],
-              ["term2End", "Semester 2 end"],
-            ] as const
-          ).map(([field, label]) => (
-            <label key={field} className="space-y-1 text-xs font-semibold">
-              {label}
-              <input
-                type="date"
-                disabled={!canEdit}
-                value={values.academic_calendar[field]}
-                onChange={(e) =>
-                  setData({
-                    ...data,
-                    values: {
-                      ...values,
-                      academic_calendar: {
-                        ...values.academic_calendar,
-                        [field]: e.target.value,
-                      },
-                    },
-                  })
-                }
-                className="w-full rounded-xl border border-[#CFCDE0] px-3 py-2 text-sm font-normal disabled:bg-[#F5F5F9]"
-              />
-            </label>
-          ))}
-        </div>
+        {(() => {
+          const cal = values.academic_calendar;
+          const yearsList =
+            cal.academicYears && cal.academicYears.length > 0
+              ? cal.academicYears
+              : resolveAcademicYears(cal);
+          const termCatalog = buildAcademicTermCatalog(
+            { ...cal, academicYears: yearsList },
+            todayNairobiIso()
+          );
+
+          const updateYears = (nextYears: AcademicYearConfig[]) => {
+            const synced = syncLegacyTermFields(nextYears, todayNairobiIso(), cal);
+            setData({
+              ...data,
+              values: {
+                ...values,
+                academic_calendar: {
+                  ...cal,
+                  ...synced,
+                  academicYears: nextYears,
+                },
+              },
+            });
+          };
+
+          const addNextYear = () => {
+            const latestLabel = yearsList[0]?.label || "2026/2027";
+            const m = latestLabel.match(/(\d{4})\s*\/\s*(\d{4})/);
+            const nextStartYear = m ? Number(m[1]) + 1 : new Date().getFullYear();
+            const nextEndYear = nextStartYear + 1;
+            const nextLabel = `${nextStartYear}/${nextEndYear}`;
+            const nextId = `${nextStartYear}-${nextEndYear}`;
+            updateYears([
+              {
+                id: nextId,
+                label: nextLabel,
+                semesters: [
+                  {
+                    id: `${nextId}:s1`,
+                    name: "Semester 1",
+                    start: `${nextStartYear}-08-01`,
+                    end: `${nextStartYear}-12-15`,
+                  },
+                  {
+                    id: `${nextId}:s2`,
+                    name: "Semester 2",
+                    start: `${nextEndYear}-01-03`,
+                    end: `${nextEndYear}-06-15`,
+                  },
+                ],
+              },
+              ...yearsList,
+            ]);
+          };
+
+          return (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2E1EC] bg-[#FAFBFD] px-4 py-3 text-xs">
+                <div className="space-y-0.5">
+                  <span className="font-bold text-[#1B1361]">Default active semester across dashboards</span>
+                  <p className="text-[11px] text-[#55536B]">
+                    Auto-detect picks the open semester by date (currently{" "}
+                    <strong>
+                      {termCatalog.activeSemester
+                        ? `${termCatalog.activeSemester.semester.name} (${termCatalog.activeSemester.year.label})`
+                        : "Not set"}
+                    </strong>
+                    ).
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Active semester mode"
+                    disabled={!canEdit}
+                    value={cal.activeTermId || "auto"}
+                    onChange={(e) =>
+                      setData({
+                        ...data,
+                        values: {
+                          ...values,
+                          academic_calendar: {
+                            ...cal,
+                            activeTermId: e.target.value,
+                          },
+                        },
+                      })
+                    }
+                    className="rounded-xl border border-[#CFCDE0] bg-white px-3 py-1.5 text-xs font-semibold text-[#1B1361] disabled:bg-[#F5F5F9]"
+                  >
+                    <option value="auto">Auto-detect by date (Recommended)</option>
+                    {termCatalog.options
+                      .filter((o) => o.kind === "semester")
+                      .map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          Pin: {opt.label}
+                        </option>
+                      ))}
+                  </select>
+                  {canEdit ? (
+                    <button
+                      type="button"
+                      onClick={addNextYear}
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#1B1361] bg-white px-3 py-1.5 text-xs font-bold text-[#1B1361] hover:bg-[#EEEDF7]"
+                    >
+                      <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                      Add academic year
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+
+              {yearsList.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#CFCDE0] p-4 text-xs text-[#55536B]">
+                  No academic years configured yet. Click <strong>Add academic year</strong> above to set Semester 1 and Semester 2 dates.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {yearsList.map((yr, yIdx) => (
+                    <div
+                      key={yr.id}
+                      className="rounded-xl border border-[#E2E1EC] bg-white p-4 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <label className="text-xs font-bold text-[#1B1361] flex items-center gap-2">
+                            <span>Academic Year</span>
+                            <input
+                              type="text"
+                              disabled={!canEdit}
+                              value={yr.label}
+                              onChange={(e) => {
+                                const next = [...yearsList];
+                                next[yIdx] = { ...yr, label: e.target.value };
+                                updateYears(next);
+                              }}
+                              className="w-28 rounded-lg border border-[#CFCDE0] px-2.5 py-1 text-xs font-bold text-[#1B1361] disabled:bg-[#F5F5F9]"
+                            />
+                          </label>
+                          {termCatalog.activeYear?.id === yr.id ? (
+                            <span className="rounded-full bg-[#EEF6E2] border border-[#CFE5AE] px-2 py-0.5 text-[10px] font-bold text-[#24400A]">
+                              Active year
+                            </span>
+                          ) : null}
+                        </div>
+                        {canEdit && yearsList.length > 1 ? (
+                          <button
+                            type="button"
+                            onClick={() => updateYears(yearsList.filter((_, i) => i !== yIdx))}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#F1B7B1] bg-[#FDECEA] px-2.5 py-1 text-[11px] font-semibold text-[#B42318]"
+                          >
+                            <Trash2 className="h-3 w-3" strokeWidth={1.75} />
+                            Remove year
+                          </button>
+                        ) : null}
+                      </div>
+
+                      <div className="grid gap-3 md:grid-cols-2">
+                        {yr.semesters.map((sem, sIdx) => (
+                          <div
+                            key={sem.id}
+                            className="rounded-xl border border-[#ECEBF4] bg-[#FAFBFD] p-3 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <input
+                                type="text"
+                                aria-label="Semester name"
+                                disabled={!canEdit}
+                                value={sem.name}
+                                onChange={(e) => {
+                                  const next = [...yearsList];
+                                  const nextSems = [...yr.semesters];
+                                  nextSems[sIdx] = { ...sem, name: e.target.value };
+                                  next[yIdx] = { ...yr, semesters: nextSems };
+                                  updateYears(next);
+                                }}
+                                className="w-36 rounded-lg border border-[#CFCDE0] bg-white px-2.5 py-1 text-xs font-bold text-[#1B1361] disabled:bg-[#F5F5F9]"
+                              />
+                              {termCatalog.activeSemester?.semester.id === sem.id ? (
+                                <span className="rounded-full bg-[#1B1361] px-2 py-0.5 text-[10px] font-semibold text-white">
+                                  Current
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 text-xs">
+                              <label className="space-y-1 font-semibold">
+                                Start date
+                                <input
+                                  type="date"
+                                  disabled={!canEdit}
+                                  value={sem.start}
+                                  onChange={(e) => {
+                                    const next = [...yearsList];
+                                    const nextSems = [...yr.semesters];
+                                    nextSems[sIdx] = { ...sem, start: e.target.value };
+                                    next[yIdx] = { ...yr, semesters: nextSems };
+                                    updateYears(next);
+                                  }}
+                                  className="w-full rounded-lg border border-[#CFCDE0] bg-white px-2.5 py-1.5 text-xs font-normal disabled:bg-[#F5F5F9]"
+                                />
+                              </label>
+                              <label className="space-y-1 font-semibold">
+                                End date
+                                <input
+                                  type="date"
+                                  disabled={!canEdit}
+                                  value={sem.end}
+                                  onChange={(e) => {
+                                    const next = [...yearsList];
+                                    const nextSems = [...yr.semesters];
+                                    nextSems[sIdx] = { ...sem, end: e.target.value };
+                                    next[yIdx] = { ...yr, semesters: nextSems };
+                                    updateYears(next);
+                                  }}
+                                  className="w-full rounded-lg border border-[#CFCDE0] bg-white px-2.5 py-1.5 text-xs font-normal disabled:bg-[#F5F5F9]"
+                                />
+                              </label>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Multi-day Holiday & Semester Break Ranges (e.g., 10-day Ramadhan break) */}
         <div className="rounded-xl border border-[#E2E1EC] bg-[#FAFBFD] p-4 space-y-3">
