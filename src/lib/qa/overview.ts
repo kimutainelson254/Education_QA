@@ -158,6 +158,16 @@ export interface HomeOverviewData {
     holidaysInWeek: number;
     isSchoolDayToday: boolean;
   };
+  calendarSummary: {
+    todayIso: string;
+    activeTermLabel: string | null;
+    activeTermStart: string | null;
+    activeTermEnd: string | null;
+    nextTermLabel: string | null;
+    nextTermStart: string | null;
+    holidays: string[];
+    holidayRanges: Array<{ label: string; start: string; end: string }>;
+  };
 }
 
 function periodBounds(
@@ -227,7 +237,7 @@ export async function getHomeOverviewData(
   const period: OverviewPeriod =
     rawPeriod === "week" || rawPeriod === "month" || rawPeriod === "term" || rawPeriod === "all"
       ? rawPeriod
-      : "all";
+      : "week";
 
   const today = todayNairobiIso();
   const canAll = perms.has("all.observations") || user.role === "HOD" || user.role === "Education Manager";
@@ -804,5 +814,26 @@ export async function getHomeOverviewData(
       holidaysInWeek: myAdjTargets.holidaysInWeek,
       isSchoolDayToday: myAdjTargets.isSchoolDayToday,
     },
+    calendarSummary: (() => {
+      const nextSem = termCatalog.options.find(
+        (o) => o.kind === "semester" && o.from && o.from > today
+      );
+      return {
+        todayIso: today,
+        activeTermLabel: termCatalog.activeSemester
+          ? `${termCatalog.activeSemester.semester.name} (${termCatalog.activeSemester.year.label})`
+          : null,
+        activeTermStart: termCatalog.activeSemester?.semester.start || null,
+        activeTermEnd: termCatalog.activeSemester?.semester.end || null,
+        nextTermLabel: nextSem ? nextSem.label : null,
+        nextTermStart: nextSem?.from || null,
+        holidays: cal.holidays || [],
+        holidayRanges: (cal.holidayRanges || []).map((r) => ({
+          label: r.label || "School Break",
+          start: r.start,
+          end: r.end,
+        })),
+      };
+    })(),
   };
 }

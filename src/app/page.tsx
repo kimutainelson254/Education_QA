@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { AlertCircle, Shield } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock, Mail, ShieldCheck } from "lucide-react";
 import { getEnv } from "@/lib/env";
 import { getSessionUser, type SessionUser } from "@/lib/auth/session";
 import { getUserPermissions } from "@/lib/auth/permissions";
@@ -122,7 +122,6 @@ export default async function HomePage({
   }
 
   const authMessage = renderAuthMessage(params.authError, params.email, params.date);
-  const isStagingEnv = Boolean(env?.APP_BASE_URL?.includes("-staging"));
   const eatHour = (new Date().getUTCHours() + 3) % 24;
   const greeting =
     eatHour >= 5 && eatHour < 12
@@ -159,70 +158,112 @@ export default async function HomePage({
   }
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <header className="bg-[#1B1361] text-white border-b-4 border-[#C9A227]">
-        <div className="mx-auto max-w-5xl px-6 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <img
-              src="/icons/elm-crest.png"
-              alt="ELM International Schools"
-              className="h-9 w-auto rounded bg-white p-1"
-            />
+    <div className="min-h-screen bg-[#F6F7FB] flex items-center justify-center p-4 sm:p-8">
+      <main className="w-full max-w-5xl">
+        <div className="grid md:grid-cols-[1fr_1.04fr] overflow-hidden rounded-[26px] border border-[#DEC677] bg-white shadow-[0_24px_60px_rgba(27,19,97,0.10)]">
+          {/* Left Navy Brand Panel */}
+          <section className="bg-gradient-to-br from-[#1E166D] to-[#140F50] text-white p-8 sm:p-10 flex flex-col justify-between gap-8">
             <div>
-              <h1 className="font-serif text-lg font-bold tracking-tight">
-                ELM QA Dashboard
-              </h1>
-              <p className="text-xs text-[#CFCBF2]">
+              <div className="flex items-start gap-4">
+                <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-white p-2 shadow-lg">
+                  <img
+                    src="/icons/elm-crest.png"
+                    alt="ELM International Schools"
+                    width={64}
+                    height={64}
+                    className="h-16 w-16 object-contain"
+                  />
+                </div>
+              </div>
+
+              <div className="mt-6 space-y-2">
+                <h1 className="text-2xl sm:text-3xl font-bold uppercase tracking-tight leading-tight text-white">
+                  ELM International Schools
+                </h1>
+                <p className="text-xs font-bold uppercase tracking-[0.09em] text-[#E2B93B]">
+                  Passion for Knowledge
+                </p>
+                <p className="pt-2 text-sm sm:text-base font-medium leading-relaxed text-[#D7D4F2]">
+                  Quality Assurance and Standards Department
+                  <br />
+                  Operations &amp; Analytics Dashboard
+                </p>
+              </div>
+
+              <ul className="mt-7 space-y-4 text-sm leading-relaxed text-[#ECEAF9]">
+                <li className="flex items-start gap-3">
+                  <Clock className="h-4.5 w-4.5 shrink-0 text-[#9EE052] mt-0.5" strokeWidth={2} aria-hidden="true" />
+                  <span>
+                    Live lesson observations, scores and verified rubric PDFs across every campus and section.
+                  </span>
+                </li>
+                <li className="flex items-start gap-3">
+                  <CheckCircle2 className="h-4.5 w-4.5 shrink-0 text-[#9EE052] mt-0.5" strokeWidth={2} aria-hidden="true" />
+                  <span>
+                    Daily, weekly and monthly reporting with offline draft safety and holiday-aware targets.
+                  </span>
+                </li>
+                <li className="flex items-start gap-3">
+                  <ShieldCheck className="h-4.5 w-4.5 shrink-0 text-[#9EE052] mt-0.5" strokeWidth={2} aria-hidden="true" />
+                  <span>
+                    Tailored workspace for Quality Assurance staff, Section Heads, Principals, Headteachers and Education Manager.
+                  </span>
+                </li>
+              </ul>
+            </div>
+
+            <div className="pt-5 border-t border-white/15 flex items-center gap-2 text-xs font-medium text-[#E2B93B]">
+              <Mail className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+              <a href="mailto:info@elmschools.com" className="hover:underline">
+                info@elmschools.com
+              </a>
+            </div>
+          </section>
+
+          {/* Right Sign-in Panel */}
+          <section className="bg-white p-8 sm:p-12 flex flex-col justify-center gap-6">
+            <div className="space-y-1.5">
+              <h2 className="text-2xl font-bold tracking-tight text-[#1B1361] leading-snug">
                 Quality Assurance and Standards Department
+              </h2>
+              <p className="text-sm font-medium text-[#55536B]">
+                Operations &amp; Analytics Dashboard
               </p>
             </div>
-          </div>
-          <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-[#C9A227]">
-            {isStagingEnv ? "Staging" : "Production"}
-          </span>
-        </div>
-      </header>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-10">
-        <div className="mx-auto max-w-md rounded-2xl border border-[#E2E1EC] bg-white p-8 shadow-sm space-y-5 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EEEDF7] text-[#1B1361]">
-            <Shield className="h-6 w-6" strokeWidth={1.75} />
-          </div>
-          <div className="space-y-1.5">
-            <h2 className="font-serif text-2xl font-bold text-[#1B1361]">
-              Sign in to QUASO
-            </h2>
-            <p className="text-sm text-[#55536B]">
-              Private workspace for Quality Assurance staff, Section Heads, Principals, Headteachers, and the Education Manager at ELM International Schools.
-            </p>
-          </div>
+            {authMessage ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-xl border border-[#F1B7B1] bg-[#FDECEA] p-3.5 text-left text-sm text-[#B42318]"
+              >
+                <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
+                <span>{authMessage}</span>
+              </div>
+            ) : null}
 
-          {authMessage ? (
-            <div
-              role="alert"
-              className="flex items-start gap-2.5 rounded-xl border border-[#F1B7B1] bg-[#FDECEA] p-3.5 text-left text-sm text-[#B42318]"
+            {dbWarning ? (
+              <div className="rounded-xl border border-[#F3D9A6] bg-[#FDF3E1] p-3 text-xs text-[#8A5300]">
+                Database bindings are initialising. Apply D1 migrations before signing in.
+              </div>
+            ) : null}
+
+            <a
+              href="/api/auth/google"
+              className="inline-flex w-full items-center justify-center gap-3 rounded-xl bg-[#8CC63F] px-5 py-3.5 text-base font-bold text-[#132206] shadow-[0_8px_20px_rgba(140,198,63,0.28)] hover:bg-[#80B836] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B1361] transition-colors"
             >
-              <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" strokeWidth={1.75} />
-              <span>{authMessage}</span>
+              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.5c-.2 1.2-1 2.3-2 3v2.5h3.2c1.9-1.8 3.1-4.4 3.1-7.3z" fill="#132206" />
+                <path d="M12 22c2.7 0 5-.9 6.7-2.5l-3.2-2.5c-.9.6-2.1 1-3.5 1-2.7 0-4.9-1.8-5.7-4.2H3v2.6C4.7 19.8 8.1 22 12 22z" fill="#132206" />
+                <path d="M6.3 13.8c-.2-.6-.3-1.2-.3-1.8s.1-1.2.3-1.8V7.6H3C2.4 8.9 2 10.4 2 12s.4 3.1 1 4.4l3.3-2.6z" fill="#132206" />
+                <path d="M12 6c1.5 0 2.8.5 3.9 1.5l2.9-2.9C17 2.9 14.7 2 12 2 8.1 2 4.7 4.2 3 7.6l3.3 2.6C7.1 7.8 9.3 6 12 6z" fill="#132206" />
+              </svg>
+              <span>Continue with Google</span>
+            </a>
+
+            <div className="rounded-xl border border-[#ECE3CB] bg-[#FFFDF8] px-4 py-3.5 text-sm leading-relaxed text-[#55536B]">
+              Access is by invitation from the Head of Department, Quality Assurance and Standards only.
             </div>
-          ) : null}
-
-          {dbWarning ? (
-            <div className="rounded-xl border border-[#F3D9A6] bg-[#FDF3E1] p-3 text-xs text-[#8A5300]">
-              Database bindings are initialising. Apply D1 migrations before signing in.
-            </div>
-          ) : null}
-
-          <a
-            href="/api/auth/google"
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#1B1361] px-5 py-3 text-sm font-semibold text-white hover:opacity-95 transition-opacity"
-          >
-            Sign in with Google
-          </a>
-
-          <p className="text-xs text-[#55536B]">
-            Access is by invitation from the Head of QA only.
-          </p>
+          </section>
         </div>
       </main>
     </div>

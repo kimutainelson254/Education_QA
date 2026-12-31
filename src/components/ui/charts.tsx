@@ -1,5 +1,7 @@
 "use client";
 
+import { useRef, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { SHARE_PALETTE, scoreBandColor } from "@/lib/qa/chart-colors";
 import {
   Area,
@@ -70,6 +72,210 @@ export function ScoreTrendAreaChart({
           />
         </AreaChart>
       </ResponsiveContainer>
+    </div>
+  );
+}
+
+/**
+ * Dark-navy hero trend curve rendered inside the Overview primary card.
+ */
+export function HeroTrendAreaChart({
+  data,
+  metric = "avgPct",
+}: {
+  data: Array<{ label: string; avgPct: number; lessons: number }>;
+  metric?: "avgPct" | "lessons";
+}) {
+  const isScore = metric === "avgPct";
+  return (
+    <div className="h-36 sm:h-40 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={data} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+          <defs>
+            <linearGradient id="elmHeroLimeGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#9EE052" stopOpacity={0.42} />
+              <stop offset="95%" stopColor="#9EE052" stopOpacity={0.02} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.10)" vertical={false} />
+          <XAxis
+            dataKey="label"
+            tick={{ fontSize: 10, fill: "#C9C4EE" }}
+            axisLine={false}
+            tickLine={false}
+          />
+          <YAxis
+            domain={isScore ? [0, 100] : [0, "auto"]}
+            tick={{ fontSize: 10, fill: "#C9C4EE" }}
+            axisLine={false}
+            tickLine={false}
+            unit={isScore ? "%" : ""}
+          />
+          <Tooltip
+            contentStyle={{
+              backgroundColor: "#0F0A38",
+              border: "1px solid rgba(201,162,39,0.45)",
+              borderRadius: "12px",
+              color: "#FFFFFF",
+              fontSize: "12px",
+            }}
+            itemStyle={{ color: "#9EE052" }}
+            labelStyle={{ color: "#F6E4A7", fontWeight: 700 }}
+          />
+          <Area
+            type="monotone"
+            dataKey={metric}
+            name={isScore ? "Average Score" : "Lessons Observed"}
+            stroke="#9EE052"
+            strokeWidth={2.75}
+            fill="url(#elmHeroLimeGrad)"
+            dot={{ r: 3, fill: "#C9A227", strokeWidth: 0 }}
+            activeDot={{ r: 5, fill: "#9EE052", stroke: "#1B1361", strokeWidth: 2 }}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/**
+ * Horizontal-name vertical bar comparison with previous/next controls and range slider
+ * so long campus lists stay horizontal, spaced cleanly and never clipped or rotated.
+ */
+export function CampusSliderChart({
+  data,
+  metric = "avgPct",
+}: {
+  data: Array<{
+    campus: string;
+    avgPct: number;
+    lessons: number;
+    redFlags?: number;
+    teachersObserved?: number;
+  }>;
+  metric?: "avgPct" | "lessons";
+}) {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [scrollPct, setScrollPct] = useState(0);
+
+  if (data.length === 0) return null;
+
+  const isScore = metric === "avgPct";
+  const maxVal = isScore
+    ? 100
+    : Math.max(1, ...data.map((d) => d.lessons));
+  const needsScroll = data.length > 6;
+
+  function syncScrollPct() {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    if (maxScroll <= 0) {
+      setScrollPct(0);
+      return;
+    }
+    setScrollPct(Math.round((el.scrollLeft / maxScroll) * 100));
+  }
+
+  function nudge(dir: -1 | 1) {
+    const el = scrollerRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * 280, behavior: "smooth" });
+  }
+
+  function scrubTo(pct: number) {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    el.scrollLeft = (pct / 100) * Math.max(0, maxScroll);
+    setScrollPct(pct);
+  }
+
+  return (
+    <div className="space-y-3">
+      <div
+        ref={scrollerRef}
+        onScroll={syncScrollPct}
+        className="overflow-x-auto pb-2 scroll-smooth"
+      >
+        <div
+          className={`flex items-end gap-3.5 pt-4 ${
+            needsScroll ? "w-max min-w-full" : "grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6"
+          }`}
+        >
+          {data.map((c, idx) => {
+            const val = isScore ? c.avgPct : c.lessons;
+            const heightPct = Math.max(12, Math.round((val / maxVal) * 100));
+            const isLeader = idx === 0;
+            const barTitle = `${c.campus}: ${c.avgPct}% avg across ${c.lessons} lessons (${c.teachersObserved ?? 0} teachers)`;
+            return (
+              <div
+                key={c.campus}
+                title={barTitle}
+                className={`flex flex-col items-center gap-2 ${
+                  needsScroll ? "w-[126px] shrink-0" : "w-full"
+                }`}
+              >
+                <span
+                  className={`rounded-md px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                    isLeader
+                      ? "bg-[#EEF6E2] text-[#24400A]"
+                      : "bg-[#EEEDF7] text-[#1B1361]"
+                  }`}
+                >
+                  {isScore ? `${c.avgPct}%` : `${c.lessons} obs`}
+                </span>
+                <div className="h-32 w-full flex items-end justify-center px-3">
+                  <div
+                    className={`w-11 rounded-t-xl rounded-b-md transition-[height] duration-300 ${
+                      isLeader
+                        ? "bg-gradient-to-b from-[#8BBD42] to-[#A9D16D]"
+                        : "bg-gradient-to-b from-[#1B1361] to-[#4E46A6]"
+                    }`}
+                    style={{ height: `${heightPct}%` }}
+                  />
+                </div>
+                <span className="min-h-[30px] text-center text-[11px] font-semibold leading-tight text-[#18153A] px-1 break-words">
+                  {c.campus}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {needsScroll ? (
+        <div className="flex items-center gap-3 pt-1 border-t border-[#F0F1F7]">
+          <button
+            type="button"
+            aria-label="Scroll campuses left"
+            onClick={() => nudge(-1)}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#D4D6E4] bg-white text-[#1B1361] hover:bg-[#EEEDF7] focus-visible:outline-2 focus-visible:outline-[#C9A227]"
+          >
+            <ChevronLeft className="h-4 w-4" strokeWidth={2} />
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={scrollPct}
+            aria-label="Slide across campus bars"
+            onChange={(e) => scrubTo(Number(e.target.value))}
+            className="h-1.5 flex-1 cursor-pointer accent-[#1B1361]"
+          />
+          <button
+            type="button"
+            aria-label="Scroll campuses right"
+            onClick={() => nudge(1)}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#D4D6E4] bg-white text-[#1B1361] hover:bg-[#EEEDF7] focus-visible:outline-2 focus-visible:outline-[#C9A227]"
+          >
+            <ChevronRight className="h-4 w-4" strokeWidth={2} />
+          </button>
+          <span className="text-[11px] font-medium text-[#55536B] tabular-nums shrink-0">
+            {data.length} units
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }
