@@ -235,13 +235,17 @@ export function buildAcademicTermCatalog(
     return afterStart && beforeEnd;
   });
 
-  // During mid-year break (e.g. Dec 16 – Jan 2), keep the most recently started semester active
-  // until the next semester's opening date arrives.
+  // Once a semester ends, advance automatically to the upcoming semester so watch lists
+  // and coverage start clean instead of carrying over last semester's backlog.
+  const upcomingSem = chronoSems.find(
+    ({ semester }) => semester.end && semester.end >= todayIso
+  );
   const startedSems = chronoSems.filter(
     ({ semester }) => semester.start && semester.start <= todayIso
   );
   const latestStarted = startedSems[startedSems.length - 1];
-  const activeSemester = pinnedMatch || insideToday || latestStarted || chronoSems[0] || null;
+  const activeSemester =
+    pinnedMatch || insideToday || upcomingSem || latestStarted || chronoSems[0] || null;
   const activeYear = activeSemester?.year || years[0] || null;
 
   const semesterOptions: TermFilterOption[] = [...chronoSems]

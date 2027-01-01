@@ -1,7 +1,5 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { SHARE_PALETTE, scoreBandColor } from "@/lib/qa/chart-colors";
 import {
   Area,
@@ -142,6 +140,10 @@ export function HeroTrendAreaChart({
  * Horizontal-name vertical bar comparison with previous/next controls and range slider
  * so long campus lists stay horizontal, spaced cleanly and never clipped or rotated.
  */
+/**
+ * Clean horizontal comparison bars showing all campus units at a glance,
+ * with campus names on top of each bar and Red/Amber/Green colors matching Coverage & Quality Bands.
+ */
 export function CampusSliderChart({
   data,
   metric = "avgPct",
@@ -155,213 +157,84 @@ export function CampusSliderChart({
   }>;
   metric?: "avgPct" | "lessons";
 }) {
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const [scrollPct, setScrollPct] = useState(0);
-
   if (data.length === 0) return null;
 
   const isScore = metric === "avgPct";
-  const maxVal = isScore ? 100 : Math.max(1, ...data.map((d) => d.lessons));
-  const needsScroll = data.length > 6;
+  const maxLessons = Math.max(1, ...data.map((d) => d.lessons));
 
-  function syncScrollPct() {
-    const el = scrollerRef.current;
-    if (!el) return;
-    const maxScroll = el.scrollWidth - el.clientWidth;
-    if (maxScroll <= 0) {
-      setScrollPct(0);
-      return;
-    }
-    setScrollPct(Math.round((el.scrollLeft / maxScroll) * 100));
-  }
-
-  function nudge(dir: -1 | 1) {
-    const el = scrollerRef.current;
-    if (!el) return;
-    el.scrollBy({ left: dir * 310, behavior: "smooth" });
-  }
-
-  function scrubTo(pct: number) {
-    const el = scrollerRef.current;
-    if (!el) return;
-    const maxScroll = el.scrollWidth - el.clientWidth;
-    el.scrollLeft = (pct / 100) * Math.max(0, maxScroll);
-    setScrollPct(pct);
-  }
-
-  function barColors(c: { avgPct: number }, idx: number): {
-    barClass: string;
+  function bandStyle(avgPct: number): {
+    barBg: string;
     pillClass: string;
   } {
-    if (!isScore) {
-      return idx === 0
-        ? {
-            barClass: "bg-gradient-to-b from-[#8BBD42] to-[#6FA02A]",
-            pillClass: "bg-[#EEF6E2] text-[#24400A]",
-          }
-        : {
-            barClass: "bg-gradient-to-b from-[#1B1361] to-[#43389E]",
-            pillClass: "bg-[#EEEDF7] text-[#1B1361]",
-          };
-    }
-    if (c.avgPct >= 85) {
+    if (avgPct >= 85) {
       return {
-        barClass: "bg-gradient-to-b from-[#8BBD42] to-[#6FA02A]",
+        barBg: "bg-[#8BBD42]",
         pillClass: "bg-[#EEF6E2] text-[#24400A]",
       };
     }
-    if (c.avgPct < 50) {
+    if (avgPct < 50) {
       return {
-        barClass: "bg-gradient-to-b from-[#C44536] to-[#9F2E22]",
+        barBg: "bg-[#C44536]",
         pillClass: "bg-[#FDECEA] text-[#B42318]",
       };
     }
-    if (idx === 0 || c.avgPct >= 78) {
-      return {
-        barClass: "bg-gradient-to-b from-[#1B1361] to-[#43389E] border-t-2 border-[#C9A227]",
-        pillClass: "bg-[#EEEDF7] text-[#1B1361]",
-      };
-    }
     return {
-      barClass: "bg-gradient-to-b from-[#332B82] to-[#6259B3]",
-      pillClass: "bg-[#F1F0FA] text-[#1B1361]",
+      barBg: "bg-[#C9A227]",
+      pillClass: "bg-[#FDF3E1] text-[#8A5300]",
     };
   }
 
   return (
-    <div className="space-y-3">
-      {/* Legend */}
-      {isScore ? (
-        <div className="flex flex-wrap items-center gap-4 text-[11px] font-semibold text-[#55536B]">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#8BBD42]" aria-hidden="true" />
-            Green (&ge;85% target)
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#1B1361]" aria-hidden="true" />
-            Developing (50–84%)
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#C44536]" aria-hidden="true" />
-            Red Flag (&lt;50%)
-          </span>
-        </div>
-      ) : null}
-
-      {/* Chart Area with Fixed Y-Axis + Hidden Native Scrollbar */}
-      <div className="flex items-stretch gap-2">
-        <div
-          aria-hidden="true"
-          className="hidden sm:flex flex-col justify-between pb-[52px] pt-6 text-right text-[10px] font-semibold text-[#6E6B85] tabular-nums w-9 shrink-0 select-none"
-        >
-          <span>{isScore ? "100%" : maxVal}</span>
-          <span>{isScore ? "85%" : Math.round(maxVal * 0.66)}</span>
-          <span>{isScore ? "50%" : Math.round(maxVal * 0.33)}</span>
-          <span>{isScore ? "0%" : "0"}</span>
-        </div>
-
-        <div
-          ref={scrollerRef}
-          onScroll={syncScrollPct}
-          className="flex-1 overflow-x-auto scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
-        >
-          <div className="relative">
-            {/* Reference Gridlines spanning visible/scrollable plot area (h-40 plot zone) */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-6 h-40"
-            >
-              <div className="absolute inset-x-0 top-0 border-t border-[#F0F1F7]" />
-              {isScore ? (
-                <div
-                  className="absolute inset-x-0 border-t border-dashed border-[#8BBD42]/70"
-                  style={{ top: "15%" }}
-                />
-              ) : null}
-              <div
-                className="absolute inset-x-0 border-t border-dashed border-[#E4E6F0]"
-                style={{ top: "50%" }}
-              />
-              <div className="absolute inset-x-0 bottom-0 border-t border-[#D4D6E4]" />
-            </div>
-
-            <div
-              className={`relative z-10 flex items-end gap-2 ${
-                needsScroll ? "w-max min-w-full" : "grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6"
-              }`}
-            >
-              {data.map((c, idx) => {
-                const val = isScore ? c.avgPct : c.lessons;
-                const heightPct = Math.max(4, Math.min(100, Math.round((val / maxVal) * 100)));
-                const { barClass, pillClass } = barColors(c, idx);
-                const barTitle = `${c.campus}: ${c.avgPct}% avg across ${c.lessons} lessons (${c.teachersObserved ?? 0} teachers)`;
-                return (
-                  <div
-                    key={c.campus}
-                    title={barTitle}
-                    className={`flex flex-col items-center ${
-                      needsScroll ? "w-[104px] shrink-0" : "w-full"
-                    }`}
-                  >
-                    <span
-                      className={`mb-1 rounded-md px-2 py-0.5 text-[11px] font-bold tabular-nums ${pillClass}`}
-                    >
-                      {isScore ? `${c.avgPct}%` : `${c.lessons}`}
-                    </span>
-                    <div className="h-40 w-full flex items-end justify-center">
-                      <div
-                        className={`w-8 sm:w-9 rounded-t-lg transition-[height] duration-300 ${barClass}`}
-                        style={{ height: `${heightPct}%` }}
-                      />
-                    </div>
-                    <div className="mt-2 flex flex-col items-center text-center px-1 min-h-[44px]">
-                      <span className="text-[11px] font-semibold leading-tight text-[#18153A] break-words">
-                        {c.campus}
-                      </span>
-                      <span className="mt-0.5 text-[10px] font-medium text-[#6E6B85] tabular-nums">
-                        {isScore ? `${c.lessons} obs` : `${c.avgPct}% avg`}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-4 text-[11px] font-semibold text-[#55536B]">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-[#8BBD42]" aria-hidden="true" />
+          Green (&ge;85%)
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-[#C9A227]" aria-hidden="true" />
+          Developing (50–84%)
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-[#C44536]" aria-hidden="true" />
+          Red Flag (&lt;50%)
+        </span>
       </div>
 
-      {needsScroll ? (
-        <div className="flex items-center gap-3 pt-2 border-t border-[#F0F1F7]">
-          <button
-            type="button"
-            aria-label="Scroll campuses left"
-            onClick={() => nudge(-1)}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#D4D6E4] bg-white text-[#1B1361] hover:bg-[#EEEDF7] focus-visible:outline-2 focus-visible:outline-[#C9A227]"
-          >
-            <ChevronLeft className="h-4 w-4" strokeWidth={2} />
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={scrollPct}
-            aria-label="Slide across campus bars"
-            onChange={(e) => scrubTo(Number(e.target.value))}
-            className="h-1.5 flex-1 cursor-pointer accent-[#1B1361]"
-          />
-          <button
-            type="button"
-            aria-label="Scroll campuses right"
-            onClick={() => nudge(1)}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#D4D6E4] bg-white text-[#1B1361] hover:bg-[#EEEDF7] focus-visible:outline-2 focus-visible:outline-[#C9A227]"
-          >
-            <ChevronRight className="h-4 w-4" strokeWidth={2} />
-          </button>
-          <span className="text-[11px] font-medium text-[#55536B] tabular-nums shrink-0">
-            {data.length} units
-          </span>
-        </div>
-      ) : null}
+      <div
+        className={`grid gap-x-7 gap-y-3.5 ${
+          data.length > 5 ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1"
+        }`}
+      >
+        {data.map((c) => {
+          const widthPct = isScore
+            ? Math.max(4, Math.min(100, Math.round(c.avgPct)))
+            : Math.max(4, Math.min(100, Math.round((c.lessons / maxLessons) * 100)));
+          const { barBg, pillClass } = bandStyle(c.avgPct);
+          const barTitle = `${c.campus}: ${c.avgPct}% avg across ${c.lessons} lesson(s)`;
+
+          return (
+            <div key={c.campus} title={barTitle} className="space-y-1.5">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-semibold text-[#18153A] leading-snug truncate">
+                  {c.campus}
+                </span>
+                <span
+                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${pillClass}`}
+                >
+                  {isScore ? `${c.avgPct}% · ${c.lessons} obs` : `${c.lessons} obs · ${c.avgPct}%`}
+                </span>
+              </div>
+              <div className="relative h-2.5 w-full rounded-full bg-[#ECEEF6] overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-[width] duration-300 ${barBg}`}
+                  style={{ width: `${widthPct}%` }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -18,6 +18,7 @@ import {
   teachingTrackLabel,
   todayNairobiIso,
 } from "@/lib/qa/rules";
+import { buildAcademicTermCatalog, resolveTermSelection } from "@/lib/qa/terms";
 
 const TeacherActionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -67,6 +68,7 @@ export async function GET(request: NextRequest) {
   const q = (sp.get("q") || "").trim().toLowerCase();
   const campus = (sp.get("campus") || "").trim();
   const status = (sp.get("status") || "").trim();
+  const requestedTerm = (sp.get("term") || "").trim();
   const page = Math.max(1, Number(sp.get("page") || "1") || 1);
   const limitParam = Number(sp.get("limit") || "0");
   const limit = limitParam > 0 ? Math.min(200, Math.max(10, limitParam)) : 0;
@@ -118,8 +120,20 @@ export async function GET(request: NextRequest) {
     else obsByTeacherKey.set(k, [o]);
   }
 
+  const today = todayNairobiIso();
+  const termCatalog = buildAcademicTermCatalog(settings.academic_calendar, today);
+  const resolvedTerm = resolveTermSelection(termCatalog, requestedTerm || "current");
+  const termObs = resolvedTerm.from
+    ? allObs.filter(
+        (o) =>
+          Boolean(o.observedDate) &&
+          o.observedDate! >= resolvedTerm.from! &&
+          (!resolvedTerm.to || o.observedDate! <= resolvedTerm.to)
+      )
+    : allObs;
+
   const watchRows = computeWatchList(
-    allObs
+    termObs
       .filter((o) => o.teacherName && o.observedDate && typeof o.percentage === "number")
       .map((o) => ({
         teacherName: o.teacherName!,
@@ -208,6 +222,12 @@ export async function GET(request: NextRequest) {
     total,
     page,
     totalPages,
+    term: {
+      selectedId: resolvedTerm.selectedId,
+      defaultTermId: termCatalog.defaultTermId,
+      label: resolvedTerm.label,
+      options: termCatalog.options,
+    },
   });
 }
 

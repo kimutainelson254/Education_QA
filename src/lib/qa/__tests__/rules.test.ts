@@ -793,12 +793,13 @@ test("academic year and semester term catalog resolves active terms cleanly", ()
   assert.equal(years[0].label, "2026/2027");
   assert.equal(years[0].semesters.length, 2);
 
-  // During Dec break before Jan 3 opening, stays on Semester 1 until Jan 3 arrives
+  // After Semester 1 ends (Dec 15), Dec 30 / Jan 1 transition automatically prepares Semester 2
+  // so old Semester 1 Watch List flags do not carry into the upcoming term
   const decBreakCat = buildAcademicTermCatalog(legacyCal, "2026-12-30");
-  assert.equal(decBreakCat.activeSemester?.semester.name, "Semester 1");
+  assert.equal(decBreakCat.activeSemester?.semester.name, "Semester 2");
   const decResolved = resolveTermSelection(decBreakCat, "current");
-  assert.equal(decResolved.from, "2026-08-01");
-  assert.equal(decResolved.to, "2026-12-15");
+  assert.equal(decResolved.from, "2027-01-03");
+  assert.equal(decResolved.to, "2027-06-15");
 
   // Once 2027-01-03 arrives, switches automatically to Semester 2
   const sem2Cat = buildAcademicTermCatalog(legacyCal, "2027-01-03");

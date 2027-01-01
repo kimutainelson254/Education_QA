@@ -19,6 +19,7 @@ import {
 import { EmptyState, InfoTip, SkeletonCard, StatusBadge, UxErrorBanner } from "./ui/feedback";
 
 import type { TeachingTrack } from "@/lib/qa/rules";
+import type { TermFilterOption } from "@/lib/qa/terms";
 
 interface TeacherRow {
   id: string;
@@ -45,6 +46,10 @@ export function TeachersWorkspace() {
 
   const [q, setQ] = useState("");
   const [campusFilter, setCampusFilter] = useState("");
+  const [termFilter, setTermFilter] = useState("current");
+  const [termOptions, setTermOptions] = useState<TermFilterOption[]>([]);
+  const [defaultTermId, setDefaultTermId] = useState("current");
+  const [termLabel, setTermLabel] = useState("");
   const [statusFilter, setStatusFilter] = useState<"Active" | "Left" | "Watch" | "All">("Active");
 
   // Add / Transfer / Merge controls
@@ -65,12 +70,19 @@ export function TeachersWorkspace() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/people/teachers");
+      const qs = termFilter ? `?term=${encodeURIComponent(termFilter)}` : "";
+      const res = await fetch(`/api/people/teachers${qs}`);
       const json = (await res.json()) as {
         canEdit?: boolean;
         campuses?: Array<{ name: string; sections: string[] }>;
         sections?: string[];
         teachers?: TeacherRow[];
+        term?: {
+          selectedId: string;
+          defaultTermId: string;
+          label: string;
+          options: TermFilterOption[];
+        };
         error?: string;
       };
       if (!res.ok) throw new Error(json.error || "Could not load teacher roster.");
@@ -78,12 +90,17 @@ export function TeachersWorkspace() {
       setCampuses(json.campuses || []);
       setSections(json.sections || []);
       setTeachers(json.teachers || []);
+      if (json.term) {
+        setTermOptions(json.term.options || []);
+        setDefaultTermId(json.term.defaultTermId || "current");
+        setTermLabel(json.term.label || "");
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not load teacher roster.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [termFilter]);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -144,6 +161,7 @@ export function TeachersWorkspace() {
           <p className="text-sm text-[#55536B]">
             {teachers.filter((t) => t.status === "Active").length} active teachers ·{" "}
             {teachers.filter((t) => t.onWatchList).length} on Watch List
+            {termLabel ? ` (${termLabel})` : ""}
           </p>
         </div>
 
@@ -382,6 +400,20 @@ export function TeachersWorkspace() {
             className="w-full rounded-xl border border-[#D4D6E4] pl-9 pr-3 py-2"
           />
         </div>
+        {termOptions.length > 0 ? (
+          <select
+            aria-label="Filter Watch List by academic term or year"
+            value={termFilter === "current" ? defaultTermId : termFilter}
+            onChange={(e) => setTermFilter(e.target.value)}
+            className="rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 font-semibold text-[#1B1361]"
+          >
+            {termOptions.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}{opt.isCurrent ? " · Current" : ""}
+              </option>
+            ))}
+          </select>
+        ) : null}
         <select
           value={campusFilter}
           onChange={(e) => setCampusFilter(e.target.value)}

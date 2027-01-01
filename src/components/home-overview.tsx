@@ -639,7 +639,7 @@ export function HomeOverview({
                 <h2 className="font-serif text-base font-bold text-[#1B1361]">
                   Campus performance comparison
                 </h2>
-                <InfoTip text="Shows campuses with horizontal labels and a slider to browse remaining units. New Hargeisa is split into its 3 units and Badacas into Boys & Girls Secondary." />
+                <InfoTip text="Shows every campus unit with horizontal Red, Amber and Green bars matching the Quality Bands. New Hargeisa is split into its 3 units and Badacas into Boys & Girls Secondary." />
               </div>
               <div className="inline-flex rounded-xl border border-[#E4E6F0] bg-[#F6F7FB] p-0.5 text-xs font-semibold">
                 <button
