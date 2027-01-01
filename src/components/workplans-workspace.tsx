@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   Calendar,
   CalendarPlus,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Download,
   FileImage,
   MapPin,
   Pencil,
@@ -14,6 +16,7 @@ import {
   Printer,
   RefreshCw,
   Sparkles,
+  Trash2,
   Upload,
   X,
 } from "lucide-react";
@@ -105,11 +108,21 @@ export function WorkplansWorkspace() {
   const [buildMonth, setBuildMonth] = useState("");
   const [actStart, setActStart] = useState("");
   const [actEnd, setActEnd] = useState("");
-  const [actType, setActType] = useState("revision");
+  const [actType, setActType] = useState("no_obs_campus");
   const [actLabel, setActLabel] = useState("");
   const [activities, setActivities] = useState<
     Array<{ startDate: string; endDate: string; activityType: string; label: string }>
   >([]);
+  const [clearMonthOpen, setClearMonthOpen] = useState(false);
+  const [clearIncludeManual, setClearIncludeManual] = useState(false);
+  const [monthlyPrintData, setMonthlyPrintData] = useState<{
+    month: string;
+    days: string[];
+    rows: WorkplanRow[];
+    closedDays: Record<string, string>;
+    partialDays: Record<string, string>;
+    activities: Array<{ startDate: string; endDate: string; activityType: string; label: string }>;
+  } | null>(null);
 
   // Tab 3: Upload workplan (PDF, Image, or Word)
   const [uploadFile, setUploadFile] = useState<File | null>(null);
@@ -189,7 +202,10 @@ export function WorkplansWorkspace() {
   );
 
   useEffect(() => {
-    void load();
+    const t = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => window.clearTimeout(t);
   }, [load]);
 
   // Index schedule rows cleanly by officer key (email or normalized name) -> workDate -> WorkplanRow
@@ -311,6 +327,172 @@ export function WorkplansWorkspace() {
     }
   }
 
+  async function clearMonthPlan() {
+    const targetMonth = buildMonth || month;
+    if (!targetMonth) return;
+    setBusy(true);
+    setNotice("");
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/workplans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "clear_month",
+          month: targetMonth,
+          includeManual: clearIncludeManual,
+        }),
+      });
+      const json = (await res.json()) as { message?: string; error?: string };
+      if (!res.ok) throw new Error(json.error || "Could not clear monthly workplan.");
+      setClearMonthOpen(false);
+      setClearIncludeManual(false);
+      setActivities([]);
+      setNotice(json.message || `Cleared schedule for ${targetMonth}.`);
+      setPrepareOpen(false);
+      await load(weekStart);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not clear monthly workplan.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function fillFirstWeekPreset() {
+    const ym = buildMonth || month;
+    if (!/^\d{4}-\d{2}$/.test(ym)) return;
+    const firstIso = `${ym}-01`;
+    const firstDow = new Date(`${firstIso}T00:00:00Z`).getUTCDay();
+    // Skip Fri (5) & Thu (4) if month opens on weekend; start on first Sat..Wed
+    let startOffset = 0;
+    if (firstDow === 4) startOffset = 2; // Thu -> Sat
+    else if (firstDow === 5) startOffset = 1; // Fri -> Sat
+    const startDate = addDaysLocal(firstIso, startOffset);
+    // Find the Wednesday ending that first active week
+    let endDate = startDate;
+    for (let i = 0; i < 6; i++) {
+      const cand = addDaysLocal(startDate, i);
+      if (new Date(`${cand}T00:00:00Z`).getUTCDay() === 3) {
+        endDate = cand;
+        break;
+      }
+      endDate = cand;
+    }
+    setActStart(startDate);
+    setActEnd(endDate);
+    if (!actLabel.trim()) setActLabel("Week 1 Orientation & Planning");
+    if (actType !== "no_obs_campus" && actType !== "no_obs_office") {
+      setActType("no_obs_campus");
+    }
+  }
+
+  async function downloadMonthlyWorkplan(format: "pdf" | "csv") {
+    const targetMonth = buildMonth || month;
+    if (!/^\d{4}-\d{2}$/.test(targetMonth)) return;
+    setBusy(true);
+    setErrorMsg("");
+    try {
+      const res = await fetch(
+        `/api/workplans?mode=month&month=${encodeURIComponent(targetMonth)}`
+      );
+      const json = (await res.json()) as {
+        month?: string;
+        days?: string[];
+        rows?: WorkplanRow[];
+        closedDays?: Record<string, string>;
+        partialDays?: Record<string, string>;
+        activities?: Array<{ startDate: string; endDate: string; activityType: string; label: string }>;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(json.error || "Could not load monthly workplan.");
+      const mDays = json.days || [];
+      const mRows = json.rows || [];
+      const mClosed = json.closedDays || {};
+      const mPartial = json.partialDays || {};
+      const mActs = json.activities || [];
+
+      if (format === "csv") {
+        const header = [
+          "Date",
+          "Day",
+          "Officer",
+          "Campus / Location",
+          "Section",
+          "Status / Notes",
+          "Source",
+        ];
+        const rowByDate = new Map<string, WorkplanRow[]>();
+        for (const r of mRows) {
+          if (!r.workDate) continue;
+          const list = rowByDate.get(r.workDate) || [];
+          list.push(r);
+          rowByDate.set(r.workDate, list);
+        }
+        const esc = (v: string) => `"${String(v || "").replace(/"/g, '""')}"`;
+        const lines = [header.map(esc).join(",")];
+        for (const dIso of mDays) {
+          const dayRows = rowByDate.get(dIso) || [];
+          const act = mActs.find((a) => dIso >= a.startDate && dIso <= a.endDate);
+          if (dayRows.length === 0) {
+            lines.push(
+              [
+                formatDateDMY(dIso),
+                shortDayName(dIso),
+                "",
+                mClosed[dIso] ? "Closed" : "Unscheduled",
+                "",
+                mClosed[dIso] || mPartial[dIso] || act?.label || "",
+                "",
+              ]
+                .map(esc)
+                .join(",")
+            );
+          } else {
+            for (const r of dayRows) {
+              lines.push(
+                [
+                  formatDateDMY(dIso),
+                  shortDayName(dIso),
+                  r.officerName || "",
+                  r.campus || r.location || "",
+                  r.sectionVisited || "",
+                  r.focusNotes || mPartial[dIso] || "",
+                  r.source || "",
+                ]
+                  .map(esc)
+                  .join(",")
+              );
+            }
+          }
+        }
+        const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `ELM QA Monthly Workplan ${targetMonth}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+      } else {
+        flushSync(() => {
+          setMonthlyPrintData({
+            month: targetMonth,
+            days: mDays,
+            rows: mRows,
+            closedDays: mClosed,
+            partialDays: mPartial,
+            activities: mActs,
+          });
+        });
+        printWithTitle(`ELM QA Monthly Workplan ${targetMonth}`, "landscape");
+        window.setTimeout(() => setMonthlyPrintData(null), 500);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not export monthly workplan.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function uploadWorkplanFile(e: React.FormEvent) {
     e.preventDefault();
     if (!uploadFile) {
@@ -368,14 +550,83 @@ export function WorkplansWorkspace() {
 
       {/* Official ELM International Schools Letterhead (PDF / Print export only) */}
       <PrintLetterhead
-        title="Weekly Workplans & Team Schedule"
+        title={
+          monthlyPrintData
+            ? `Monthly QA Workplan (${monthlyPrintData.month})`
+            : "Weekly Workplans & Team Schedule"
+        }
         subtitle={
-          weekStart && weekEnd
-            ? `Week: Sat ${formatDateDMY(weekStart)} – Thu ${formatDateDMY(weekEnd)}`
-            : undefined
+          monthlyPrintData
+            ? "Full-month Sat–Thu observation and QA operations schedule"
+            : weekStart && weekEnd
+              ? `Week: Sat ${formatDateDMY(weekStart)} – Thu ${formatDateDMY(weekEnd)}`
+              : undefined
         }
         meta={today ? `Printed ${formatDateDMY(today)}` : undefined}
       />
+
+      {monthlyPrintData ? (
+        <div className="hidden print:block space-y-4">
+          {monthlyPrintData.activities.length > 0 ? (
+            <div className="rounded-lg border border-[#D4D6E4] p-2.5 text-[11px]">
+              <strong>Month activities:</strong>{" "}
+              {monthlyPrintData.activities
+                .map(
+                  (a) =>
+                    `${a.label} (${formatDateDMY(a.startDate)} – ${formatDateDMY(a.endDate)})`
+                )
+                .join(" · ")}
+            </div>
+          ) : null}
+          <table className="w-full border-collapse text-[11px]">
+            <thead>
+              <tr className="border-b-2 border-[#1B1361] bg-[#FAFBFD] text-left text-[#1B1361]">
+                <th className="p-2">Date</th>
+                <th className="p-2">Day</th>
+                <th className="p-2">Officer</th>
+                <th className="p-2">Campus / Location</th>
+                <th className="p-2">Section</th>
+                <th className="p-2">Focus / Notes</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E4E6F0]">
+              {monthlyPrintData.days
+                .filter((dIso) => new Date(`${dIso}T00:00:00Z`).getUTCDay() !== 5)
+                .map((dIso) => {
+                  const dayRows = monthlyPrintData.rows.filter((r) => r.workDate === dIso);
+                  const closedNote = monthlyPrintData.closedDays[dIso];
+                  const partialNote = monthlyPrintData.partialDays[dIso];
+                  if (dayRows.length === 0) {
+                    return (
+                      <tr key={dIso} className={closedNote ? "bg-[#F3F5FA]" : ""}>
+                        <td className="p-2 tabular-nums font-semibold">{formatDateDMY(dIso)}</td>
+                        <td className="p-2">{shortDayName(dIso)}</td>
+                        <td className="p-2 text-[#55536B]">—</td>
+                        <td className="p-2 font-semibold text-[#55536B]">
+                          {closedNote ? "Closed" : "Unscheduled"}
+                        </td>
+                        <td className="p-2">—</td>
+                        <td className="p-2 text-[#55536B]">{closedNote || partialNote || ""}</td>
+                      </tr>
+                    );
+                  }
+                  return dayRows.map((r, idx) => (
+                    <tr key={`${dIso}-${idx}`}>
+                      <td className="p-2 tabular-nums font-semibold">{formatDateDMY(dIso)}</td>
+                      <td className="p-2">{shortDayName(dIso)}</td>
+                      <td className="p-2 font-semibold">{r.officerName || ""}</td>
+                      <td className="p-2 font-bold text-[#1B1361]">
+                        {r.campus || r.location || ""}
+                      </td>
+                      <td className="p-2">{r.sectionVisited || ""}</td>
+                      <td className="p-2">{r.focusNotes || partialNote || ""}</td>
+                    </tr>
+                  ));
+                })}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
 
       {/* Header & Primary Action Bar */}
       <div className="no-print flex flex-wrap items-center justify-between gap-4">
@@ -432,12 +683,27 @@ export function WorkplansWorkspace() {
 
           <button
             type="button"
-            onClick={() => printWithTitle(workplanPdfName, "landscape")}
+            onClick={() => {
+              setMonthlyPrintData(null);
+              printWithTitle(workplanPdfName, "landscape");
+            }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
           >
             <Printer className="h-3.5 w-3.5" strokeWidth={1.75} />
-            Download PDF
+            Week PDF
           </button>
+
+          {canBuild ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void downloadMonthlyWorkplan("pdf")}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Month PDF
+            </button>
+          ) : null}
 
           <button
             type="button"
@@ -538,7 +804,7 @@ export function WorkplansWorkspace() {
           description="Click Prepare Workplan above to schedule days or build your monthly plan."
         />
       ) : (
-        <div className="print-scroll-visible overflow-x-auto rounded-2xl border border-[#E4E6F0] bg-white shadow-sm print:rounded-none print:shadow-none">
+        <div className={`print-scroll-visible overflow-x-auto rounded-2xl border border-[#E4E6F0] bg-white shadow-sm print:rounded-none print:shadow-none ${monthlyPrintData ? "print:hidden" : ""}`}>
           <table className="print-table-fit w-full min-w-[780px] lg:min-w-0 text-xs print:text-[12px] border-collapse">
             <thead>
               <tr className="border-b border-[#E4E6F0] bg-[#FAFBFD] text-left">
@@ -989,9 +1255,18 @@ export function WorkplansWorkspace() {
                   </div>
 
                   <div className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-4 space-y-3">
-                    <p className="font-semibold text-[#1B1361]">
-                      Special semester activities &amp; school closures
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-semibold text-[#1B1361]">
+                        Special semester activities, no-observation weeks &amp; closures
+                      </p>
+                      <button
+                        type="button"
+                        onClick={fillFirstWeekPreset}
+                        className="rounded-lg border border-[#C9A227] bg-[#FDF8E7] px-2.5 py-1 text-[11px] font-bold text-[#1B1361] hover:bg-[#FAF0CD]"
+                      >
+                        Skip observations in Week 1
+                      </button>
+                    </div>
                     <div className="grid gap-2 sm:grid-cols-4">
                       <label className="space-y-1">
                         <span className="text-[11px] text-[#55536B]">Start date</span>
@@ -1018,6 +1293,8 @@ export function WorkplansWorkspace() {
                           onChange={(e) => setActType(e.target.value)}
                           className="w-full rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-1.5"
                         >
+                          <option value="no_obs_campus">No observations · Campus checks</option>
+                          <option value="no_obs_office">No observations · Main Office</option>
                           <option value="revision">Revision</option>
                           <option value="mid_exams">Mid-semester exams</option>
                           <option value="end_exams">End-of-semester exams</option>
@@ -1050,54 +1327,140 @@ export function WorkplansWorkspace() {
                     </div>
                     <input
                       type="text"
-                      placeholder="Activity label (e.g. End-of-semester exams)"
+                      placeholder="Activity label (e.g. Week 1 Orientation or End-of-semester exams)"
                       value={actLabel}
                       onChange={(e) => setActLabel(e.target.value)}
                       className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-1.5"
                     />
+                    <p className="text-[11px] text-[#55536B]">
+                      Tip: You can add mixed date ranges in the same week (for example, Sat–Mon at Campus checks and Tue–Wed at Main Office). Both No-observation options pause lesson observation targets automatically while keeping daily reporting open.
+                    </p>
                     {activities.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5 pt-1">
-                        {activities.map((a, idx) => (
-                          <span
-                            key={idx}
-                            className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#D4D6E4] px-3 py-1"
-                          >
-                            <span>
-                              {a.label} ({formatDateDMY(a.startDate)} – {formatDateDMY(a.endDate)})
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`Remove ${a.label}`}
-                              onClick={() =>
-                                setActivities((prev) => prev.filter((_, i) => i !== idx))
-                              }
-                              className="text-[#B42318] font-bold hover:opacity-75"
+                        {activities.map((a, idx) => {
+                          const typeBadge =
+                            a.activityType === "no_obs_campus"
+                              ? "Campus · No obs"
+                              : a.activityType === "no_obs_office"
+                                ? "Office · No obs"
+                                : a.activityType === "closed"
+                                  ? "Closed"
+                                  : a.activityType === "office"
+                                    ? "Office"
+                                    : a.activityType;
+                          return (
+                            <span
+                              key={idx}
+                              className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#D4D6E4] px-3 py-1"
                             >
-                              ×
-                            </button>
-                          </span>
-                        ))}
+                              <span className="rounded bg-[#EEEDF7] px-1.5 py-0.5 text-[10px] font-bold text-[#1B1361]">
+                                {typeBadge}
+                              </span>
+                              <span>
+                                {a.label} ({formatDateDMY(a.startDate)} – {formatDateDMY(a.endDate)})
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`Remove ${a.label}`}
+                                onClick={() =>
+                                  setActivities((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                                className="text-[#B42318] font-bold hover:opacity-75"
+                              >
+                                ×
+                              </button>
+                            </span>
+                          );
+                        })}
                       </div>
                     ) : null}
                   </div>
 
-                  <div className="flex justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setPrepareOpen(false)}
-                      className="rounded-xl border border-[#D4D6E4] px-4 py-2 font-semibold text-[#55536B]"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void generateMonthPlan()}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#8BBD42] px-5 py-2 font-extrabold text-[#24400A] disabled:opacity-50"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      {busy ? "Generating..." : "Generate Sat–Wed monthly schedule"}
-                    </button>
+                  {clearMonthOpen ? (
+                    <div className="rounded-xl border border-[#F1B7B1] bg-[#FDECEA] p-4 space-y-3">
+                      <p className="font-bold text-[#B42318]">
+                        Clear scheduled workplan for {buildMonth || month}?
+                      </p>
+                      <label className="flex items-start gap-2 text-xs text-[#18153A] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={clearIncludeManual}
+                          onChange={(e) => setClearIncludeManual(e.target.checked)}
+                          className="mt-0.5 accent-[#B42318]"
+                        />
+                        <span>
+                          Also clear manually edited schedule rows for this month (uploaded workplan documents are always preserved).
+                        </span>
+                      </label>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setClearMonthOpen(false)}
+                          className="rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-1.5 font-semibold text-[#55536B]"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void clearMonthPlan()}
+                          className="rounded-xl bg-[#B42318] px-4 py-1.5 font-bold text-white disabled:opacity-50"
+                        >
+                          {busy ? "Clearing..." : "Confirm clear month"}
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setClearMonthOpen(true)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#F1B7B1] bg-[#FDECEA] px-3.5 py-2 font-bold text-[#B42318] hover:bg-[#FADBD8] disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        Clear month
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void downloadMonthlyWorkplan("pdf")}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 font-bold text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
+                      >
+                        <Printer className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        Month PDF
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void downloadMonthlyWorkplan("csv")}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4D6E4] bg-white px-3.5 py-2 font-bold text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
+                      >
+                        <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        Month CSV
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPrepareOpen(false)}
+                        className="rounded-xl border border-[#D4D6E4] px-4 py-2 font-semibold text-[#55536B]"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void generateMonthPlan()}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#8BBD42] px-5 py-2 font-extrabold text-[#24400A] disabled:opacity-50"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        {busy ? "Generating..." : "Generate Sat–Wed monthly schedule"}
+                      </button>
+                    </div>
                   </div>
                 </div>
               ) : (

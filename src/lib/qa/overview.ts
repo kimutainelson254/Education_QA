@@ -1,4 +1,4 @@
-import { desc, eq, gte } from "drizzle-orm";
+import { desc, eq, gte, or } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   actionItems,
@@ -9,6 +9,7 @@ import {
   teachers,
   users,
   weeklyReports,
+  workplanMonthActivities,
 } from "@/db/schema";
 import { isSchoolLeaderRole } from "@/lib/settings/defaults";
 import type { SessionUser } from "@/lib/auth/session";
@@ -157,6 +158,8 @@ export interface HomeOverviewData {
     schoolDaysInWeek: number;
     holidaysInWeek: number;
     isSchoolDayToday: boolean;
+    observationsPausedToday?: boolean;
+    pauseReason?: string | null;
   };
   calendarSummary: {
     todayIso: string;
@@ -257,6 +260,7 @@ export async function getHomeOverviewData(
     myWeekly,
     myMonthly,
     allAnalyst,
+    weekMonthActs,
   ] = await Promise.all([
     getAllSettings(d1),
     db
@@ -339,6 +343,20 @@ export async function getHomeOverviewData(
       .from(analystReports)
       .orderBy(desc(analystReports.uploadedAt))
       .limit(24),
+    db
+      .select({
+        startDate: workplanMonthActivities.startDate,
+        endDate: workplanMonthActivities.endDate,
+        activityType: workplanMonthActivities.activityType,
+        label: workplanMonthActivities.label,
+      })
+      .from(workplanMonthActivities)
+      .where(
+        or(
+          eq(workplanMonthActivities.month, wsToday.slice(0, 7)),
+          eq(workplanMonthActivities.month, weToday.slice(0, 7))
+        )
+      ),
   ]);
 
   const thresholds = settings.thresholds;
@@ -680,6 +698,7 @@ export async function getHomeOverviewData(
     weekStart: wsToday,
     calendar: cal,
     targetSections: myTargetSections,
+    activities: weekMonthActs,
   });
 
   const userSectionMap = new Map<string, string>(
@@ -813,6 +832,8 @@ export async function getHomeOverviewData(
       schoolDaysInWeek: myAdjTargets.schoolDaysInWeek,
       holidaysInWeek: myAdjTargets.holidaysInWeek,
       isSchoolDayToday: myAdjTargets.isSchoolDayToday,
+      observationsPausedToday: myAdjTargets.observationsPausedToday,
+      pauseReason: myAdjTargets.pauseReason,
     },
     calendarSummary: (() => {
       const nextSem = termCatalog.options.find(

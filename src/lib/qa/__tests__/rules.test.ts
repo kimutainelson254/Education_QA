@@ -835,3 +835,42 @@ test("academic year and semester term catalog resolves active terms cleanly", ()
   assert.equal(resolveAcademicLabelForDate(multiCal, "2027-02-10"), "2026/2027 · Semester 2");
   assert.equal(resolveAcademicLabelForDate(multiCal, "2027-10-01"), "2027/2028 · Semester 1");
 });
+
+test("workplan no-observation activities pause weekly and daily observation targets while school remains open", () => {
+  const cal = {
+    term2Start: "2027-01-03",
+    term2End: "2027-06-15",
+    holidays: [],
+    holidayRanges: [],
+  };
+  const acts = [
+    {
+      startDate: "2027-01-03",
+      endDate: "2027-01-04",
+      activityType: "no_obs_campus",
+      label: "Week 1 Campus Settling",
+    },
+    {
+      startDate: "2027-01-05",
+      endDate: "2027-01-06",
+      activityType: "no_obs_office",
+      label: "Week 1 Office Planning",
+    },
+  ];
+
+  // Week starting Sat 2027-01-02 has 4 open school days (Jan 3, 4, 5, 6), all paused for observations
+  const pausedWeek = computeAdjustedTargets({
+    dailyTarget: 3,
+    todayIso: "2027-01-03",
+    weekStart: "2027-01-02",
+    calendar: cal,
+    activities: acts,
+  });
+  assert.equal(pausedWeek.weeklyTarget, 0);
+  assert.equal(pausedWeek.dailyTargetToday, 0);
+  assert.equal(pausedWeek.observationsPausedToday, true);
+  assert.equal(pausedWeek.pausedDaysInWeek, 4);
+  assert.equal(pausedWeek.pauseReason, "Week 1 Campus Settling");
+  // Reporting calendar stays open on 2027-01-03 even though observations are paused
+  assert.equal(isSchoolDay("2027-01-03", [], cal), true);
+});

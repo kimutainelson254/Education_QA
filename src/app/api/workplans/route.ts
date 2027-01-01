@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, gte, like, lte } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { actionItems, storedFileChunks, storedFiles, users, workplanMonthActivities, workplans } from "@/db/schema";
@@ -87,12 +87,27 @@ const GenerateMonthSchema = z.object({
       z.object({
         startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-        activityType: z.enum(["revision", "mid_exams", "end_exams", "closed", "office", "other"]),
+        activityType: z.enum([
+          "revision",
+          "mid_exams",
+          "end_exams",
+          "closed",
+          "office",
+          "no_obs_campus",
+          "no_obs_office",
+          "other",
+        ]),
         label: z.string().trim().min(1).max(120),
       })
     )
     .optional()
     .default([]),
+});
+
+const ClearMonthSchema = z.object({
+  action: z.literal("clear_month"),
+  month: z.string().regex(/^\d{4}-\d{2}$/),
+  includeManual: z.boolean().optional().default(false),
 });
 
 export async function GET(request: NextRequest) {
@@ -102,16 +117,38 @@ export async function GET(request: NextRequest) {
 
   const today = todayNairobiIso();
   const sp = request.nextUrl.searchParams;
+  const reqMonth = (sp.get("month") || "").trim();
+  const mode = (sp.get("mode") || "").trim();
   const reqWs = sp.get("weekStart");
   const ws = weekStartFor(reqWs && /^\d{4}-\d{2}-\d{2}$/.test(reqWs) ? reqWs : today);
   const thu = addDaysIso(ws, 5);
-  const days = eachDayIso(ws, thu);
-  const month = ws.slice(0, 7);
+  const month =
+    mode === "month" && /^\d{4}-\d{2}$/.test(reqMonth) ? reqMonth : ws.slice(0, 7);
+
+  const days = (() => {
+    if (mode === "month") {
+      const [y, m] = month.split("-").map(Number);
+      const nextYm = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+      const lastDay = addDaysIso(`${nextYm}-01`, -1);
+      return eachDayIso(`${month}-01`, lastDay, 35);
+    }
+    return eachDayIso(ws, thu);
+  })();
 
   const db = getDb(env.DB);
-  const [{ values: settings }, allRows, activities, activeUsers] = await Promise.all([
+  const [{ values: settings }, scopedRows, activities, activeUsers] = await Promise.all([
     getAllSettings(env.DB),
-    db.select().from(workplans).orderBy(desc(workplans.workDate)),
+    mode === "month"
+      ? db
+          .select()
+          .from(workplans)
+          .where(like(workplans.workDate, `${month}-%`))
+          .orderBy(asc(workplans.workDate))
+      : db
+          .select()
+          .from(workplans)
+          .where(and(gte(workplans.workDate, ws), lte(workplans.workDate, thu)))
+          .orderBy(desc(workplans.workDate)),
     db.select().from(workplanMonthActivities).where(eq(workplanMonthActivities.month, month)),
     db
       .select({
@@ -125,7 +162,7 @@ export async function GET(request: NextRequest) {
       .where(eq(users.status, "Active")),
   ]);
 
-  const weekRows = allRows.filter((r) => Boolean(r.workDate && r.workDate >= ws && r.workDate <= thu));
+  const weekRows = scopedRows;
 
   const myEmailLow = auth.user.email.trim().toLowerCase();
   const officerMap = new Map<
@@ -548,7 +585,11 @@ export async function POST(request: NextRequest) {
         if ((act && act.activityType === "closed") || isClosedByCalendar(d.date)) {
           continue;
         }
-        if ((act && act.activityType === "office") || d.dow === 4) {
+        if (
+          (act && (act.activityType === "office" || act.activityType === "no_obs_office")) ||
+          d.dow === 4
+        ) {
+          const isNoObs = act?.activityType === "no_obs_office";
           generatedRows.push({
             workDate: d.date,
             dayName: d.dayName,
@@ -556,8 +597,10 @@ export async function POST(request: NextRequest) {
             campus: "Main Office",
             sectionVisited: "Office / Admin",
             focusNotes: act
-              ? `${act.label} — Office work, report compilation, and meetings.`
-              : "Office work, report compilation, and meetings.",
+              ? isNoObs
+                ? `${act.label}: Office planning & standards review (no lesson observations scheduled).`
+                : `${act.label}: Office work, report compilation and meetings.`
+              : "Office work, report compilation and meetings.",
           });
           continue;
         }
@@ -575,6 +618,7 @@ export async function POST(request: NextRequest) {
         vi++;
         prevLastLoc = pick.loc;
         const openN = openActCounts.get(pick.campus) || 0;
+        const isCampusNoObs = act?.activityType === "no_obs_campus";
         generatedRows.push({
           workDate: d.date,
           dayName: d.dayName,
@@ -582,7 +626,9 @@ export async function POST(request: NextRequest) {
           campus: pick.campus,
           sectionVisited: pick.section,
           focusNotes: act
-            ? `${act.label}: campus monitoring & QA support.`
+            ? isCampusNoObs
+              ? `${act.label}: Campus monitoring & support (no lesson observations scheduled).`
+              : `${act.label}: campus monitoring & QA support.`
             : openN > 0
               ? `Observe 3 lessons; follow up on ${openN} open action item(s).`
               : "Observe 3 lessons; routine QA checks.",
@@ -635,6 +681,71 @@ export async function POST(request: NextRequest) {
       ok: true,
       generatedDays: generatedRows.length,
       message: `Generated ${generatedRows.length} scheduled school days for ${month}.`,
+    });
+  }
+
+  if (action === "clear_month") {
+    if (!auth.perms.has("workplan.build") && auth.user.role !== "HOD") {
+      return NextResponse.json(
+        { error: "Only the Head of QA can clear a monthly schedule." },
+        { status: 403 }
+      );
+    }
+
+    const parsed = ClearMonthSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Choose a valid YYYY-MM month to clear." }, { status: 400 });
+    }
+    const { month, includeManual } = parsed.data;
+
+    const existingRows = await db
+      .select({ id: workplans.id, source: workplans.source, fileUrl: workplans.fileUrl })
+      .from(workplans)
+      .where(like(workplans.workDate, `${month}-%`));
+
+    const targetIds = existingRows
+      .filter((r) => {
+        if (r.fileUrl) return false; // Always preserve uploaded document rows
+        if (includeManual) return true;
+        return r.source === "Builder";
+      })
+      .map((r) => r.id);
+
+    for (const id of targetIds) {
+      await db.delete(workplans).where(eq(workplans.id, id));
+    }
+
+    const deletedActs = await db
+      .select({ id: workplanMonthActivities.id })
+      .from(workplanMonthActivities)
+      .where(eq(workplanMonthActivities.month, month));
+    if (deletedActs.length > 0) {
+      await db
+        .delete(workplanMonthActivities)
+        .where(eq(workplanMonthActivities.month, month));
+    }
+
+    await recordAudit(env.DB, {
+      actorUserId: auth.user.id,
+      actorEmail: auth.user.email,
+      action: "workplan_month_cleared",
+      entityType: "workplan",
+      entityId: month,
+      oldValue: {
+        clearedRows: targetIds.length,
+        clearedActivities: deletedActs.length,
+        includeManual,
+      },
+    });
+
+    const preservedUploaded = existingRows.filter((r) => Boolean(r.fileUrl)).length;
+    return NextResponse.json({
+      ok: true,
+      clearedRows: targetIds.length,
+      clearedActivities: deletedActs.length,
+      message: `Cleared ${targetIds.length} scheduled day(s) for ${month}${
+        preservedUploaded > 0 ? ` (${preservedUploaded} uploaded document row(s) kept safe)` : ""
+      }.`,
     });
   }
 

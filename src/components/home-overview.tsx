@@ -822,6 +822,8 @@ export function HomeOverview({
               schoolDaysInWeek={data.myWork.schoolDaysInWeek}
               holidaysInWeek={data.myWork.holidaysInWeek}
               isSchoolDayToday={data.myWork.isSchoolDayToday}
+              observationsPausedToday={data.myWork.observationsPausedToday}
+              pauseReason={data.myWork.pauseReason}
               weekStart={data.myWork.weekStart}
               weekEnd={data.myWork.weekEnd}
               actionHref="/observations?tab=rubric"

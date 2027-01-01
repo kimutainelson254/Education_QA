@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { observationDetails, observations, storedFileChunks, storedFiles, teachers } from "@/db/schema";
+import { observationDetails, observations, storedFileChunks, storedFiles, teachers, workplanMonthActivities } from "@/db/schema";
 import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
@@ -128,9 +128,13 @@ export async function GET(request: NextRequest) {
 
   const today = todayNairobiIso();
   const ws = weekStartFor(today);
+  const we = `${ws.slice(0, 4)}-${ws.slice(5, 7)}`;
+  const endWeekYm = new Date(`${ws}T00:00:00Z`);
+  endWeekYm.setUTCDate(endWeekYm.getUTCDate() + 4);
+  const weMonth = endWeekYm.toISOString().slice(0, 7);
   const myNameLow = auth.user.name.trim().toLowerCase();
 
-  const [{ values: settings }, myObsDates] = await Promise.all([
+  const [{ values: settings }, myObsDates, weekActs] = await Promise.all([
     getAllSettings(env.DB),
     db
       .select({ observedDate: observations.observedDate })
@@ -139,6 +143,20 @@ export async function GET(request: NextRequest) {
         and(
           sql`lower(trim(${observations.observerName})) = ${myNameLow}`,
           gte(observations.observedDate, ws)
+        )
+      ),
+    db
+      .select({
+        startDate: workplanMonthActivities.startDate,
+        endDate: workplanMonthActivities.endDate,
+        activityType: workplanMonthActivities.activityType,
+        label: workplanMonthActivities.label,
+      })
+      .from(workplanMonthActivities)
+      .where(
+        or(
+          eq(workplanMonthActivities.month, we),
+          eq(workplanMonthActivities.month, weMonth)
         )
       ),
   ]);
@@ -180,6 +198,7 @@ export async function GET(request: NextRequest) {
     weekStart: ws,
     calendar: settings.academic_calendar,
     targetSections,
+    activities: weekActs,
   });
   const lessonsToday = myObsDates.filter((r) => r.observedDate === today).length;
   const lessonsThisWeek = myObsDates.filter(
@@ -215,6 +234,8 @@ export async function GET(request: NextRequest) {
       schoolDaysInWeek: adj.schoolDaysInWeek,
       holidaysInWeek: adj.holidaysInWeek,
       isSchoolDayToday: adj.isSchoolDayToday,
+      observationsPausedToday: adj.observationsPausedToday,
+      pauseReason: adj.pauseReason,
       weekStart: adj.weekStart,
       weekEnd: adj.weekEnd,
     },

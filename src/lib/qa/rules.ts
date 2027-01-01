@@ -565,17 +565,20 @@ export interface AdjustedTargetsResult {
   fullWeekDays: number;
   schoolDaysInWeek: number;
   holidaysInWeek: number;
+  pausedDaysInWeek: number;
   isSchoolDayToday: boolean;
+  observationsPausedToday: boolean;
+  pauseReason: string | null;
   dailyTargetToday: number;
   weeklyTarget: number;
 }
 
 /**
- * Computes holiday-adjusted daily and weekly observation targets.
+ * Computes holiday-adjusted and workplan-paused daily and weekly observation targets.
  * A full school week (Sat..Wed) has 5 school days. Registered holidays, breaks,
- * or non-semester dates inside that week reduce the weekly target proportionally
- * (e.g. 2 holidays in the week reduces a 1/day Headteacher target from 5 to 3,
- * and a 3/day QUASO target from 15 to 9).
+ * non-semester dates, or workplan "no observations" activities reduce the weekly target
+ * proportionally (e.g. a 5-day Week 1 orientation reduces weekly target to 0 while
+ * leaving daily/weekly reporting active).
  */
 export function computeAdjustedTargets(params: {
   dailyTarget: number;
@@ -583,6 +586,7 @@ export function computeAdjustedTargets(params: {
   weekStart?: string;
   calendar?: AcademicCalendarInput;
   targetSections?: string[];
+  activities?: ClosedActivitySpan[];
 }): AdjustedTargetsResult {
   const perDayTarget = Math.max(0, Math.round(Number(params.dailyTarget || 0)));
   const todayIso = params.todayIso || todayNairobiIso();
@@ -590,28 +594,43 @@ export function computeAdjustedTargets(params: {
   const weekEnd = addDaysIso(weekStart, 4);
   const days = eachDayIso(weekStart, weekEnd, 7);
   const holidays = params.calendar?.holidays || [];
-  const schoolDaysInWeek = days.filter((d) =>
+  const acts = params.activities || [];
+
+  const openSchoolDays = days.filter((d) =>
     isSchoolDay(d, holidays, params.calendar, params.targetSections)
-  ).length;
+  );
+  const pausedSchoolDays = openSchoolDays.filter((d) =>
+    Boolean(isObservationPausedByActivity(d, acts))
+  );
+  const activeObsDays = openSchoolDays.length - pausedSchoolDays.length;
   const fullWeekDays = days.length || 5;
-  const holidaysInWeek = Math.max(0, fullWeekDays - schoolDaysInWeek);
-  const isSchoolDayToday = isSchoolDay(
+  const holidaysInWeek = Math.max(0, fullWeekDays - openSchoolDays.length);
+  const isOpenToday = isSchoolDay(
     todayIso,
     holidays,
     params.calendar,
     params.targetSections
   );
+  const pausedTodayAct = isOpenToday ? isObservationPausedByActivity(todayIso, acts) : null;
+  const firstPausedWeekAct = pausedSchoolDays
+    .map((d) => isObservationPausedByActivity(d, acts))
+    .find(Boolean);
+  const effectiveTodayActive = isOpenToday && !pausedTodayAct;
 
   return {
     perDayTarget,
     weekStart,
     weekEnd,
     fullWeekDays,
-    schoolDaysInWeek,
-    holidaysInWeek,
-    isSchoolDayToday,
-    dailyTargetToday: isSchoolDayToday ? perDayTarget : 0,
-    weeklyTarget: perDayTarget * schoolDaysInWeek,
+    schoolDaysInWeek: activeObsDays,
+    holidaysInWeek: holidaysInWeek + pausedSchoolDays.length,
+    pausedDaysInWeek: pausedSchoolDays.length,
+    isSchoolDayToday: effectiveTodayActive,
+    observationsPausedToday: Boolean(pausedTodayAct),
+    pauseReason:
+      (pausedTodayAct?.label || firstPausedWeekAct?.label || "").trim() || null,
+    dailyTargetToday: effectiveTodayActive ? perDayTarget : 0,
+    weeklyTarget: perDayTarget * activeObsDays,
   };
 }
 
@@ -888,6 +907,26 @@ export function isClosedByWorkplanActivity(
   for (const a of closedActivities) {
     if (
       a.activityType === "closed" &&
+      a.startDate &&
+      a.endDate &&
+      iso >= a.startDate &&
+      iso <= a.endDate
+    ) {
+      return a;
+    }
+  }
+  return null;
+}
+
+export function isObservationPausedByActivity(
+  iso: string,
+  activities: ClosedActivitySpan[] = []
+): ClosedActivitySpan | null {
+  for (const a of activities) {
+    if (
+      (a.activityType === "closed" ||
+        a.activityType === "no_obs_campus" ||
+        a.activityType === "no_obs_office") &&
       a.startDate &&
       a.endDate &&
       iso >= a.startDate &&

@@ -14,6 +14,8 @@ export interface TargetProgressProps {
   schoolDaysInWeek: number;
   holidaysInWeek: number;
   isSchoolDayToday: boolean;
+  observationsPausedToday?: boolean;
+  pauseReason?: string | null;
   weekStart: string;
   weekEnd: string;
   actionHref?: string;
@@ -34,6 +36,8 @@ export function TargetProgressBanner({
   schoolDaysInWeek,
   holidaysInWeek,
   isSchoolDayToday,
+  observationsPausedToday = false,
+  pauseReason = null,
   weekStart,
   weekEnd,
   actionHref,
@@ -132,11 +136,13 @@ export function TargetProgressBanner({
               <span>Today&apos;s target</span>
             </p>
             <p className="text-[11px] text-[#55536B] leading-snug">
-              {!isSchoolDayToday
-                ? "Non-school day: no observations due today."
-                : dailyMet
-                  ? `Well done: ${lessonsToday} lesson${lessonsToday === 1 ? "" : "s"} observed today.`
-                  : `${remainingToday} lesson${remainingToday === 1 ? "" : "s"} remaining today.`}
+              {observationsPausedToday
+                ? `Observations paused${pauseReason ? ` (${pauseReason})` : ""}.`
+                : !isSchoolDayToday
+                  ? "Non-school day: no observations due today."
+                  : dailyMet
+                    ? `Well done: ${lessonsToday} lesson${lessonsToday === 1 ? "" : "s"} observed today.`
+                    : `${remainingToday} lesson${remainingToday === 1 ? "" : "s"} remaining today.`}
             </p>
           </div>
           <span className="shrink-0 whitespace-nowrap font-serif text-base sm:text-lg font-bold tabular-nums text-[#1B1361]">
@@ -173,7 +179,9 @@ export function TargetProgressBanner({
           </div>
           <p className="text-[11px] text-[#55536B] leading-snug">
             {weeklyTarget === 0
-              ? "Holiday break week: weekly target paused at 0."
+              ? pauseReason
+                ? `Observations paused this week (${pauseReason}).`
+                : "Holiday break week: weekly target paused at 0."
               : weeklyMet
                 ? `Completed ${lessonsThisWeek} of ${weeklyTarget} observations this week.`
                 : `${remainingWeek} lesson${remainingWeek === 1 ? "" : "s"} left this week (${weeklyPct}%).`}

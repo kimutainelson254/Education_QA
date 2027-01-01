@@ -161,9 +161,7 @@ export function CampusSliderChart({
   if (data.length === 0) return null;
 
   const isScore = metric === "avgPct";
-  const maxVal = isScore
-    ? 100
-    : Math.max(1, ...data.map((d) => d.lessons));
+  const maxVal = isScore ? 100 : Math.max(1, ...data.map((d) => d.lessons));
   const needsScroll = data.length > 6;
 
   function syncScrollPct() {
@@ -180,7 +178,7 @@ export function CampusSliderChart({
   function nudge(dir: -1 | 1) {
     const el = scrollerRef.current;
     if (!el) return;
-    el.scrollBy({ left: dir * 280, behavior: "smooth" });
+    el.scrollBy({ left: dir * 310, behavior: "smooth" });
   }
 
   function scrubTo(pct: number) {
@@ -191,61 +189,149 @@ export function CampusSliderChart({
     setScrollPct(pct);
   }
 
+  function barColors(c: { avgPct: number }, idx: number): {
+    barClass: string;
+    pillClass: string;
+  } {
+    if (!isScore) {
+      return idx === 0
+        ? {
+            barClass: "bg-gradient-to-b from-[#8BBD42] to-[#6FA02A]",
+            pillClass: "bg-[#EEF6E2] text-[#24400A]",
+          }
+        : {
+            barClass: "bg-gradient-to-b from-[#1B1361] to-[#43389E]",
+            pillClass: "bg-[#EEEDF7] text-[#1B1361]",
+          };
+    }
+    if (c.avgPct >= 85) {
+      return {
+        barClass: "bg-gradient-to-b from-[#8BBD42] to-[#6FA02A]",
+        pillClass: "bg-[#EEF6E2] text-[#24400A]",
+      };
+    }
+    if (c.avgPct < 50) {
+      return {
+        barClass: "bg-gradient-to-b from-[#C44536] to-[#9F2E22]",
+        pillClass: "bg-[#FDECEA] text-[#B42318]",
+      };
+    }
+    if (idx === 0 || c.avgPct >= 78) {
+      return {
+        barClass: "bg-gradient-to-b from-[#1B1361] to-[#43389E] border-t-2 border-[#C9A227]",
+        pillClass: "bg-[#EEEDF7] text-[#1B1361]",
+      };
+    }
+    return {
+      barClass: "bg-gradient-to-b from-[#332B82] to-[#6259B3]",
+      pillClass: "bg-[#F1F0FA] text-[#1B1361]",
+    };
+  }
+
   return (
     <div className="space-y-3">
-      <div
-        ref={scrollerRef}
-        onScroll={syncScrollPct}
-        className="overflow-x-auto pb-2 scroll-smooth"
-      >
+      {/* Legend */}
+      {isScore ? (
+        <div className="flex flex-wrap items-center gap-4 text-[11px] font-semibold text-[#55536B]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-sm bg-[#8BBD42]" aria-hidden="true" />
+            Green (&ge;85% target)
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-sm bg-[#1B1361]" aria-hidden="true" />
+            Developing (50–84%)
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-sm bg-[#C44536]" aria-hidden="true" />
+            Red Flag (&lt;50%)
+          </span>
+        </div>
+      ) : null}
+
+      {/* Chart Area with Fixed Y-Axis + Hidden Native Scrollbar */}
+      <div className="flex items-stretch gap-2">
         <div
-          className={`flex items-end gap-3.5 pt-4 ${
-            needsScroll ? "w-max min-w-full" : "grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6"
-          }`}
+          aria-hidden="true"
+          className="hidden sm:flex flex-col justify-between pb-[52px] pt-6 text-right text-[10px] font-semibold text-[#6E6B85] tabular-nums w-9 shrink-0 select-none"
         >
-          {data.map((c, idx) => {
-            const val = isScore ? c.avgPct : c.lessons;
-            const heightPct = Math.max(12, Math.round((val / maxVal) * 100));
-            const isLeader = idx === 0;
-            const barTitle = `${c.campus}: ${c.avgPct}% avg across ${c.lessons} lessons (${c.teachersObserved ?? 0} teachers)`;
-            return (
+          <span>{isScore ? "100%" : maxVal}</span>
+          <span>{isScore ? "85%" : Math.round(maxVal * 0.66)}</span>
+          <span>{isScore ? "50%" : Math.round(maxVal * 0.33)}</span>
+          <span>{isScore ? "0%" : "0"}</span>
+        </div>
+
+        <div
+          ref={scrollerRef}
+          onScroll={syncScrollPct}
+          className="flex-1 overflow-x-auto scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+        >
+          <div className="relative">
+            {/* Reference Gridlines spanning visible/scrollable plot area (h-40 plot zone) */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-6 h-40"
+            >
+              <div className="absolute inset-x-0 top-0 border-t border-[#F0F1F7]" />
+              {isScore ? (
+                <div
+                  className="absolute inset-x-0 border-t border-dashed border-[#8BBD42]/70"
+                  style={{ top: "15%" }}
+                />
+              ) : null}
               <div
-                key={c.campus}
-                title={barTitle}
-                className={`flex flex-col items-center gap-2 ${
-                  needsScroll ? "w-[126px] shrink-0" : "w-full"
-                }`}
-              >
-                <span
-                  className={`rounded-md px-2 py-0.5 text-[11px] font-bold tabular-nums ${
-                    isLeader
-                      ? "bg-[#EEF6E2] text-[#24400A]"
-                      : "bg-[#EEEDF7] text-[#1B1361]"
-                  }`}
-                >
-                  {isScore ? `${c.avgPct}%` : `${c.lessons} obs`}
-                </span>
-                <div className="h-32 w-full flex items-end justify-center px-3">
+                className="absolute inset-x-0 border-t border-dashed border-[#E4E6F0]"
+                style={{ top: "50%" }}
+              />
+              <div className="absolute inset-x-0 bottom-0 border-t border-[#D4D6E4]" />
+            </div>
+
+            <div
+              className={`relative z-10 flex items-end gap-2 ${
+                needsScroll ? "w-max min-w-full" : "grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6"
+              }`}
+            >
+              {data.map((c, idx) => {
+                const val = isScore ? c.avgPct : c.lessons;
+                const heightPct = Math.max(4, Math.min(100, Math.round((val / maxVal) * 100)));
+                const { barClass, pillClass } = barColors(c, idx);
+                const barTitle = `${c.campus}: ${c.avgPct}% avg across ${c.lessons} lessons (${c.teachersObserved ?? 0} teachers)`;
+                return (
                   <div
-                    className={`w-11 rounded-t-xl rounded-b-md transition-[height] duration-300 ${
-                      isLeader
-                        ? "bg-gradient-to-b from-[#8BBD42] to-[#A9D16D]"
-                        : "bg-gradient-to-b from-[#1B1361] to-[#4E46A6]"
+                    key={c.campus}
+                    title={barTitle}
+                    className={`flex flex-col items-center ${
+                      needsScroll ? "w-[104px] shrink-0" : "w-full"
                     }`}
-                    style={{ height: `${heightPct}%` }}
-                  />
-                </div>
-                <span className="min-h-[30px] text-center text-[11px] font-semibold leading-tight text-[#18153A] px-1 break-words">
-                  {c.campus}
-                </span>
-              </div>
-            );
-          })}
+                  >
+                    <span
+                      className={`mb-1 rounded-md px-2 py-0.5 text-[11px] font-bold tabular-nums ${pillClass}`}
+                    >
+                      {isScore ? `${c.avgPct}%` : `${c.lessons}`}
+                    </span>
+                    <div className="h-40 w-full flex items-end justify-center">
+                      <div
+                        className={`w-8 sm:w-9 rounded-t-lg transition-[height] duration-300 ${barClass}`}
+                        style={{ height: `${heightPct}%` }}
+                      />
+                    </div>
+                    <div className="mt-2 flex flex-col items-center text-center px-1 min-h-[44px]">
+                      <span className="text-[11px] font-semibold leading-tight text-[#18153A] break-words">
+                        {c.campus}
+                      </span>
+                      <span className="mt-0.5 text-[10px] font-medium text-[#6E6B85] tabular-nums">
+                        {isScore ? `${c.lessons} obs` : `${c.avgPct}% avg`}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </div>
 
       {needsScroll ? (
-        <div className="flex items-center gap-3 pt-1 border-t border-[#F0F1F7]">
+        <div className="flex items-center gap-3 pt-2 border-t border-[#F0F1F7]">
           <button
             type="button"
             aria-label="Scroll campuses left"
