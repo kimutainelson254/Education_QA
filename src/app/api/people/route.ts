@@ -22,7 +22,11 @@ export async function GET() {
 
   const [userRows, inviteRows, sessionRows, inviteDeliveryRows, settingsRes] = await Promise.all([
     db.select().from(users).orderBy(desc(users.createdAt)),
-    db.select().from(invitations).orderBy(desc(invitations.createdAt)),
+    db
+      .select()
+      .from(invitations)
+      .where(isNull(invitations.acceptedAt))
+      .orderBy(desc(invitations.createdAt)),
     db
       .select({
         id: sessions.id,

@@ -160,7 +160,7 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
   const [sentInviteIds, setSentInviteIds] = useState<Record<string, number>>({});
   const [bulkResentFeedback, setBulkResentFeedback] = useState(false);
   const [inviteSearch, setInviteSearch] = useState("");
-  const [inviteFilter, setInviteFilter] = useState<"all" | "actionable" | "accepted">("all");
+  const [inviteFilter, setInviteFilter] = useState<"all" | "pending" | "expired">("all");
 
   const markInviteSent = useCallback((ids: string[]) => {
     if (!ids.length) return;
@@ -181,13 +181,18 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
     }, 300_000);
   }, []);
 
+  const openInvitations = useMemo(
+    () => invitations.filter((inv) => inv.state !== "Accepted"),
+    [invitations]
+  );
+
   const filteredInvitations = useMemo(() => {
     const q = inviteSearch.trim().toLowerCase();
-    return invitations.filter((inv) => {
-      if (inviteFilter === "actionable" && inv.state !== "Pending" && inv.state !== "Expired") {
+    return openInvitations.filter((inv) => {
+      if (inviteFilter === "pending" && inv.state !== "Pending") {
         return false;
       }
-      if (inviteFilter === "accepted" && inv.state !== "Accepted") {
+      if (inviteFilter === "expired" && inv.state !== "Expired") {
         return false;
       }
       if (!q) return true;
@@ -199,7 +204,7 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
         (inv.campusScope || "").toLowerCase().includes(q)
       );
     });
-  }, [invitations, inviteFilter, inviteSearch]);
+  }, [openInvitations, inviteFilter, inviteSearch]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1231,13 +1236,13 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-serif text-base font-bold text-[#1B1361]">
-              Invitations ({invitations.length})
+              Invitations ({openInvitations.length})
             </h3>
             <p className="text-xs text-[#55536B] mt-0.5">
-              Status and email delivery stay pinned in view so you can check and resend from the top of the list.
+              Open invitations waiting for sign-in. Once accepted, accounts move up to the Accounts list above.
             </p>
           </div>
-          {invitations.some((inv) => inv.state === "Pending" || inv.state === "Expired") ? (
+          {openInvitations.some((inv) => inv.state === "Pending" || inv.state === "Expired") ? (
             <button
               type="button"
               disabled={busy === "resend_pending" || bulkResentFeedback}
@@ -1282,9 +1287,9 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
           <div className="inline-flex rounded-xl border border-[#E2E1EC] bg-[#FAFBFD] p-1 text-xs font-semibold">
             {(
               [
-                { id: "all", label: "All" },
-                { id: "actionable", label: "Invited / Expired" },
-                { id: "accepted", label: "Accepted" },
+                { id: "all", label: "All open" },
+                { id: "pending", label: "Invited" },
+                { id: "expired", label: "Expired" },
               ] as const
             ).map((opt) => (
               <button
@@ -1318,8 +1323,8 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
               {filteredInvitations.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="p-6 text-center text-[#55536B]">
-                    {invitations.length === 0
-                      ? "No invitations sent yet."
+                    {openInvitations.length === 0
+                      ? "No open invitations right now. Accepted invitations appear in Accounts above."
                       : "No invitations match your current filter."}
                   </td>
                 </tr>
