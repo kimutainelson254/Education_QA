@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   BookOpen,
   Download,
@@ -70,6 +70,7 @@ export function ObservationsWorkspace({
   defaultToForm?: boolean;
   isCampusLeader?: boolean;
 }) {
+  const router = useRouter();
   const sp = useSearchParams();
   const qTab = sp.get("tab");
   const initialTab: "explorer" | "rubric" = !canCreate
@@ -147,6 +148,17 @@ export function ObservationsWorkspace({
     const t = window.setTimeout(() => setDebouncedQ(q), 220);
     return () => window.clearTimeout(t);
   }, [q]);
+
+  const isFullscreenRubric = activeTab === "rubric" && canCreate;
+
+  useEffect(() => {
+    if (!isFullscreenRubric) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isFullscreenRubric]);
 
   const hasActiveFilters = Boolean(
     q.trim() ||
@@ -511,13 +523,28 @@ export function ObservationsWorkspace({
 
       {canCreate && targetSummary ? <TargetProgressBanner {...targetSummary} compact /> : null}
 
-      {activeTab === "rubric" && canCreate ? (
-        <ObservationRubricForm
-          onSaved={() => {
-            listCacheRef.current.clear();
-            void load(true);
-          }}
-        />
+      {isFullscreenRubric ? (
+        <div
+          className="fixed inset-0 z-50 overflow-y-auto bg-[#F4F5FA]"
+          role="region"
+          aria-label="Lesson Observation Rubric"
+        >
+          <ObservationRubricForm
+            fullscreen
+            onRequestExit={() => {
+              if (qTab === "rubric" && tabOverride === null && !defaultToForm) {
+                router.push("/");
+              } else {
+                setTabOverride("explorer");
+              }
+            }}
+            onExitToOverview={() => router.push("/")}
+            onSaved={() => {
+              listCacheRef.current.clear();
+              void load(true);
+            }}
+          />
+        </div>
       ) : (
         <div className="space-y-4">
           {/* Filter bar */}

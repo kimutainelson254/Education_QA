@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, LayoutDashboard } from "lucide-react";
 import { DM_Sans, EB_Garamond } from "next/font/google";
 import {
   APP_B_MARKS_ROLES,
@@ -152,14 +153,26 @@ function aiTextToHtml(text: string): string {
     .replace(/^\s*[-*]\s+/gm, "• ");
 }
 
+function fmtTimeHM(dt: Date = new Date()): string {
+  const hrs = String(dt.getHours()).padStart(2, "0");
+  const mins = String(dt.getMinutes()).padStart(2, "0");
+  return `${hrs}:${mins}`;
+}
+
 function makeObsId(): string {
   return "obs_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 
 export function ObservationRubricForm({
   onSaved,
+  fullscreen = false,
+  onRequestExit,
+  onExitToOverview,
 }: {
   onSaved?: () => void;
+  fullscreen?: boolean;
+  onRequestExit?: () => void;
+  onExitToOverview?: () => void;
 }) {
   const [schoolData, setSchoolData] = useState<Record<string, Record<string, string[]>>>(
     APP_B_SCHOOL_DATA
@@ -221,7 +234,13 @@ export function ObservationRubricForm({
   const [zipBusy, setZipBusy] = useState(false);
   const [zipRetryLabel, setZipRetryLabel] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
+  const [richDirtyTick, setRichDirtyTick] = useState(0);
+  const [savedFingerprint, setSavedFingerprint] = useState("");
+  const [autoSavedLabel, setAutoSavedLabel] = useState("");
+  const [exitConfirmTarget, setExitConfirmTarget] = useState<null | "back" | "overview">(null);
 
+  const autoDraftEntryIdRef = useRef<string | null>(null);
+  const discardedRef = useRef(false);
   const remarkRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const generalRef = useRef<HTMLDivElement | null>(null);
   const lessonRef = useRef<HTMLTextAreaElement | null>(null);
@@ -331,17 +350,103 @@ export function ObservationRubricForm({
     };
   }, [rubricDef, excludedMap, scoresMap]);
 
+  const hasMeaningfulContent = useMemo(
+    () =>
+      Object.keys(scoresMap).length > 0 ||
+      Object.keys(excludedMap).length > 0 ||
+      Boolean(
+        teacher ||
+          manualTeacher.trim() ||
+          cleanedTeacherName.trim() ||
+          subject.trim() ||
+          timeIn.trim() ||
+          timeOut.trim() ||
+          className.trim() ||
+          lessonTitle.trim() ||
+          learners.trim() ||
+          obsType
+      ) ||
+      richDirtyTick > 0,
+    [
+      scoresMap,
+      excludedMap,
+      teacher,
+      manualTeacher,
+      cleanedTeacherName,
+      subject,
+      timeIn,
+      timeOut,
+      className,
+      lessonTitle,
+      learners,
+      obsType,
+      richDirtyTick,
+    ]
+  );
+
+  const editFingerprint = useMemo(
+    () =>
+      JSON.stringify({
+        campus,
+        section,
+        teacher,
+        manualTeacher,
+        cleanedTeacherName,
+        dateIso,
+        subject,
+        timeIn,
+        timeOut,
+        className,
+        lessonTitle,
+        learners,
+        observer,
+        manualObserver,
+        observerTitle,
+        obsType,
+        scoresMap,
+        excludedMap,
+        richDirtyTick,
+      }),
+    [
+      campus,
+      section,
+      teacher,
+      manualTeacher,
+      cleanedTeacherName,
+      dateIso,
+      subject,
+      timeIn,
+      timeOut,
+      className,
+      lessonTitle,
+      learners,
+      observer,
+      manualObserver,
+      observerTitle,
+      obsType,
+      scoresMap,
+      excludedMap,
+      richDirtyTick,
+    ]
+  );
+
   const hasUnsavedWork = useMemo(
     () =>
       !submittedOK &&
       !testSubmittedOK &&
-      (Object.keys(scoresMap).length > 0 || Boolean(teacher)),
-    [submittedOK, testSubmittedOK, scoresMap, teacher]
+      hasMeaningfulContent &&
+      editFingerprint !== savedFingerprint,
+    [submittedOK, testSubmittedOK, hasMeaningfulContent, editFingerprint, savedFingerprint]
   );
 
-  // Warn on reload / closing tab while saving or when observation scores/teacher are unsaved
+  const persistRecoveryDraftRef = useRef<(reason: "auto" | "switch" | "unmount") => void>(() => {});
+
+  // Warn on reload / closing tab and flush draft backup first
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (hasUnsavedWork) {
+        persistRecoveryDraftRef.current("switch");
+      }
       if (isSaving || hasUnsavedWork) {
         e.preventDefault();
         e.returnValue = "";
@@ -351,18 +456,64 @@ export function ObservationRubricForm({
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [isSaving, hasUnsavedWork]);
 
-  // Close open dialogs with Escape
+  // Automatically save draft whenever observer switches to another window/tab or leaves the page
   useEffect(() => {
-    if (!draftsModalOpen && !confirmModal) return;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        persistRecoveryDraftRef.current("switch");
+      }
+    };
+    const onWindowBlur = () => {
+      persistRecoveryDraftRef.current("switch");
+    };
+    const onPageHide = () => {
+      persistRecoveryDraftRef.current("switch");
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("pagehide", onPageHide);
+      if (!discardedRef.current) {
+        persistRecoveryDraftRef.current("unmount");
+      }
+    };
+  }, []);
+
+  // Periodic background auto-save while actively editing
+  useEffect(() => {
+    if (!hasUnsavedWork || isSaving) return;
+    const t = window.setTimeout(() => {
+      persistRecoveryDraftRef.current("auto");
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [hasUnsavedWork, isSaving, editFingerprint]);
+
+  const attemptExitRef = useRef<() => void>(() => {});
+
+  // Keyboard Escape handling: close topmost modal first, otherwise go back (confirming if unsaved)
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (confirmModal) setConfirmModal(null);
-        else if (draftsModalOpen) setDraftsModalOpen(false);
+      if (e.key !== "Escape") return;
+      if (exitConfirmTarget) {
+        e.preventDefault();
+        setExitConfirmTarget(null);
+      } else if (confirmModal) {
+        e.preventDefault();
+        setConfirmModal(null);
+      } else if (draftsModalOpen) {
+        e.preventDefault();
+        setDraftsModalOpen(false);
+      } else if (fullscreen && (onRequestExit || onExitToOverview)) {
+        e.preventDefault();
+        attemptExitRef.current();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [draftsModalOpen, confirmModal]);
+  }, [exitConfirmTarget, confirmModal, draftsModalOpen, fullscreen, onRequestExit, onExitToOverview]);
 
   // Auto-resize lesson title
   const autoResizeLesson = useCallback(() => {
@@ -544,12 +695,14 @@ export function ObservationRubricForm({
     const el = parent?.closest(".remark-box, .summary-textarea");
     if (!el || el.getAttribute("contenteditable") !== "true") return;
     document.execCommand(cmd, false, undefined);
+    setRichDirtyTick((v) => v + 1);
   }
 
   function handleRichPaste(e: React.ClipboardEvent<HTMLDivElement>) {
     e.preventDefault();
     const txt = e.clipboardData.getData("text/plain");
     document.execCommand("insertText", false, txt);
+    setRichDirtyTick((v) => v + 1);
   }
 
   function teacherInCurrentList(c: string, s: string, name: string): boolean {
@@ -960,10 +1113,15 @@ export function ObservationRubricForm({
       setConfirmedElmCode(code);
       localStorage.removeItem(AUTO_DRAFT_KEY);
 
-      if (activeDraftId) {
-        persistDrafts(savedDrafts.filter((d) => d.id !== activeDraftId));
+      const draftIdsToRemove = new Set(
+        [activeDraftId, autoDraftEntryIdRef.current].filter((v): v is string => Boolean(v))
+      );
+      if (draftIdsToRemove.size > 0) {
+        persistDrafts(readDraftsFromStorage().filter((d) => !draftIdsToRemove.has(d.id)));
         setActiveDraftId(null);
+        autoDraftEntryIdRef.current = null;
       }
+      setAutoSavedLabel("");
 
       // Update local schoolData immediately if a teacher was cleaned up or newly added
       if (payload.newTeacher || (payload.originalTeacherName && payload.originalTeacherName !== payload.teacher)) {
@@ -1132,6 +1290,115 @@ export function ObservationRubricForm({
     }
   }
 
+  function performExit(target: "back" | "overview") {
+    if (target === "overview" && onExitToOverview) {
+      onExitToOverview();
+    } else if (onRequestExit) {
+      onRequestExit();
+    } else if (onExitToOverview) {
+      onExitToOverview();
+    }
+  }
+
+  function handleAttemptExit(target: "back" | "overview") {
+    if (isSaving) {
+      setBanner({
+        msg: "Observation is currently saving. Please wait a moment before leaving.",
+        type: "red",
+      });
+      return;
+    }
+    if (hasUnsavedWork) {
+      persistRecoveryDraftRef.current("auto");
+      setExitConfirmTarget(target);
+      return;
+    }
+    performExit(target);
+  }
+
+  useEffect(() => {
+    persistRecoveryDraftRef.current = (reason: "auto" | "switch" | "unmount") => {
+      if (submittedOK || testSubmittedOK || isSaving || !hasUnsavedWork || discardedRef.current) {
+        return;
+      }
+      const { payload, uiSnapshot } = collectObservation();
+      try {
+        localStorage.setItem(AUTO_DRAFT_KEY, JSON.stringify({ ...payload, _ui: uiSnapshot }));
+      } catch {
+        // ignore storage quota errors
+      }
+      const existingList = readDraftsFromStorage();
+      const draftId = activeDraftId || autoDraftEntryIdRef.current || `auto_${obsId}`;
+      autoDraftEntryIdRef.current = draftId;
+      const realName = payload.teacher || campus || "Untitled Teacher";
+      const entry: SavedDraftEntry = {
+        id: draftId,
+        timestamp: Date.now(),
+        displayTitle: `${realName} - ${subject || "In progress"}`,
+        ...uiSnapshot,
+      };
+      const idx = existingList.findIndex((d) => d.id === draftId);
+      const next = [...existingList];
+      if (idx > -1) next[idx] = entry;
+      else next.push(entry);
+      if (reason === "unmount") {
+        try {
+          localStorage.setItem(DRAFTS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return;
+      }
+      persistDrafts(next);
+      setAutoSavedLabel(
+        reason === "switch" ? `Draft auto-saved (${fmtTimeHM()})` : `Auto-saved ${fmtTimeHM()}`
+      );
+    };
+    attemptExitRef.current = () => handleAttemptExit("back");
+  });
+
+  function handleSaveDraftAndLeave() {
+    discardedRef.current = true;
+    const target = exitConfirmTarget || "back";
+    const { payload, uiSnapshot } = collectObservation();
+    const realName = payload.teacher || campus || "Untitled Teacher";
+    const nowMs = Date.now();
+    const id = activeDraftId || autoDraftEntryIdRef.current || `draft_${nowMs}`;
+    const existingList = readDraftsFromStorage();
+    const entry: SavedDraftEntry = {
+      id,
+      timestamp: nowMs,
+      displayTitle: `${realName} - ${subject || "No Subject"}`,
+      ...uiSnapshot,
+    };
+    const existingIdx = existingList.findIndex((d) => d.id === id);
+    const next = [...existingList];
+    if (existingIdx > -1) next[existingIdx] = entry;
+    else next.push(entry);
+    persistDrafts(next);
+    setActiveDraftId(id);
+    autoDraftEntryIdRef.current = null;
+    localStorage.removeItem(AUTO_DRAFT_KEY);
+    setSavedFingerprint(editFingerprint);
+    setExitConfirmTarget(null);
+    performExit(target);
+  }
+
+  function handleDiscardAndLeave() {
+    discardedRef.current = true;
+    const target = exitConfirmTarget || "back";
+    localStorage.removeItem(AUTO_DRAFT_KEY);
+    const autoId = autoDraftEntryIdRef.current;
+    if (autoId && autoId !== activeDraftId) {
+      persistDrafts(readDraftsFromStorage().filter((d) => d.id !== autoId));
+    }
+    autoDraftEntryIdRef.current = null;
+    setAutoSavedLabel("");
+    setSavedFingerprint(editFingerprint);
+    setExitConfirmTarget(null);
+    performExit(target);
+  }
+
   function handleSaveDraft() {
     if (!teacher) {
       setBanner({
@@ -1144,7 +1411,7 @@ export function ObservationRubricForm({
     const { payload, uiSnapshot } = collectObservation();
     const realName = payload.teacher || "Untitled Teacher";
     const nowMs = new Date().getTime();
-    const id = activeDraftId || `draft_${nowMs}`;
+    const id = activeDraftId || autoDraftEntryIdRef.current || `draft_${nowMs}`;
     const entry: SavedDraftEntry = {
       id,
       timestamp: nowMs,
@@ -1152,12 +1419,17 @@ export function ObservationRubricForm({
       ...uiSnapshot,
     };
 
-    const existingIdx = savedDrafts.findIndex((d) => d.id === id);
-    const next = [...savedDrafts];
+    const existingList = readDraftsFromStorage();
+    const existingIdx = existingList.findIndex((d) => d.id === id);
+    const next = [...existingList];
     if (existingIdx > -1) next[existingIdx] = entry;
     else next.push(entry);
     persistDrafts(next);
     setActiveDraftId(id);
+    autoDraftEntryIdRef.current = null;
+    localStorage.removeItem(AUTO_DRAFT_KEY);
+    setSavedFingerprint(editFingerprint);
+    setAutoSavedLabel("");
     setStatusText({ msg: `Draft saved for ${entry.displayTitle}.`, bad: false });
     setConfirmModal({
       title: "Draft saved",
@@ -1212,6 +1484,32 @@ export function ObservationRubricForm({
     setScoresMap(nextScores);
     setExcludedMap(nextEx);
     setActiveDraftId(draft.id);
+    autoDraftEntryIdRef.current = null;
+    setSavedFingerprint(
+      JSON.stringify({
+        campus: f.campusSelect || "",
+        section: f.sectionSelect || "",
+        teacher: f.teacherSelect || "",
+        manualTeacher: f.fManualTeacher || "",
+        cleanedTeacherName: "",
+        dateIso: f.fDate || "",
+        subject: f.fSubject || "",
+        timeIn: f.fTimeIn || "",
+        timeOut: f.fTimeOut || "",
+        className: f.fClass || "",
+        lessonTitle: f.fLesson || "",
+        learners: f.fLearners || "",
+        observer: f.fObserver || "",
+        manualObserver: f.fManualObserver || "",
+        observerTitle: f.fTitle || "",
+        obsType: f.fType || "",
+        scoresMap: nextScores,
+        excludedMap: nextEx,
+        richDirtyTick: 0,
+      })
+    );
+    setRichDirtyTick(0);
+    setAutoSavedLabel("");
 
     setTimeout(() => {
       for (const r of draft.rows || []) {
@@ -1266,11 +1564,16 @@ export function ObservationRubricForm({
     }
 
     setObsId(makeObsId());
+    discardedRef.current = false;
     setSubmittedOK(false);
     setTestSubmittedOK(false);
     setConfirmedElmCode("");
     setActiveDraftId(null);
+    autoDraftEntryIdRef.current = null;
     setZipRetryLabel(false);
+    setRichDirtyTick(0);
+    setSavedFingerprint("");
+    setAutoSavedLabel("");
     localStorage.removeItem(AUTO_DRAFT_KEY);
 
     setCampus(
@@ -1378,7 +1681,7 @@ export function ObservationRubricForm({
 
   return (
     <div
-      className={`${ebGaramond.variable} ${dmSans.variable} app-b-root${inputsDisabled ? " is-locked" : ""}`}
+      className={`${ebGaramond.variable} ${dmSans.variable} app-b-root${fullscreen ? " is-fullscreen" : ""}${inputsDisabled ? " is-locked" : ""}`}
       data-view={isMarksRole ? "marks" : "letters"}
     >
       <style>{`
@@ -1396,12 +1699,103 @@ export function ObservationRubricForm({
           color: var(--text-dark);
         }
         .app-b-root * { box-sizing: border-box; }
+        .app-b-fullscreen-topbar {
+          position: sticky;
+          top: 0;
+          z-index: 40;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 10px 24px;
+          background: #0f2044;
+          color: #ffffff;
+          border-bottom: 2px solid var(--gold);
+          box-shadow: 0 2px 10px rgba(10, 21, 45, 0.25);
+        }
+        .app-b-topbar-left,
+        .app-b-topbar-right {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          flex-wrap: wrap;
+        }
+        .app-b-topbar-back {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          padding: 7px 14px;
+          min-height: 36px;
+          border-radius: 8px;
+          background: var(--gold);
+          color: #14284b;
+          border: none;
+          font-size: 13px;
+          font-weight: 700;
+          cursor: pointer;
+        }
+        .app-b-topbar-back:hover { background: #e0bd62; }
+        .app-b-topbar-back:focus-visible,
+        .app-b-topbar-overview:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+        .app-b-kbd {
+          background: rgba(20, 40, 75, 0.16);
+          color: #14284b;
+          padding: 1px 6px;
+          border-radius: 4px;
+          font-size: 11px;
+          font-weight: 700;
+          font-family: inherit;
+        }
+        .app-b-topbar-overview {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          padding: 7px 12px;
+          min-height: 36px;
+          border-radius: 8px;
+          background: rgba(255, 255, 255, 0.1);
+          color: #ffffff;
+          border: 1px solid rgba(255, 255, 255, 0.28);
+          font-size: 12.5px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+        .app-b-topbar-overview:hover { background: rgba(255, 255, 255, 0.18); }
+        .app-b-autosave-pill {
+          display: inline-flex;
+          align-items: center;
+          padding: 4px 10px;
+          border-radius: 999px;
+          background: rgba(42, 122, 78, 0.22);
+          border: 1px solid rgba(139, 189, 66, 0.55);
+          color: #d9f99d;
+          font-size: 11.5px;
+          font-weight: 600;
+        }
+        .app-b-unsaved-pill {
+          display: inline-flex;
+          align-items: center;
+          padding: 4px 10px;
+          border-radius: 999px;
+          background: rgba(201, 164, 74, 0.2);
+          border: 1px solid rgba(201, 164, 74, 0.55);
+          color: #fde68a;
+          font-size: 11.5px;
+          font-weight: 600;
+        }
         .app-b-container {
           max-width: 1100px;
           margin: 0 auto;
           background: var(--white);
           box-shadow: 0 4px 12px rgba(0,0,0,0.15);
           position: relative;
+        }
+        .app-b-root.is-fullscreen .app-b-container {
+          max-width: none;
+          width: 100%;
+          margin: 0;
+          box-shadow: none;
+          min-height: calc(100vh - 58px);
         }
         .app-b-header {
           background: var(--navy);
@@ -1638,6 +2032,9 @@ export function ObservationRubricForm({
           padding: 8px 12px;
           margin-bottom: 16px;
           box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+        }
+        .app-b-root.is-fullscreen .app-b-fmt-toolbar {
+          top: 58px;
         }
         .app-b-progress-pill {
           margin-left: auto;
@@ -1949,6 +2346,10 @@ export function ObservationRubricForm({
           box-shadow: 0 16px 36px rgba(0,0,0,0.25);
           overscroll-behavior: contain;
         }
+        .app-b-drafts-modal button:focus-visible {
+          outline: 2px solid var(--gold);
+          outline-offset: 2px;
+        }
         .app-b-drafts-header { background: var(--navy); color: var(--gold); padding: 16px 20px; font-size: 18px; font-family: var(--font-appb-serif), 'EB Garamond', Georgia, serif; display: flex; justify-content: space-between; align-items: center; }
         @media (max-width: 720px) {
           .app-b-header { padding: 18px 16px; }
@@ -1959,6 +2360,8 @@ export function ObservationRubricForm({
           .app-b-info-group { min-width: 100%; border-right: none; border-bottom: 1px solid var(--border); padding: 12px 16px; }
           .app-b-info-group:last-child { border-bottom: none; }
           .app-b-fmt-toolbar { top: 56px; }
+          .app-b-root.is-fullscreen .app-b-fmt-toolbar { top: 56px; }
+          .app-b-fullscreen-topbar { padding: 8px 12px; }
           .app-b-fmt-hint { display: none; }
           .app-b-aggregate-bar { padding: 14px 16px; gap: 12px; flex-wrap: wrap; }
           .app-b-agg-label { font-size: 16px; }
@@ -2002,6 +2405,41 @@ export function ObservationRubricForm({
           .app-b-rating-btn { min-height: 46px; }
         }
       `}</style>
+
+      {fullscreen ? (
+        <div className="app-b-fullscreen-topbar">
+          <div className="app-b-topbar-left">
+            <button
+              type="button"
+              onClick={() => handleAttemptExit("back")}
+              className="app-b-topbar-back"
+            >
+              <ArrowLeft className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+              <span>Back</span>
+              <kbd className="app-b-kbd">Esc</kbd>
+            </button>
+            {onExitToOverview ? (
+              <button
+                type="button"
+                onClick={() => handleAttemptExit("overview")}
+                className="app-b-topbar-overview"
+              >
+                <LayoutDashboard className="h-3.5 w-3.5" strokeWidth={1.85} aria-hidden="true" />
+                <span>Dashboard</span>
+              </button>
+            ) : null}
+          </div>
+          <div className="app-b-topbar-right">
+            {autoSavedLabel ? (
+              <span className="app-b-autosave-pill" aria-live="polite">
+                {autoSavedLabel}
+              </span>
+            ) : hasUnsavedWork ? (
+              <span className="app-b-unsaved-pill">Unsaved changes</span>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       <div className="app-b-container">
         <div className="app-b-header">
@@ -2608,6 +3046,7 @@ export function ObservationRubricForm({
                                 spellCheck
                                 data-placeholder="Auto-fills upon scoring, remains editable..."
                                 onPaste={handleRichPaste}
+                                onInput={() => setRichDirtyTick((v) => v + 1)}
                                 title={omitted ? NA_TEXT : undefined}
                               />
                             </td>
@@ -2656,6 +3095,7 @@ export function ObservationRubricForm({
                   spellCheck
                   data-placeholder="Overall strengths, areas for improvement, and general comments..."
                   onPaste={handleRichPaste}
+                  onInput={() => setRichDirtyTick((v) => v + 1)}
                 />
               </div>
             </>
@@ -2907,6 +3347,109 @@ export function ObservationRubricForm({
                   }}
                 >
                   {confirmModal.confirmLabel}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {exitConfirmTarget ? (
+        <div
+          className="app-b-drafts-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Unsaved observation changes"
+          onClick={() => setExitConfirmTarget(null)}
+        >
+          <div
+            className="app-b-drafts-modal"
+            style={{ maxWidth: 500 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="app-b-drafts-header">
+              <span>Unsaved observation changes</span>
+              <button
+                type="button"
+                aria-label="Close leave confirmation"
+                onClick={() => setExitConfirmTarget(null)}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "#fff",
+                  fontSize: 18,
+                  fontWeight: "bold",
+                  cursor: "pointer",
+                }}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ padding: "18px 20px", fontSize: 13.5, lineHeight: 1.55, color: "#222" }}>
+              <p style={{ margin: "0 0 12px" }}>
+                This observation has not been submitted yet. Would you like to save your progress to Saved Drafts before leaving?
+              </p>
+              <p
+                style={{
+                  margin: "0 0 18px",
+                  padding: "8px 12px",
+                  borderRadius: 6,
+                  background: "#eef6e2",
+                  border: "1px solid #cfe5ae",
+                  color: "#24400a",
+                  fontSize: 12,
+                  fontWeight: 600,
+                }}
+              >
+                A recovery backup is saved automatically in this browser when you switch windows or tabs.
+              </p>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick={() => setExitConfirmTarget(null)}
+                  style={{
+                    background: "#fff",
+                    color: "#14284b",
+                    border: "1px solid #cbd5e1",
+                    padding: "9px 15px",
+                    borderRadius: 6,
+                    fontSize: 13,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  Keep editing
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDiscardAndLeave}
+                  style={{
+                    background: "#fdecea",
+                    color: "#b42318",
+                    border: "1px solid #f1b7b1",
+                    padding: "9px 15px",
+                    borderRadius: 6,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  Discard &amp; leave
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveDraftAndLeave}
+                  style={{
+                    background: "#14284b",
+                    color: "#fff",
+                    border: "none",
+                    padding: "9px 16px",
+                    borderRadius: 6,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  Save draft &amp; leave
                 </button>
               </div>
             </div>

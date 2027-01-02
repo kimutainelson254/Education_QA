@@ -1,14 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatDateTimeDMY } from "@/lib/qa/date-format";
 import {
+  Check,
   CheckCircle2,
   Copy,
   Laptop,
   MailCheck,
   MailPlus,
   RefreshCw,
+  Search,
   Send,
   ShieldBan,
   ShieldCheck,
@@ -155,6 +157,49 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
   const [manageUsersOpen, setManageUsersOpen] = useState(false);
   const [selectedManageUserId, setSelectedManageUserId] = useState("");
   const [devicesOpenFor, setDevicesOpenFor] = useState<string | null>(null);
+  const [sentInviteIds, setSentInviteIds] = useState<Record<string, number>>({});
+  const [bulkResentFeedback, setBulkResentFeedback] = useState(false);
+  const [inviteSearch, setInviteSearch] = useState("");
+  const [inviteFilter, setInviteFilter] = useState<"all" | "actionable" | "accepted">("all");
+
+  const markInviteSent = useCallback((ids: string[]) => {
+    if (!ids.length) return;
+    const now = Date.now();
+    setSentInviteIds((prev) => {
+      const next = { ...prev };
+      for (const id of ids) next[id] = now;
+      return next;
+    });
+    window.setTimeout(() => {
+      setSentInviteIds((prev) => {
+        const next = { ...prev };
+        for (const id of ids) {
+          if (next[id] === now) delete next[id];
+        }
+        return next;
+      });
+    }, 300_000);
+  }, []);
+
+  const filteredInvitations = useMemo(() => {
+    const q = inviteSearch.trim().toLowerCase();
+    return invitations.filter((inv) => {
+      if (inviteFilter === "actionable" && inv.state !== "Pending" && inv.state !== "Expired") {
+        return false;
+      }
+      if (inviteFilter === "accepted" && inv.state !== "Accepted") {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        inv.name.toLowerCase().includes(q) ||
+        inv.email.toLowerCase().includes(q) ||
+        inv.role.toLowerCase().includes(q) ||
+        (inv.section || "").toLowerCase().includes(q) ||
+        (inv.campusScope || "").toLowerCase().includes(q)
+      );
+    });
+  }, [invitations, inviteFilter, inviteSearch]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -266,6 +311,7 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
       if (action === "cancel") {
         setNotice("Invitation cancelled.");
       } else if (data.emailSent) {
+        markInviteSent([id]);
         setNotice("Invitation extended for 7 days and email re-sent.");
       } else if (data.emailStatus === "DeferredNoMailer") {
         setNotice(
@@ -339,6 +385,12 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
       if (!data.total) {
         setNotice("There are no open pending invitations to resend.");
       } else if (data.sentCount && !data.failedCount && !data.deferredCount) {
+        const actionableIds = invitations
+          .filter((inv) => inv.state === "Pending" || inv.state === "Expired")
+          .map((inv) => inv.id);
+        markInviteSent(actionableIds);
+        setBulkResentFeedback(true);
+        window.setTimeout(() => setBulkResentFeedback(false), 60_000);
         setNotice(`Extended and re-sent ${data.sentCount} invitation email(s).`);
       } else {
         setErrorMsg(
@@ -1177,111 +1229,202 @@ export function PeopleManager({ currentUserId }: { currentUserId: string }) {
       {/* Invitations History */}
       <section className="rounded-2xl border border-[#E2E1EC] bg-white p-6 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="font-serif text-base font-bold text-[#1B1361]">
-            Invitations ({invitations.length})
-          </h3>
+          <div>
+            <h3 className="font-serif text-base font-bold text-[#1B1361]">
+              Invitations ({invitations.length})
+            </h3>
+            <p className="text-xs text-[#55536B] mt-0.5">
+              Status and email delivery stay pinned in view so you can check and resend from the top of the list.
+            </p>
+          </div>
           {invitations.some((inv) => inv.state === "Pending" || inv.state === "Expired") ? (
             <button
               type="button"
-              disabled={busy === "resend_pending"}
+              disabled={busy === "resend_pending" || bulkResentFeedback}
               onClick={() => void resendAllPending()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFCDE0] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold disabled:cursor-not-allowed ${
+                bulkResentFeedback
+                  ? "border-[#CFE5AE] bg-[#EEF6E2] text-[#24400A]"
+                  : "border-[#CFCDE0] bg-white text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
+              }`}
             >
-              <Send className="h-3.5 w-3.5" strokeWidth={1.75} />
-              {busy === "resend_pending" ? "Sending..." : "Resend pending emails"}
+              {bulkResentFeedback ? (
+                <>
+                  <Check className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                  Sent
+                </>
+              ) : (
+                <>
+                  <Send className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                  {busy === "resend_pending" ? "Sending..." : "Resend pending emails"}
+                </>
+              )}
             </button>
           ) : null}
         </div>
-        <div className="overflow-x-auto rounded-xl border border-[#E2E1EC]">
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="relative flex-1 min-w-[210px] max-w-sm">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#55536B]"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={inviteSearch}
+              onChange={(e) => setInviteSearch(e.target.value)}
+              placeholder="Filter invited staff by name, email or role..."
+              aria-label="Filter invitations"
+              className="w-full rounded-xl border border-[#CFCDE0] bg-[#FAFBFD] pl-8 pr-3 py-1.5 text-xs text-[#18153A] focus:border-[#1B1361] focus:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B1361]"
+            />
+          </div>
+          <div className="inline-flex rounded-xl border border-[#E2E1EC] bg-[#FAFBFD] p-1 text-xs font-semibold">
+            {(
+              [
+                { id: "all", label: "All" },
+                { id: "actionable", label: "Invited / Expired" },
+                { id: "accepted", label: "Accepted" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setInviteFilter(opt.id)}
+                className={`rounded-lg px-3 py-1 transition-colors ${
+                  inviteFilter === opt.id
+                    ? "bg-[#1B1361] text-white"
+                    : "text-[#55536B] hover:text-[#1B1361]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="max-h-[460px] overflow-auto overscroll-contain rounded-xl border border-[#E2E1EC]">
           <table className="w-full text-xs border-collapse">
-            <thead className="bg-[#EEEDF7] text-[#1B1361]">
+            <thead className="sticky top-0 z-10 bg-[#EEEDF7] text-[#1B1361] shadow-[0_1px_0_#E2E1EC]">
               <tr>
                 <th className="p-3 text-left">Invited person</th>
                 <th className="p-3 text-left">Role &amp; section</th>
-                <th className="p-3 text-left">Status</th>
+                <th className="p-3 text-left">Status &amp; expiry</th>
                 <th className="p-3 text-left">Email delivery</th>
-                <th className="p-3 text-left">Expires (EAT)</th>
-                <th className="p-3 text-left">Invited by</th>
                 <th className="p-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E1EC]">
-              {invitations.length === 0 ? (
+              {filteredInvitations.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-6 text-center text-[#55536B]">
-                    No invitations sent yet.
+                  <td colSpan={5} className="p-6 text-center text-[#55536B]">
+                    {invitations.length === 0
+                      ? "No invitations sent yet."
+                      : "No invitations match your current filter."}
                   </td>
                 </tr>
               ) : (
-                invitations.map((inv) => (
-                  <tr key={inv.id}>
-                    <td className="p-3">
-                      <p className="font-semibold text-[#18153A]">{inv.name}</p>
-                      <p className="text-[#55536B]">{inv.email}</p>
-                    </td>
-                    <td className="p-3">
-                      {inv.role}
-                      {inv.section ? ` · ${inv.section}` : ""}
-                      {inv.sectionHead ? " · Section Head" : ""}
-                    </td>
-                    <td className="p-3">
-                      <span
-                        className={`inline-block rounded-full border px-2.5 py-0.5 font-semibold ${statusPillClass(
-                          inv.state
-                        )}`}
-                      >
-                        {inv.state === "Pending" ? "Invited" : inv.state}
-                      </span>
-                    </td>
-                    <td className="p-3">
-                      <span
-                        className={`inline-block rounded-full border px-2.5 py-0.5 font-semibold ${emailDeliveryPillClass(
-                          inv.lastEmailStatus
-                        )}`}
-                      >
-                        {emailDeliveryLabel(inv.lastEmailStatus)}
-                      </span>
-                      {inv.lastEmailAt ? (
-                        <p className="mt-0.5 text-[11px] text-[#55536B]">
-                          {formatNairobi(inv.lastEmailAt)}
+                filteredInvitations.map((inv) => {
+                  const isBusyRow = busy === `inv:${inv.id}`;
+                  const isJustSent = Boolean(sentInviteIds[inv.id]);
+                  return (
+                    <tr key={inv.id} className="align-top hover:bg-[#FAFBFD]">
+                      <td className="p-3 min-w-[170px]">
+                        <p className="font-semibold text-[#18153A]">{inv.name}</p>
+                        <p className="text-[#55536B] break-all">{inv.email}</p>
+                      </td>
+                      <td className="p-3">
+                        <p className="font-semibold text-[#18153A]">{inv.role}</p>
+                        <p className="text-[#55536B]">
+                          {[
+                            inv.section || null,
+                            inv.campusScope && inv.campusScope !== "All" ? inv.campusScope : null,
+                            inv.sectionHead ? "Section Head" : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || "All sections"}
                         </p>
-                      ) : null}
-                      {inv.lastEmailStatus && inv.lastEmailStatus !== "Sent" && inv.lastEmailError ? (
-                        <p className="mt-0.5 max-w-[220px] truncate text-[11px] text-[#8A5300]" title={inv.lastEmailError}>
-                          {inv.lastEmailError}
+                      </td>
+                      <td className="p-3">
+                        <span
+                          className={`inline-block rounded-full border px-2.5 py-0.5 font-semibold ${statusPillClass(
+                            inv.state
+                          )}`}
+                        >
+                          {inv.state === "Pending" ? "Invited" : inv.state}
+                        </span>
+                        <p className="mt-1 text-[11px] text-[#55536B] tabular-nums">
+                          Expires: {formatNairobi(inv.expiresAt)}
                         </p>
-                      ) : null}
-                    </td>
-                    <td className="p-3 whitespace-nowrap text-[#55536B]">
-                      {formatNairobi(inv.expiresAt)}
-                    </td>
-                    <td className="p-3 text-[#55536B]">{inv.invitedBy}</td>
-                    <td className="p-3 text-right">
-                      {inv.state === "Pending" || inv.state === "Expired" ? (
-                        <div className="inline-flex gap-1.5">
-                          <button
-                            type="button"
-                            disabled={busy === `inv:${inv.id}`}
-                            onClick={() => void handleInviteAction(inv.id, "resend")}
-                            className="rounded-lg border border-[#CFCDE0] px-2.5 py-1 font-semibold text-[#1B1361] hover:bg-[#EEEDF7]"
+                        <p className="text-[11px] text-[#55536B]">By {inv.invitedBy}</p>
+                      </td>
+                      <td className="p-3">
+                        <span
+                          className={`inline-block rounded-full border px-2.5 py-0.5 font-semibold ${emailDeliveryPillClass(
+                            inv.lastEmailStatus
+                          )}`}
+                        >
+                          {emailDeliveryLabel(inv.lastEmailStatus)}
+                        </span>
+                        {inv.lastEmailAt ? (
+                          <p className="mt-1 text-[11px] text-[#55536B] tabular-nums">
+                            {formatNairobi(inv.lastEmailAt)}
+                          </p>
+                        ) : null}
+                        {inv.lastEmailStatus && inv.lastEmailStatus !== "Sent" && inv.lastEmailError ? (
+                          <p
+                            className="mt-0.5 max-w-[200px] truncate text-[11px] text-[#8A5300]"
+                            title={inv.lastEmailError}
                           >
-                            Resend
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy === `inv:${inv.id}`}
-                            onClick={() => void handleInviteAction(inv.id, "cancel")}
-                            className="rounded-lg border border-[#F1B7B1] bg-[#FDECEA] px-2.5 py-1 font-semibold text-[#B42318]"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-[#55536B]">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))
+                            {inv.lastEmailError}
+                          </p>
+                        ) : null}
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap">
+                        {inv.state === "Pending" || inv.state === "Expired" ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isBusyRow || isJustSent}
+                              title={
+                                isJustSent
+                                  ? "Email sent just now. Locked briefly to avoid sending duplicate emails."
+                                  : "Send a fresh 7-day invitation email"
+                              }
+                              onClick={() => void handleInviteAction(inv.id, "resend")}
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B1361] ${
+                                isJustSent
+                                  ? "border-[#CFE5AE] bg-[#EEF6E2] text-[#24400A] cursor-not-allowed"
+                                  : "border-[#CFCDE0] bg-white text-[#1B1361] hover:bg-[#EEEDF7] disabled:opacity-50"
+                              }`}
+                            >
+                              {isBusyRow ? (
+                                "Sending..."
+                              ) : isJustSent ? (
+                                <>
+                                  <Check className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                                  Sent
+                                </>
+                              ) : (
+                                "Resend"
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusyRow}
+                              onClick={() => void handleInviteAction(inv.id, "cancel")}
+                              className="rounded-lg border border-[#F1B7B1] bg-[#FDECEA] px-2.5 py-1.5 font-semibold text-[#B42318] hover:bg-[#FADBD8] disabled:opacity-50"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[#55536B]">-</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
