@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import type { WorkplanMemberRule } from "@/lib/settings/defaults";
 import {
   Calendar,
   CalendarPlus,
@@ -18,6 +19,8 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  UserMinus,
+  Users,
   X,
 } from "lucide-react";
 import { formatDateDMY } from "@/lib/qa/date-format";
@@ -72,6 +75,16 @@ function shortDayName(iso: string): string {
   return names[dow] || "";
 }
 
+function isExceptionFocusNote(note: string | null | undefined, campus: string | null | undefined): boolean {
+  const n = String(note || "").trim();
+  const c = String(campus || "").trim().toLowerCase();
+  return (
+    c === "not visiting" ||
+    n.startsWith("Not visiting ") ||
+    n.startsWith("Separate visit (")
+  );
+}
+
 export function WorkplansWorkspace() {
   const [weekStart, setWeekStart] = useState("");
   const [weekEnd, setWeekEnd] = useState("");
@@ -103,6 +116,9 @@ export function WorkplansWorkspace() {
   const [editCampus, setEditCampus] = useState("New Hargeisa Campus");
   const [editSection, setEditSection] = useState("");
   const [editFocus, setEditFocus] = useState("");
+  const [editApplyToTeam, setEditApplyToTeam] = useState(false);
+  const [editAwayFromTeam, setEditAwayFromTeam] = useState(false);
+  const [editAwayReason, setEditAwayReason] = useState("");
 
   // Tab 2: Monthly builder
   const [buildMonth, setBuildMonth] = useState("");
@@ -113,6 +129,21 @@ export function WorkplansWorkspace() {
   const [activities, setActivities] = useState<
     Array<{ startDate: string; endDate: string; activityType: string; label: string }>
   >([]);
+  const [selectedTeamEmails, setSelectedTeamEmails] = useState<string[]>([]);
+  const teamInitRef = useRef(false);
+  const [memberRules, setMemberRules] = useState<WorkplanMemberRule[]>([]);
+  const [ruleOfficerEmail, setRuleOfficerEmail] = useState("");
+  const [ruleScope, setRuleScope] = useState<"always" | "month">("always");
+  const [ruleWhenMode, setRuleWhenMode] = useState<"campus" | "dates">("campus");
+  const [ruleCampus, setRuleCampus] = useState("");
+  const [ruleStartDate, setRuleStartDate] = useState("");
+  const [ruleEndDate, setRuleEndDate] = useState("");
+  const [ruleAltAction, setRuleAltAction] = useState<"main_office" | "off_visit" | "other_campus">(
+    "main_office"
+  );
+  const [ruleAltCampus, setRuleAltCampus] = useState("");
+  const [ruleReason, setRuleReason] = useState("");
+  const [builderFeedback, setBuilderFeedback] = useState("");
   const [clearMonthOpen, setClearMonthOpen] = useState(false);
   const [clearIncludeManual, setClearIncludeManual] = useState(false);
   const [monthlyPrintData, setMonthlyPrintData] = useState<{
@@ -162,6 +193,7 @@ export function WorkplansWorkspace() {
           partialDays?: Record<string, string>;
           weekSchoolDays?: number;
           activities?: Array<{ startDate: string; endDate: string; activityType: string; label: string }>;
+          memberRules?: WorkplanMemberRule[];
           rows?: WorkplanRow[];
           error?: string;
         };
@@ -182,15 +214,33 @@ export function WorkplansWorkspace() {
           if (!editOfficerEmail) setEditOfficerEmail(json.currentUser.email);
         }
         setDays(json.days || []);
-        setOfficers(json.officers || []);
+        const nextOfficers = json.officers || [];
+        setOfficers(nextOfficers);
+        const nextCampuses = json.campuses || [];
+        setCampuses(nextCampuses);
+        if (!ruleCampus && nextCampuses.length > 0) {
+          setRuleCampus(nextCampuses[0].name);
+        }
+        const teamCandidates = nextOfficers.filter(
+          (o) => (o.role === "HOD" || o.role === "QUASO") && Boolean(o.email)
+        );
+        if (!teamInitRef.current && teamCandidates.length > 0) {
+          teamInitRef.current = true;
+          setSelectedTeamEmails(teamCandidates.map((o) => o.email));
+        }
+        if (!ruleOfficerEmail) {
+          const firstQuaso =
+            teamCandidates.find((o) => o.role === "QUASO") || teamCandidates[0];
+          if (firstQuaso) setRuleOfficerEmail(firstQuaso.email);
+        }
         setCanBuild(Boolean(json.canBuild));
         setCanEditAll(Boolean(json.canEditAll));
-        setCampuses(json.campuses || []);
         setClosureStatus(json.closureStatus || null);
         setClosedDays(json.closedDays || {});
         setPartialDays(json.partialDays || {});
         if (typeof json.weekSchoolDays === "number") setWeekSchoolDays(json.weekSchoolDays);
         setActivities(json.activities || []);
+        setMemberRules(json.memberRules || []);
         setRows(json.rows || []);
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : "Could not load workplans.");
@@ -198,8 +248,27 @@ export function WorkplansWorkspace() {
         setLoading(false);
       }
     },
-    [editDate, uploadDate, buildMonth, editOfficerEmail]
+    [editDate, uploadDate, buildMonth, editOfficerEmail, ruleCampus, ruleOfficerEmail]
   );
+
+  const loadMonthBuilderState = useCallback(async (targetMonth: string) => {
+    if (!/^\d{4}-\d{2}$/.test(targetMonth)) return;
+    try {
+      const res = await fetch(
+        `/api/workplans?mode=month&month=${encodeURIComponent(targetMonth)}`
+      );
+      if (!res.ok) return;
+      const json = (await res.json()) as {
+        activities?: Array<{ startDate: string; endDate: string; activityType: string; label: string }>;
+        memberRules?: WorkplanMemberRule[];
+      };
+      setActivities(json.activities || []);
+      if (json.memberRules) setMemberRules(json.memberRules);
+      setBuilderFeedback("");
+    } catch {
+      // keep existing builder state if reload fails
+    }
+  }, []);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -248,12 +317,23 @@ export function WorkplansWorkspace() {
     setEditDate(dayIso);
     const campusVal = existing?.campus || existing?.location || "New Hargeisa Campus";
     const mainOffice = campusVal.trim().toLowerCase() === "main office";
+    const awayFlag = isExceptionFocusNote(existing?.focusNotes, existing?.campus);
     setEditCampus(campusVal);
     setEditLocation(campusVal);
     setEditSection(mainOffice ? "" : existing?.sectionVisited || "");
     setEditFocus(
       existing?.focusNotes || (mainOffice ? "Office Work" : "")
     );
+    setEditApplyToTeam(false);
+    setEditAwayFromTeam(awayFlag);
+    if (awayFlag && existing?.focusNotes) {
+      const colonIdx = existing.focusNotes.indexOf(":");
+      setEditAwayReason(
+        colonIdx > -1 ? existing.focusNotes.slice(colonIdx + 1).trim() : existing.focusNotes
+      );
+    } else {
+      setEditAwayReason("");
+    }
     setErrorMsg("");
     setPrepareOpen(true);
   }
@@ -263,6 +343,13 @@ export function WorkplansWorkspace() {
     if (tab === "edit") {
       if (!editDate) setEditDate(today || weekStart);
       if (!editOfficerEmail && currentUser?.email) setEditOfficerEmail(currentUser.email);
+      setEditApplyToTeam(false);
+      setEditAwayFromTeam(false);
+      setEditAwayReason("");
+    } else if (tab === "builder") {
+      setBuilderFeedback("");
+      const target = buildMonth || month;
+      if (target) void loadMonthBuilderState(target);
     } else if (tab === "upload") {
       if (!uploadDate) setUploadDate(today || weekStart);
     }
@@ -272,10 +359,26 @@ export function WorkplansWorkspace() {
 
   async function saveDaySlot(e: React.FormEvent) {
     e.preventDefault();
+    if (!editApplyToTeam && editAwayFromTeam && !editAwayReason.trim()) {
+      setErrorMsg("Enter the reason why this member is not joining the team on this day so it appears on the calendar.");
+      return;
+    }
     setBusy(true);
     setNotice("");
     setErrorMsg("");
     try {
+      const finalFocus =
+        !editApplyToTeam && editAwayFromTeam
+          ? editCampus.trim().toLowerCase() === "main office" ||
+            editCampus.trim().toLowerCase() === "not visiting"
+            ? `Not visiting with team: ${editAwayReason.trim()}`
+            : `Separate visit: ${editAwayReason.trim()}`
+          : editFocus;
+      const finalSection =
+        !editApplyToTeam && editAwayFromTeam && editCampus.trim().toLowerCase() === "not visiting"
+          ? "Away from team"
+          : editSection;
+
       const res = await fetch("/api/workplans", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -284,9 +387,10 @@ export function WorkplansWorkspace() {
           workDate: editDate,
           location: editLocation || editCampus,
           campus: editCampus,
-          sectionVisited: editSection,
-          focusNotes: editFocus,
+          sectionVisited: finalSection,
+          focusNotes: finalFocus,
           officerEmail: canEditAll && editOfficerEmail ? editOfficerEmail : undefined,
+          applyToTeam: canEditAll && editApplyToTeam,
         }),
       });
       const json = (await res.json()) as { message?: string; error?: string };
@@ -301,23 +405,133 @@ export function WorkplansWorkspace() {
     }
   }
 
+  function labelForActivityType(type: string, customLabel: string): string {
+    const clean = customLabel.trim();
+    if (clean) return clean;
+    switch (type) {
+      case "no_obs_campus":
+        return "Campus monitoring (No observations)";
+      case "no_obs_office":
+        return "Main Office planning (No observations)";
+      case "revision":
+        return "Revision week";
+      case "mid_exams":
+        return "Mid-semester exams";
+      case "end_exams":
+        return "End-of-semester exams";
+      case "closed":
+        return "Schools closed";
+      default:
+        return "Main Office days";
+    }
+  }
+
+  function buildPendingActivityIfValid() {
+    if (!actStart || !actEnd) return null;
+    const alreadyPresent = activities.some(
+      (a) => a.startDate === actStart && a.endDate === actEnd && a.activityType === actType
+    );
+    if (alreadyPresent) return null;
+    return {
+      startDate: actStart,
+      endDate: actEnd,
+      activityType: actType,
+      label: labelForActivityType(actType, actLabel),
+    };
+  }
+
+  function buildPendingRuleIfValid(): WorkplanMemberRule | null {
+    const targetOfficer = officers.find((o) => o.email === ruleOfficerEmail);
+    if (!targetOfficer || !ruleReason.trim()) return null;
+    if (ruleWhenMode === "campus" && !ruleCampus) return null;
+    if (ruleWhenMode === "dates" && (!ruleStartDate || !ruleEndDate)) return null;
+    if (ruleAltAction === "other_campus" && !ruleAltCampus) return null;
+    return {
+      id: `rule_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      officerEmail: targetOfficer.email,
+      officerName: targetOfficer.name,
+      scope: ruleWhenMode === "dates" ? "month" : ruleScope,
+      month: (ruleWhenMode === "dates" || ruleScope === "month") ? (buildMonth || month) : undefined,
+      campus: ruleWhenMode === "campus" ? ruleCampus : undefined,
+      startDate: ruleWhenMode === "dates" ? ruleStartDate : undefined,
+      endDate: ruleWhenMode === "dates" ? ruleEndDate : undefined,
+      alternativeAction: ruleAltAction,
+      alternativeCampus: ruleAltAction === "other_campus" ? ruleAltCampus : undefined,
+      reason: ruleReason.trim(),
+    };
+  }
+
+  function handleAddMemberRule() {
+    setErrorMsg("");
+    if (!ruleOfficerEmail) {
+      setErrorMsg("Select a QA team member first.");
+      return;
+    }
+    if (ruleWhenMode === "campus" && !ruleCampus) {
+      setErrorMsg("Select the campus this exception applies to.");
+      return;
+    }
+    if (ruleWhenMode === "dates" && (!ruleStartDate || !ruleEndDate)) {
+      setErrorMsg("Pick both start and end dates for this member exception.");
+      return;
+    }
+    if (ruleAltAction === "other_campus" && !ruleAltCampus) {
+      setErrorMsg("Choose which alternative campus they will visit.");
+      return;
+    }
+    if (!ruleReason.trim()) {
+      setErrorMsg("Write the reason so it appears clearly on the workplan calendar.");
+      return;
+    }
+    const created = buildPendingRuleIfValid();
+    if (!created) return;
+    setMemberRules((prev) => [...prev, created]);
+    setRuleReason("");
+    setBuilderFeedback(`Added exception for ${created.officerName} (click Generate to apply).`);
+  }
+
   async function generateMonthPlan() {
     setBusy(true);
     setNotice("");
     setErrorMsg("");
     try {
+      const pendingAct = buildPendingActivityIfValid();
+      const activitiesToSend = pendingAct ? [...activities, pendingAct] : activities;
+      const pendingRule = buildPendingRuleIfValid();
+      const rulesToSend = pendingRule ? [...memberRules, pendingRule] : memberRules;
+      if (pendingAct) {
+        setActivities(activitiesToSend);
+        setActStart("");
+        setActEnd("");
+        setActLabel("");
+      }
+      if (pendingRule) {
+        setMemberRules(rulesToSend);
+        setRuleReason("");
+      }
+
+      const teamCandidateEmails = officers
+        .filter((o) => o.role === "HOD" || o.role === "QUASO")
+        .map((o) => o.email)
+        .filter(Boolean);
+      const targetEmails =
+        selectedTeamEmails.length > 0 ? selectedTeamEmails : teamCandidateEmails;
+
       const res = await fetch("/api/workplans", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "generate_month",
           month: buildMonth || month,
-          activities,
+          activities: activitiesToSend,
+          officerEmails: targetEmails,
+          memberRules: rulesToSend,
         }),
       });
       const json = (await res.json()) as { message?: string; error?: string };
       if (!res.ok) throw new Error(json.error || "Could not generate monthly workplan.");
       setNotice(json.message || "Generated monthly workplan.");
+      setBuilderFeedback("");
       setPrepareOpen(false);
       await load(weekStart);
     } catch (err) {
@@ -378,12 +592,29 @@ export function WorkplansWorkspace() {
       }
       endDate = cand;
     }
-    setActStart(startDate);
-    setActEnd(endDate);
-    if (!actLabel.trim()) setActLabel("Week 1 Orientation & Planning");
-    if (actType !== "no_obs_campus" && actType !== "no_obs_office") {
-      setActType("no_obs_campus");
-    }
+    const chosenType =
+      actType === "no_obs_campus" || actType === "no_obs_office" ? actType : "no_obs_campus";
+    const chosenLabel = actLabel.trim() || "Week 1 Orientation & Planning (No observations)";
+    setActivities((prev) => {
+      const filtered = prev.filter(
+        (a) => !(a.startDate === startDate && a.endDate === endDate)
+      );
+      return [
+        ...filtered,
+        {
+          startDate,
+          endDate,
+          activityType: chosenType,
+          label: chosenLabel,
+        },
+      ];
+    });
+    setActStart("");
+    setActEnd("");
+    setActLabel("");
+    setBuilderFeedback(
+      `Added Week 1 no-observation rule (${formatDateDMY(startDate)} – ${formatDateDMY(endDate)}). Click Generate below to update the schedule.`
+    );
   }
 
   async function downloadMonthlyWorkplan(format: "pdf" | "csv") {
@@ -583,9 +814,8 @@ export function WorkplansWorkspace() {
               <tr className="border-b-2 border-[#1B1361] bg-[#FAFBFD] text-left text-[#1B1361]">
                 <th className="p-2">Date</th>
                 <th className="p-2">Day</th>
-                <th className="p-2">Officer</th>
-                <th className="p-2">Campus / Location</th>
-                <th className="p-2">Section</th>
+                <th className="p-2">Team Campus &amp; Section</th>
+                <th className="p-2">QA Visiting Team &amp; Exceptions</th>
                 <th className="p-2">Focus / Notes</th>
               </tr>
             </thead>
@@ -601,27 +831,73 @@ export function WorkplansWorkspace() {
                       <tr key={dIso} className={closedNote ? "bg-[#F3F5FA]" : ""}>
                         <td className="p-2 tabular-nums font-semibold">{formatDateDMY(dIso)}</td>
                         <td className="p-2">{shortDayName(dIso)}</td>
-                        <td className="p-2 text-[#55536B]">—</td>
                         <td className="p-2 font-semibold text-[#55536B]">
                           {closedNote ? "Closed" : "Unscheduled"}
                         </td>
-                        <td className="p-2">—</td>
+                        <td className="p-2 text-[#55536B]">-</td>
                         <td className="p-2 text-[#55536B]">{closedNote || partialNote || ""}</td>
                       </tr>
                     );
                   }
-                  return dayRows.map((r, idx) => (
-                    <tr key={`${dIso}-${idx}`}>
-                      <td className="p-2 tabular-nums font-semibold">{formatDateDMY(dIso)}</td>
-                      <td className="p-2">{shortDayName(dIso)}</td>
-                      <td className="p-2 font-semibold">{r.officerName || ""}</td>
-                      <td className="p-2 font-bold text-[#1B1361]">
-                        {r.campus || r.location || ""}
+
+                  const analystEmails = new Set(
+                    officers.filter((o) => o.role === "Data Analyst").map((o) => o.email.toLowerCase())
+                  );
+                  const analystRows = dayRows.filter((r) =>
+                    r.officerEmail ? analystEmails.has(r.officerEmail.toLowerCase()) : false
+                  );
+                  const teamRows = dayRows.filter((r) => !analystRows.includes(r));
+
+                  const regularTeamRows = teamRows.filter(
+                    (r) => !isExceptionFocusNote(r.focusNotes, r.campus)
+                  );
+                  const exceptionTeamRows = teamRows.filter((r) =>
+                    isExceptionFocusNote(r.focusNotes, r.campus)
+                  );
+                  const leadRow = regularTeamRows[0] || teamRows[0];
+                  const visitingNames = regularTeamRows
+                    .map((r) => r.officerName)
+                    .filter((n): n is string => Boolean(n));
+
+                  return (
+                    <tr key={dIso} className="align-top">
+                      <td className="p-2 tabular-nums font-semibold whitespace-nowrap">
+                        {formatDateDMY(dIso)}
                       </td>
-                      <td className="p-2">{r.sectionVisited || ""}</td>
-                      <td className="p-2">{r.focusNotes || partialNote || ""}</td>
+                      <td className="p-2 whitespace-nowrap">{shortDayName(dIso)}</td>
+                      <td className="p-2">
+                        <span className="font-bold text-[#1B1361]">
+                          {leadRow?.campus || leadRow?.location || "-"}
+                        </span>
+                        {leadRow?.sectionVisited ? (
+                          <span className="block text-[10px] text-[#55536B]">
+                            {leadRow.sectionVisited}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="p-2 space-y-1">
+                        {visitingNames.length > 0 ? (
+                          <p className="font-semibold text-[#18153A]">
+                            Team: {visitingNames.join(", ")}
+                          </p>
+                        ) : null}
+                        {exceptionTeamRows.map((ex, i) => (
+                          <p key={i} className="text-[10.5px] font-semibold text-[#8A5300]">
+                            {ex.officerName}: {ex.campus || ex.location} ({ex.focusNotes || "Separate"})
+                          </p>
+                        ))}
+                        {analystRows.map((ar, i) => (
+                          <p key={`da-${i}`} className="text-[10.5px] text-[#55536B]">
+                            Data Analyst ({ar.officerName}): {ar.campus || ar.location}
+                            {ar.focusNotes ? `: ${ar.focusNotes}` : ""}
+                          </p>
+                        ))}
+                      </td>
+                      <td className="p-2 text-[#374151]">
+                        {leadRow?.focusNotes || partialNote || ""}
+                      </td>
                     </tr>
-                  ));
+                  );
                 })}
             </tbody>
           </table>
@@ -902,7 +1178,11 @@ export function WorkplansWorkspace() {
                         ) : null}
                       </div>
                       <p className="mt-1 text-[11px] print:text-[11px] text-[#55536B]">
-                        {officer.role === "HOD" ? "Head of QA" : officer.section || officer.role}
+                        {officer.role === "HOD"
+                          ? "Head of QA"
+                          : officer.role === "Data Analyst"
+                            ? "Data Analyst · Own plan"
+                            : officer.section || officer.role}
                       </p>
                     </td>
 
@@ -912,6 +1192,7 @@ export function WorkplansWorkspace() {
                       const closedReason = closedDays[dayIso];
                       const isOffice =
                         (slot?.campus || slot?.location || "").toLowerCase().includes("office");
+                      const isAway = isExceptionFocusNote(slot?.focusNotes, slot?.campus);
 
                       return (
                         <td
@@ -919,9 +1200,11 @@ export function WorkplansWorkspace() {
                           className={`group p-2.5 print:p-2 align-top border-r last:border-r-0 border-[#E4E6F0] min-w-[112px] lg:min-w-0 ${
                             closedReason
                               ? "bg-[#F8FAFC] print:bg-white"
-                              : isToday
-                                ? "bg-[#F4F9EE]/75 print:bg-white"
-                                : ""
+                              : isAway
+                                ? "bg-[#FFFBEB] print:bg-[#FFFDF5]"
+                                : isToday
+                                  ? "bg-[#F4F9EE]/75 print:bg-white"
+                                  : ""
                           }`}
                         >
                           {slot ? (
@@ -929,7 +1212,11 @@ export function WorkplansWorkspace() {
                               <div className="flex items-start justify-between gap-1.5">
                                 <span
                                   className={`font-bold leading-snug print:text-[12.5px] ${
-                                    isOffice ? "text-[#374151]" : "text-[#1B1361]"
+                                    isAway
+                                      ? "text-[#8A5300]"
+                                      : isOffice
+                                        ? "text-[#374151]"
+                                        : "text-[#1B1361]"
                                   }`}
                                 >
                                   {slot.campus || slot.location || "Scheduled"}
@@ -950,14 +1237,26 @@ export function WorkplansWorkspace() {
                                 ) : null}
                               </div>
 
-                              {slot.sectionVisited ? (
+                              {isAway ? (
+                                <span className="inline-block rounded-full border border-[#F3D9A6] bg-[#FDF3E1] px-2 py-0.5 text-[10px] font-bold text-[#8A5300]">
+                                  Separate from team
+                                </span>
+                              ) : null}
+
+                              {slot.sectionVisited && !isAway ? (
                                 <p className="text-[11px] print:text-[11.5px] font-semibold text-[#55536B] print:text-[#374151]">
                                   {slot.sectionVisited}
                                 </p>
                               ) : null}
 
                               {slot.focusNotes ? (
-                                <p className="text-[11px] print:text-[11.5px] leading-relaxed print:leading-snug text-[#4B5563] print:text-[#1F2937] break-words">
+                                <p
+                                  className={`text-[11px] print:text-[11.5px] leading-relaxed print:leading-snug break-words ${
+                                    isAway
+                                      ? "font-semibold text-[#78350F]"
+                                      : "text-[#4B5563] print:text-[#1F2937]"
+                                  }`}
+                                >
                                   {slot.focusNotes}
                                 </p>
                               ) : null}
@@ -1151,11 +1450,15 @@ export function WorkplansWorkspace() {
                             ) {
                               setEditFocus("Office Work");
                             }
+                          } else if (next.trim().toLowerCase() === "not visiting") {
+                            setEditSection("Away from team");
+                            setEditAwayFromTeam(true);
                           }
                         }}
                         className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-2 font-normal"
                       >
                         <option value="Main Office">Main Office</option>
+                        <option value="Not Visiting">Not Visiting (Away / Leave)</option>
                         {campuses.map((c) => (
                           <option key={c.name} value={c.name}>
                             {c.name}
@@ -1187,7 +1490,76 @@ export function WorkplansWorkspace() {
                     </label>
                   </div>
 
-                  {isMainOffice ? (
+                  {canEditAll ? (
+                    <div className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-3 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-[#1B1361]">Team &amp; exception options</span>
+                        <div className="inline-flex rounded-lg border border-[#D4D6E4] bg-white p-0.5 text-[11px] font-semibold">
+                          <button
+                            type="button"
+                            onClick={() => setEditApplyToTeam(false)}
+                            className={`rounded-md px-2.5 py-1 ${
+                              !editApplyToTeam ? "bg-[#1B1361] text-white" : "text-[#55536B]"
+                            }`}
+                          >
+                            This member only
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditApplyToTeam(true);
+                              setEditAwayFromTeam(false);
+                            }}
+                            className={`rounded-md px-2.5 py-1 ${
+                              editApplyToTeam ? "bg-[#1B1361] text-white" : "text-[#55536B]"
+                            }`}
+                          >
+                            Whole QUASO team
+                          </button>
+                        </div>
+                      </div>
+                      {!editApplyToTeam ? (
+                        <div className="space-y-2">
+                          <label className="flex items-center gap-2 text-xs font-semibold text-[#8A5300] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={editAwayFromTeam}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setEditAwayFromTeam(checked);
+                                if (checked && editCampus !== "Main Office" && editCampus !== "Not Visiting") {
+                                  setEditCampus("Main Office");
+                                  setEditLocation("Main Office");
+                                  setEditSection("");
+                                }
+                              }}
+                              className="h-4 w-4 rounded border-[#D4D6E4]"
+                            />
+                            Not visiting with the team today (write reason on calendar)
+                          </label>
+                          {editAwayFromTeam ? (
+                            <label className="block space-y-1 font-semibold text-[#18153A]">
+                              Reason shown on calendar *
+                              <input
+                                type="text"
+                                required
+                                placeholder="e.g. No Arabic classes at this campus, Official leave, or Admin work"
+                                value={editAwayReason}
+                                onChange={(e) => setEditAwayReason(e.target.value)}
+                                className="w-full rounded-xl border border-[#F3D9A6] bg-white px-3 py-2 font-normal"
+                              />
+                            </label>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-[#55536B]">
+                          Updates HOD and all QUASO members for this day while respecting standing campus exceptions (Data Analyst keeps his own schedule).
+                        </p>
+                      )}
+                    </div>
+                  ) : null}
+
+                  {editAwayFromTeam && !editApplyToTeam ? null : isMainOffice ? (
                     <div className="space-y-1.5">
                       <span className="block font-semibold">Focus / notes (Main Office)</span>
                       <div className="flex flex-wrap gap-2">
@@ -1243,15 +1615,251 @@ export function WorkplansWorkspace() {
                     <div>
                       <p className="font-bold text-[#1B1361]">Monthly Workplan Builder (HOD)</p>
                       <p className="text-[#55536B]">
-                        Auto-rotates campuses Sat–Wed without repeating back-to-back locations and keeps Thursday for Main Office compilation.
+                        Autofills HOD and QUASO team members together Sat–Wed (Data Analyst prepares his own schedule).
                       </p>
                     </div>
                     <input
                       type="month"
                       value={buildMonth}
-                      onChange={(e) => setBuildMonth(e.target.value)}
+                      onChange={(e) => {
+                        const nextMonth = e.target.value;
+                        setBuildMonth(nextMonth);
+                        if (nextMonth) void loadMonthBuilderState(nextMonth);
+                      }}
                       className="rounded-xl border border-[#D4D6E4] px-3 py-1.5 font-semibold"
                     />
+                  </div>
+
+                  {builderFeedback ? (
+                    <div className="rounded-xl border border-[#CFE5AE] bg-[#EEF6E2] px-3 py-2 text-xs font-semibold text-[#24400A]">
+                      {builderFeedback}
+                    </div>
+                  ) : null}
+
+                  {/* Team Autofill Selection */}
+                  <div className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-4 space-y-2.5">
+                    <div className="flex items-center gap-1.5 font-semibold text-[#1B1361]">
+                      <Users className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                      <span>Team members to autofill</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {officers.map((officer) => {
+                        const isAnalyst = officer.role === "Data Analyst";
+                        const checked =
+                          !isAnalyst && selectedTeamEmails.includes(officer.email);
+                        return (
+                          <label
+                            key={officer.email || officer.name}
+                            className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs ${
+                              isAnalyst
+                                ? "border-[#E4E6F0] bg-[#F3F4F8] text-[#55536B] cursor-not-allowed"
+                                : checked
+                                  ? "border-[#1B1361] bg-[#EEEDF7] font-semibold text-[#1B1361] cursor-pointer"
+                                  : "border-[#D4D6E4] bg-white text-[#55536B] cursor-pointer"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              disabled={isAnalyst}
+                              checked={checked}
+                              onChange={(e) => {
+                                if (isAnalyst) return;
+                                setSelectedTeamEmails((prev) =>
+                                  e.target.checked
+                                    ? Array.from(new Set([...prev, officer.email]))
+                                    : prev.filter((em) => em !== officer.email)
+                                );
+                              }}
+                              className="h-3.5 w-3.5 accent-[#1B1361]"
+                            />
+                            <span>{officer.name}</span>
+                            <span className="text-[10px] opacity-80">
+                              {isAnalyst
+                                ? "Prepares own workplan"
+                                : officer.role === "HOD"
+                                  ? "HOD"
+                                  : officer.section || "QUASO"}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Member Exceptions (with Reason on Calendar) */}
+                  <div className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-4 space-y-3">
+                    <div className="flex items-center gap-1.5 font-semibold text-[#1B1361]">
+                      <UserMinus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                      <span>When a member does not visit a campus with the team</span>
+                    </div>
+                    <p className="text-[11px] text-[#55536B]">
+                      Exclude a member from a campus visit (always or for specific dates). Their status and reason will appear directly on the workplan calendar.
+                    </p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-[#55536B]">Team member</span>
+                        <select
+                          value={ruleOfficerEmail}
+                          onChange={(e) => setRuleOfficerEmail(e.target.value)}
+                          className="w-full rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-1.5"
+                        >
+                          {officers
+                            .filter((o) => o.role === "HOD" || o.role === "QUASO")
+                            .map((o) => (
+                              <option key={o.email} value={o.email}>
+                                {o.name} ({o.section || o.role})
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-[#55536B]">Applies</span>
+                        <select
+                          value={ruleWhenMode === "dates" ? "dates" : ruleScope}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            if (v === "dates") {
+                              setRuleWhenMode("dates");
+                              setRuleScope("month");
+                            } else {
+                              setRuleWhenMode("campus");
+                              setRuleScope(v === "month" ? "month" : "always");
+                            }
+                          }}
+                          className="w-full rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-1.5"
+                        >
+                          <option value="always">Always when team visits campus</option>
+                          <option value="month">This month when team visits campus</option>
+                          <option value="dates">Specific dates in this month</option>
+                        </select>
+                      </label>
+
+                      {ruleWhenMode === "campus" ? (
+                        <label className="space-y-1">
+                          <span className="text-[11px] text-[#55536B]">Campus not visited</span>
+                          <select
+                            value={ruleCampus}
+                            onChange={(e) => setRuleCampus(e.target.value)}
+                            className="w-full rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-1.5"
+                          >
+                            {campuses.map((c) => (
+                              <option key={c.name} value={c.name}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="space-y-1">
+                            <span className="text-[11px] text-[#55536B]">From</span>
+                            <input
+                              type="date"
+                              value={ruleStartDate}
+                              onChange={(e) => setRuleStartDate(e.target.value)}
+                              className="w-full rounded-xl border border-[#D4D6E4] bg-white px-2 py-1.5"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-[11px] text-[#55536B]">To</span>
+                            <input
+                              type="date"
+                              value={ruleEndDate}
+                              onChange={(e) => setRuleEndDate(e.target.value)}
+                              className="w-full rounded-xl border border-[#D4D6E4] bg-white px-2 py-1.5"
+                            />
+                          </label>
+                        </div>
+                      )}
+
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-[#55536B]">Place them at</span>
+                        <select
+                          value={ruleAltAction}
+                          onChange={(e) =>
+                            setRuleAltAction(
+                              e.target.value as "main_office" | "off_visit" | "other_campus"
+                            )
+                          }
+                          className="w-full rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-1.5"
+                        >
+                          <option value="main_office">Main Office (Admin / Work)</option>
+                          <option value="off_visit">Not Visiting (Off / Leave)</option>
+                          <option value="other_campus">Visit another campus</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    {ruleAltAction === "other_campus" ? (
+                      <label className="block space-y-1">
+                        <span className="text-[11px] text-[#55536B]">Alternative campus</span>
+                        <select
+                          value={ruleAltCampus}
+                          onChange={(e) => setRuleAltCampus(e.target.value)}
+                          className="w-full rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-1.5"
+                        >
+                          <option value="">Choose campus...</option>
+                          {campuses.map((c) => (
+                            <option key={c.name} value={c.name}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : null}
+
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        type="text"
+                        placeholder="Reason shown on calendar (e.g. No Somali section at Main KG, or On leave)"
+                        value={ruleReason}
+                        onChange={(e) => setRuleReason(e.target.value)}
+                        className="flex-1 min-w-[200px] rounded-xl border border-[#D4D6E4] bg-white px-3 py-1.5"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddMemberRule}
+                        className="rounded-xl border border-[#F3D9A6] bg-[#FDF3E1] px-3 py-1.5 font-bold text-[#8A5300] hover:bg-[#FCE8C3]"
+                      >
+                        + Add exception
+                      </button>
+                    </div>
+
+                    {memberRules.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {memberRules.map((r) => (
+                          <span
+                            key={r.id}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[#F3D9A6] bg-white px-3 py-1 text-[11px]"
+                          >
+                            <span className="rounded bg-[#FDF3E1] px-1.5 py-0.5 text-[10px] font-bold text-[#8A5300]">
+                              {r.scope === "always" ? "Always" : "This month"}
+                            </span>
+                            <span className="font-semibold text-[#18153A]">{r.officerName}:</span>
+                            <span>
+                              {r.campus || `${formatDateDMY(r.startDate)} – ${formatDateDMY(r.endDate)}`}{" "}
+                              →{" "}
+                              {r.alternativeAction === "main_office"
+                                ? "Main Office"
+                                : r.alternativeAction === "off_visit"
+                                  ? "Not Visiting"
+                                  : r.alternativeCampus}{" "}
+                              ({r.reason})
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Remove exception for ${r.officerName}`}
+                              onClick={() =>
+                                setMemberRules((prev) => prev.filter((item) => item.id !== r.id))
+                              }
+                              className="text-[#B42318] font-bold hover:opacity-75"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="rounded-xl border border-[#E4E6F0] bg-[#FAFBFD] p-4 space-y-3">
@@ -1306,18 +1914,24 @@ export function WorkplansWorkspace() {
                         <button
                           type="button"
                           onClick={() => {
-                            if (actStart && actEnd && actLabel.trim()) {
-                              setActivities((p) => [
-                                ...p,
-                                {
-                                  startDate: actStart,
-                                  endDate: actEnd,
-                                  activityType: actType,
-                                  label: actLabel.trim(),
-                                },
-                              ]);
-                              setActLabel("");
+                            if (!actStart || !actEnd) {
+                              setErrorMsg("Choose start and end dates for the activity.");
+                              return;
                             }
+                            const label = labelForActivityType(actType, actLabel);
+                            setActivities((p) => [
+                              ...p,
+                              {
+                                startDate: actStart,
+                                endDate: actEnd,
+                                activityType: actType,
+                                label,
+                              },
+                            ]);
+                            setActStart("");
+                            setActEnd("");
+                            setActLabel("");
+                            setBuilderFeedback(`Added "${label}" to month rules.`);
                           }}
                           className="w-full rounded-xl border border-[#CFCDE0] bg-[#EEEDF7] px-3 py-1.5 font-bold text-[#1B1361]"
                         >
@@ -1327,13 +1941,13 @@ export function WorkplansWorkspace() {
                     </div>
                     <input
                       type="text"
-                      placeholder="Activity label (e.g. Week 1 Orientation or End-of-semester exams)"
+                      placeholder="Activity label (optional, auto-fills from type if left blank)"
                       value={actLabel}
                       onChange={(e) => setActLabel(e.target.value)}
                       className="w-full rounded-xl border border-[#D4D6E4] bg-white px-3 py-1.5"
                     />
                     <p className="text-[11px] text-[#55536B]">
-                      Tip: You can add mixed date ranges in the same week (for example, Sat–Mon at Campus checks and Tue–Wed at Main Office). Both No-observation options pause lesson observation targets automatically while keeping daily reporting open.
+                      Tip: Both No-observation options pause lesson observation targets automatically while keeping daily reporting open. Any dates or rules filled in above are included automatically when you click Generate.
                     </p>
                     {activities.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5 pt-1">

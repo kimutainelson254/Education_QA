@@ -199,6 +199,20 @@ export interface AcademicYearConfig {
   semesters: AcademicSemesterConfig[];
 }
 
+export interface WorkplanMemberRule {
+  id: string;
+  officerEmail: string;
+  officerName: string;
+  scope: "always" | "month";
+  month?: string;
+  campus?: string;
+  startDate?: string;
+  endDate?: string;
+  alternativeAction: "main_office" | "off_visit" | "other_campus";
+  alternativeCampus?: string;
+  reason: string;
+}
+
 export const DEFAULT_REMINDERS: ReminderSettings = {
   dailyMissingEnabled: true,
   dailyMissingHourEat: 20,
@@ -251,6 +265,7 @@ export const SETTING_DEFAULTS = {
     }
   >,
   education_manager_email: "" as string,
+  workplan_member_rules: [] as WorkplanMemberRule[],
 };
 
 export type SettingKey = keyof typeof SETTING_DEFAULTS;

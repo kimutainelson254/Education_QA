@@ -7,6 +7,7 @@ import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/audit";
 import { requireAuthorizedUser } from "@/lib/auth/permissions";
 import { getAllSettings, saveSettingValue } from "@/lib/settings/store";
+import type { WorkplanMemberRule } from "@/lib/settings/defaults";
 import { detectWorkplanFileType, extractDocxText } from "@/lib/workplans/docx";
 import { formatDateDMY } from "@/lib/qa/date-format";
 import {
@@ -77,11 +78,28 @@ const UpdateSlotSchema = z.object({
   sectionVisited: z.string().trim().optional().default(""),
   focusNotes: z.string().trim().optional().default(""),
   officerEmail: z.string().trim().email().optional(),
+  applyToTeam: z.boolean().optional().default(false),
+});
+
+const MemberRuleSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  officerEmail: z.string().trim().email(),
+  officerName: z.string().trim().min(1).max(120),
+  scope: z.enum(["always", "month"]),
+  month: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+  campus: z.string().trim().optional(),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  alternativeAction: z.enum(["main_office", "off_visit", "other_campus"]),
+  alternativeCampus: z.string().trim().optional(),
+  reason: z.string().trim().min(1).max(200),
 });
 
 const GenerateMonthSchema = z.object({
   action: z.literal("generate_month"),
   month: z.string().regex(/^\d{4}-\d{2}$/),
+  officerEmails: z.array(z.string().trim().email()).optional(),
+  memberRules: z.array(MemberRuleSchema).optional(),
   activities: z
     .array(
       z.object({
@@ -103,6 +121,71 @@ const GenerateMonthSchema = z.object({
     .optional()
     .default([]),
 });
+
+const ROLE_ORDER: Record<string, number> = {
+  HOD: 0,
+  QUASO: 1,
+  "Data Analyst": 2,
+};
+
+function findMatchingMemberRule(
+  officerEmail: string,
+  workDate: string,
+  teamCampus: string,
+  rules: WorkplanMemberRule[]
+): WorkplanMemberRule | null {
+  const emailLow = officerEmail.trim().toLowerCase();
+  const isMainOffice = teamCampus.trim().toLowerCase() === "main office";
+  // Prefer specific date-range exceptions before standing campus rules
+  for (const r of rules) {
+    if (r.officerEmail.trim().toLowerCase() !== emailLow) continue;
+    if (r.startDate && r.endDate && workDate >= r.startDate && workDate <= r.endDate) {
+      if (!r.campus || (!isMainOffice && r.campus === teamCampus)) {
+        return r;
+      }
+    }
+  }
+  if (!isMainOffice) {
+    for (const r of rules) {
+      if (r.officerEmail.trim().toLowerCase() !== emailLow) continue;
+      if (r.startDate || r.endDate) continue;
+      if (r.campus && r.campus === teamCampus) {
+        return r;
+      }
+    }
+  }
+  return null;
+}
+
+function applyMemberRuleToSlot(
+  teamCampus: string,
+  rule: WorkplanMemberRule
+): { location: string; campus: string; sectionVisited: string; focusNotes: string } {
+  const reason = rule.reason.trim();
+  if (rule.alternativeAction === "off_visit") {
+    return {
+      location: "Not Visiting",
+      campus: "Not Visiting",
+      sectionVisited: "Away from team",
+      focusNotes: `Not visiting ${teamCampus}: ${reason}`,
+    };
+  }
+  if (rule.alternativeAction === "other_campus" && rule.alternativeCampus?.trim()) {
+    const alt = rule.alternativeCampus.trim();
+    return {
+      location: alt,
+      campus: alt,
+      sectionVisited: "Separate visit",
+      focusNotes: `Separate visit (not joining ${teamCampus}): ${reason}`,
+    };
+  }
+  return {
+    location: "Main Office",
+    campus: "Main Office",
+    sectionVisited: "Office Work",
+    focusNotes: `Not visiting ${teamCampus}: ${reason}`,
+  };
+}
 
 const ClearMonthSchema = z.object({
   action: z.literal("clear_month"),
@@ -185,7 +268,11 @@ export async function GET(request: NextRequest) {
         (u.role === "HOD" || u.role === "QUASO" || u.role === "Data Analyst") &&
         u.email.trim().toLowerCase() !== myEmailLow
     )
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => {
+      const ra = ROLE_ORDER[a.role] ?? 9;
+      const rb = ROLE_ORDER[b.role] ?? 9;
+      return ra !== rb ? ra - rb : a.name.localeCompare(b.name);
+    });
 
   for (const u of deptUsers) {
     const key = u.email.trim().toLowerCase();
@@ -273,6 +360,9 @@ export async function GET(request: NextRequest) {
     partialDays,
     weekSchoolDays,
     activities,
+    memberRules: (settings.workplan_member_rules || []).filter(
+      (r) => r.scope === "always" || !r.month || r.month === month
+    ),
     rows: weekRows,
   });
 }
@@ -434,6 +524,82 @@ export async function POST(request: NextRequest) {
     }
     const d = parsed.data;
 
+    if (d.applyToTeam) {
+      if (auth.user.role !== "HOD") {
+        return NextResponse.json(
+          { error: "Only the Head of QA can update the whole QUASO team at once." },
+          { status: 403 }
+        );
+      }
+      const [{ values: settings }, activeUsers] = await Promise.all([
+        getAllSettings(env.DB),
+        db
+          .select({ name: users.name, email: users.email, role: users.role, section: users.section, status: users.status })
+          .from(users)
+          .where(eq(users.status, "Active")),
+      ]);
+      const monthKey = d.workDate.slice(0, 7);
+      const activeRules = (settings.workplan_member_rules || []).filter(
+        (r) => r.scope === "always" || !r.month || r.month === monthKey
+      );
+      const teamMembers = activeUsers.filter((u) => u.role === "HOD" || u.role === "QUASO");
+      if (!teamMembers.some((m) => m.email.toLowerCase() === auth.user.email.toLowerCase())) {
+        teamMembers.unshift({
+          name: auth.user.name,
+          email: auth.user.email,
+          role: auth.user.role,
+          section: auth.user.section || "Department",
+          status: "Active",
+        });
+      }
+      const dow = dayOfWeekUtc(d.workDate);
+      const isMainOffice = d.campus.trim().toLowerCase() === "main office";
+      let updatedCount = 0;
+      for (const member of teamMembers) {
+        const matchedRule = findMatchingMemberRule(member.email, d.workDate, d.campus, activeRules);
+        const resolved = matchedRule
+          ? applyMemberRuleToSlot(d.campus, matchedRule)
+          : {
+              location: d.location,
+              campus: d.campus,
+              sectionVisited: isMainOffice ? "" : d.sectionVisited || "",
+              focusNotes: d.focusNotes || "",
+            };
+        const existing = await db
+          .select({ id: workplans.id })
+          .from(workplans)
+          .where(and(eq(workplans.officerEmail, member.email), eq(workplans.workDate, d.workDate)))
+          .limit(1);
+        const id = existing[0]?.id || crypto.randomUUID();
+        const values = {
+          officerName: member.name,
+          officerEmail: member.email,
+          section: member.section || "Department",
+          workDate: d.workDate,
+          dayName: DAY_NAMES[dow] || "",
+          location: resolved.location,
+          campus: resolved.campus,
+          sectionVisited: resolved.sectionVisited || null,
+          focusNotes: resolved.focusNotes || null,
+          source: "App",
+          updatedAt: nowIso,
+          rowHash: `app:wp:${id}:${nowIso}`,
+          sourceSheet: "App",
+          importedAt: nowIso,
+        };
+        if (existing[0]) {
+          await db.update(workplans).set(values).where(eq(workplans.id, id));
+        } else {
+          await db.insert(workplans).values({ id, ...values });
+        }
+        updatedCount++;
+      }
+      return NextResponse.json({
+        ok: true,
+        message: `Updated ${updatedCount} QA team member(s) for ${formatDateDMY(d.workDate)} (${d.campus}).`,
+      });
+    }
+
     let targetEmail = auth.user.email;
     let targetName = auth.user.name;
     let targetSection = auth.user.section || "Department";
@@ -467,6 +633,7 @@ export async function POST(request: NextRequest) {
     const id = existing[0]?.id || crypto.randomUUID();
     const rowHash = `app:wp:${id}:${nowIso}`;
     const isMainOffice = d.campus.trim().toLowerCase() === "main office";
+    const isNotVisiting = d.campus.trim().toLowerCase() === "not visiting";
     const values = {
       officerName: targetName,
       officerEmail: targetEmail,
@@ -475,7 +642,11 @@ export async function POST(request: NextRequest) {
       dayName: DAY_NAMES[dow] || "",
       location: d.location,
       campus: d.campus,
-      sectionVisited: isMainOffice ? null : d.sectionVisited || null,
+      sectionVisited: isMainOffice
+        ? null
+        : isNotVisiting
+          ? d.sectionVisited || "Away from team"
+          : d.sectionVisited || null,
       focusNotes: d.focusNotes || null,
       source: "App",
       updatedAt: nowIso,
@@ -507,11 +678,63 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: "Choose a valid YYYY-MM month." }, { status: 400 });
     }
-    const { month, activities } = parsed.data;
-    const [{ values: settings }, openActs] = await Promise.all([
+    const { month, activities, officerEmails, memberRules } = parsed.data;
+    const [{ values: settings }, openActs, activeUsers] = await Promise.all([
       getAllSettings(env.DB),
       db.select().from(actionItems),
+      db
+        .select({
+          name: users.name,
+          email: users.email,
+          role: users.role,
+          section: users.section,
+          status: users.status,
+        })
+        .from(users)
+        .where(eq(users.status, "Active")),
     ]);
+
+    // Merge & persist recurring + monthly member exceptions
+    let nextAllRules: WorkplanMemberRule[] = settings.workplan_member_rules || [];
+    if (memberRules !== undefined) {
+      const preservedOtherMonthRules = nextAllRules.filter(
+        (r) => r.scope === "month" && r.month && r.month !== month
+      );
+      const cleanIncoming = memberRules.map((r) => ({
+        ...r,
+        month: r.scope === "month" ? r.month || month : undefined,
+      }));
+      nextAllRules = [...preservedOtherMonthRules, ...cleanIncoming];
+      await saveSettingValue(env.DB, "workplan_member_rules", nextAllRules, auth.user);
+    }
+    const activeRules = nextAllRules.filter(
+      (r) => r.scope === "always" || !r.month || r.month === month
+    );
+
+    // Build target team: HOD + selected QUASO officers (Data Analyst always excluded so they keep their own plan)
+    const eligibleTeam = activeUsers.filter((u) => u.role === "HOD" || u.role === "QUASO");
+    if (!eligibleTeam.some((u) => u.email.toLowerCase() === auth.user.email.toLowerCase())) {
+      eligibleTeam.unshift({
+        name: auth.user.name,
+        email: auth.user.email,
+        role: auth.user.role,
+        section: auth.user.section || "Department",
+        status: "Active",
+      });
+    }
+    const requestedEmailSet =
+      officerEmails && officerEmails.length > 0
+        ? new Set(officerEmails.map((e) => e.trim().toLowerCase()))
+        : null;
+    const targetOfficers = requestedEmailSet
+      ? eligibleTeam.filter((u) => requestedEmailSet.has(u.email.trim().toLowerCase()))
+      : eligibleTeam;
+    if (targetOfficers.length === 0) {
+      return NextResponse.json(
+        { error: "Select at least one HOD or QUASO member to fill the workplan." },
+        { status: 400 }
+      );
+    }
 
     // Save month activities
     await db
@@ -618,7 +841,11 @@ export async function POST(request: NextRequest) {
         vi++;
         prevLastLoc = pick.loc;
         const openN = openActCounts.get(pick.campus) || 0;
-        const isCampusNoObs = act?.activityType === "no_obs_campus";
+        const isCampusNoObs =
+          act?.activityType === "no_obs_campus" ||
+          act?.activityType === "revision" ||
+          act?.activityType === "mid_exams" ||
+          act?.activityType === "end_exams";
         generatedRows.push({
           workDate: d.date,
           dayName: d.dayName,
@@ -636,34 +863,75 @@ export async function POST(request: NextRequest) {
       }
     });
 
-    // Save generated schedule for current officer cleanly
-    for (const g of generatedRows) {
-      const existing = await db
-        .select({ id: workplans.id })
-        .from(workplans)
-        .where(and(eq(workplans.officerEmail, auth.user.email), eq(workplans.workDate, g.workDate)))
-        .limit(1);
-      const id = existing[0]?.id || crypto.randomUUID();
-      const values = {
-        officerName: auth.user.name,
-        officerEmail: auth.user.email,
-        section: auth.user.section || "Department",
-        workDate: g.workDate,
-        dayName: g.dayName,
-        location: g.location,
-        campus: g.campus,
-        sectionVisited: g.sectionVisited,
-        focusNotes: g.focusNotes,
-        source: "Builder",
-        updatedAt: nowIso,
-        rowHash: `app:wp:${id}:${nowIso}`,
-        sourceSheet: "App",
-        importedAt: nowIso,
-      };
-      if (existing[0]) {
-        await db.update(workplans).set(values).where(eq(workplans.id, id));
-      } else {
-        await db.insert(workplans).values({ id, ...values });
+    // Clear stale Builder-generated rows in this month for targeted team officers (keeps Data Analyst & uploaded docs safe)
+    const targetEmailSet = new Set(targetOfficers.map((u) => u.email.trim().toLowerCase()));
+    const existingMonthRows = await db
+      .select({
+        id: workplans.id,
+        officerEmail: workplans.officerEmail,
+        workDate: workplans.workDate,
+        source: workplans.source,
+        fileUrl: workplans.fileUrl,
+      })
+      .from(workplans)
+      .where(like(workplans.workDate, `${month}-%`));
+
+    const existingByOfficerDate = new Map<string, { id: string; source: string | null; fileUrl: string | null }>();
+    for (const row of existingMonthRows) {
+      const emailLow = (row.officerEmail || "").trim().toLowerCase();
+      if (!targetEmailSet.has(emailLow)) continue;
+      if (row.source === "Builder" && !row.fileUrl) {
+        await db.delete(workplans).where(eq(workplans.id, row.id));
+      } else if (row.workDate) {
+        existingByOfficerDate.set(`${emailLow}:${row.workDate}`, {
+          id: row.id,
+          source: row.source,
+          fileUrl: row.fileUrl,
+        });
+      }
+    }
+
+    // Write generated schedule for HOD + selected QUASO team members (applying any member exception + reason)
+    let savedEntries = 0;
+    let exceptionCount = 0;
+    for (const member of targetOfficers) {
+      const memberEmailLow = member.email.trim().toLowerCase();
+      for (const g of generatedRows) {
+        const matchedRule = findMatchingMemberRule(memberEmailLow, g.workDate, g.campus, activeRules);
+        const applied = matchedRule
+          ? applyMemberRuleToSlot(g.campus, matchedRule)
+          : {
+              location: g.location,
+              campus: g.campus,
+              sectionVisited: g.sectionVisited,
+              focusNotes: g.focusNotes,
+            };
+        if (matchedRule) exceptionCount++;
+
+        const existing = existingByOfficerDate.get(`${memberEmailLow}:${g.workDate}`);
+        const id = existing?.id || crypto.randomUUID();
+        const values = {
+          officerName: member.name,
+          officerEmail: member.email,
+          section: member.section || "Department",
+          workDate: g.workDate,
+          dayName: g.dayName,
+          location: applied.location,
+          campus: applied.campus,
+          sectionVisited: applied.sectionVisited,
+          focusNotes: applied.focusNotes,
+          source: "Builder",
+          updatedAt: nowIso,
+          rowHash: `app:wp:${id}:${nowIso}`,
+          sourceSheet: "App",
+          importedAt: nowIso,
+        };
+        if (existing) {
+          await db.update(workplans).set(values).where(eq(workplans.id, id));
+        } else {
+          await db.insert(workplans).values({ id, ...values });
+        }
+        savedEntries++;
       }
     }
 
@@ -674,13 +942,22 @@ export async function POST(request: NextRequest) {
       action: "workplan_month_generated",
       entityType: "workplan",
       entityId: month,
-      newValue: { generatedDays: generatedRows.length },
+      newValue: {
+        generatedDays: generatedRows.length,
+        savedEntries,
+        teamMembers: targetOfficers.map((o) => o.name),
+        exceptionsApplied: exceptionCount,
+      },
     });
 
     return NextResponse.json({
       ok: true,
       generatedDays: generatedRows.length,
-      message: `Generated ${generatedRows.length} scheduled school days for ${month}.`,
+      teamCount: targetOfficers.length,
+      exceptionsApplied: exceptionCount,
+      message: `Generated ${generatedRows.length} school day(s) across ${targetOfficers.length} QA team member(s) for ${month}${
+        exceptionCount > 0 ? ` (${exceptionCount} member exception(s) applied with reasons)` : ""
+      }. Data Analyst workplans kept separate.`,
     });
   }
 
@@ -698,14 +975,29 @@ export async function POST(request: NextRequest) {
     }
     const { month, includeManual } = parsed.data;
 
-    const existingRows = await db
-      .select({ id: workplans.id, source: workplans.source, fileUrl: workplans.fileUrl })
-      .from(workplans)
-      .where(like(workplans.workDate, `${month}-%`));
+    const [existingRows, analystRows] = await Promise.all([
+      db
+        .select({
+          id: workplans.id,
+          officerEmail: workplans.officerEmail,
+          source: workplans.source,
+          fileUrl: workplans.fileUrl,
+        })
+        .from(workplans)
+        .where(like(workplans.workDate, `${month}-%`)),
+      db
+        .select({ email: users.email })
+        .from(users)
+        .where(eq(users.role, "Data Analyst")),
+    ]);
+
+    const analystEmails = new Set(analystRows.map((a) => a.email.trim().toLowerCase()));
 
     const targetIds = existingRows
       .filter((r) => {
         if (r.fileUrl) return false; // Always preserve uploaded document rows
+        const emailLow = (r.officerEmail || "").trim().toLowerCase();
+        if (emailLow && analystEmails.has(emailLow)) return false; // Data Analyst prepares his own schedule
         if (includeManual) return true;
         return r.source === "Builder";
       })
