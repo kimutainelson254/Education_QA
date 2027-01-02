@@ -135,12 +135,12 @@ export function WorkplansWorkspace() {
   const [ruleOfficerEmail, setRuleOfficerEmail] = useState("");
   const [ruleScope, setRuleScope] = useState<"always" | "month">("always");
   const [ruleWhenMode, setRuleWhenMode] = useState<"campus" | "dates">("campus");
-  const [ruleCampus, setRuleCampus] = useState("");
+  const [ruleCampuses, setRuleCampuses] = useState<string[]>([]);
   const [ruleStartDate, setRuleStartDate] = useState("");
   const [ruleEndDate, setRuleEndDate] = useState("");
-  const [ruleAltAction, setRuleAltAction] = useState<"main_office" | "off_visit" | "other_campus">(
-    "main_office"
-  );
+  const [ruleAltAction, setRuleAltAction] = useState<
+    "auto_campus" | "main_office" | "off_visit" | "other_campus"
+  >("auto_campus");
   const [ruleAltCampus, setRuleAltCampus] = useState("");
   const [ruleReason, setRuleReason] = useState("");
   const [builderFeedback, setBuilderFeedback] = useState("");
@@ -218,9 +218,6 @@ export function WorkplansWorkspace() {
         setOfficers(nextOfficers);
         const nextCampuses = json.campuses || [];
         setCampuses(nextCampuses);
-        if (!ruleCampus && nextCampuses.length > 0) {
-          setRuleCampus(nextCampuses[0].name);
-        }
         const teamCandidates = nextOfficers.filter(
           (o) => (o.role === "HOD" || o.role === "QUASO") && Boolean(o.email)
         );
@@ -248,7 +245,7 @@ export function WorkplansWorkspace() {
         setLoading(false);
       }
     },
-    [editDate, uploadDate, buildMonth, editOfficerEmail, ruleCampus, ruleOfficerEmail]
+    [editDate, uploadDate, buildMonth, editOfficerEmail, ruleOfficerEmail]
   );
 
   const loadMonthBuilderState = useCallback(async (targetMonth: string) => {
@@ -443,7 +440,7 @@ export function WorkplansWorkspace() {
   function buildPendingRuleIfValid(): WorkplanMemberRule | null {
     const targetOfficer = officers.find((o) => o.email === ruleOfficerEmail);
     if (!targetOfficer || !ruleReason.trim()) return null;
-    if (ruleWhenMode === "campus" && !ruleCampus) return null;
+    if (ruleWhenMode === "campus" && ruleCampuses.length === 0) return null;
     if (ruleWhenMode === "dates" && (!ruleStartDate || !ruleEndDate)) return null;
     if (ruleAltAction === "other_campus" && !ruleAltCampus) return null;
     return {
@@ -452,7 +449,8 @@ export function WorkplansWorkspace() {
       officerName: targetOfficer.name,
       scope: ruleWhenMode === "dates" ? "month" : ruleScope,
       month: (ruleWhenMode === "dates" || ruleScope === "month") ? (buildMonth || month) : undefined,
-      campus: ruleWhenMode === "campus" ? ruleCampus : undefined,
+      campus: ruleWhenMode === "campus" ? ruleCampuses[0] : undefined,
+      campuses: ruleWhenMode === "campus" ? ruleCampuses : undefined,
       startDate: ruleWhenMode === "dates" ? ruleStartDate : undefined,
       endDate: ruleWhenMode === "dates" ? ruleEndDate : undefined,
       alternativeAction: ruleAltAction,
@@ -467,8 +465,8 @@ export function WorkplansWorkspace() {
       setErrorMsg("Select a QA team member first.");
       return;
     }
-    if (ruleWhenMode === "campus" && !ruleCampus) {
-      setErrorMsg("Select the campus this exception applies to.");
+    if (ruleWhenMode === "campus" && ruleCampuses.length === 0) {
+      setErrorMsg("Select one or more campuses this member should not visit.");
       return;
     }
     if (ruleWhenMode === "dates" && (!ruleStartDate || !ruleEndDate)) {
@@ -486,6 +484,7 @@ export function WorkplansWorkspace() {
     const created = buildPendingRuleIfValid();
     if (!created) return;
     setMemberRules((prev) => [...prev, created]);
+    setRuleCampuses([]);
     setRuleReason("");
     setBuilderFeedback(`Added exception for ${created.officerName} (click Generate to apply).`);
   }
@@ -507,6 +506,7 @@ export function WorkplansWorkspace() {
       }
       if (pendingRule) {
         setMemberRules(rulesToSend);
+        setRuleCampuses([]);
         setRuleReason("");
       }
 
@@ -1693,7 +1693,7 @@ export function WorkplansWorkspace() {
                       <span>When a member does not visit a campus with the team</span>
                     </div>
                     <p className="text-[11px] text-[#55536B]">
-                      Exclude a member from a campus visit (always or for specific dates). Their status and reason will appear directly on the workplan calendar.
+                      Pick one or more campuses a member does not visit (always or for specific dates). By default they are automatically placed at another open campus, with the reason written on the calendar.
                     </p>
                     <div className="grid gap-2 sm:grid-cols-2">
                       <label className="space-y-1">
@@ -1728,67 +1728,105 @@ export function WorkplansWorkspace() {
                           }}
                           className="w-full rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-1.5"
                         >
-                          <option value="always">Always when team visits campus</option>
-                          <option value="month">This month when team visits campus</option>
+                          <option value="always">Always when team visits selected campus(es)</option>
+                          <option value="month">This month when team visits selected campus(es)</option>
                           <option value="dates">Specific dates in this month</option>
                         </select>
                       </label>
 
-                      {ruleWhenMode === "campus" ? (
-                        <label className="space-y-1">
-                          <span className="text-[11px] text-[#55536B]">Campus not visited</span>
-                          <select
-                            value={ruleCampus}
-                            onChange={(e) => setRuleCampus(e.target.value)}
-                            className="w-full rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-1.5"
-                          >
-                            {campuses.map((c) => (
-                              <option key={c.name} value={c.name}>
-                                {c.name}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      ) : (
-                        <div className="grid grid-cols-2 gap-2">
-                          <label className="space-y-1">
-                            <span className="text-[11px] text-[#55536B]">From</span>
-                            <input
-                              type="date"
-                              value={ruleStartDate}
-                              onChange={(e) => setRuleStartDate(e.target.value)}
-                              className="w-full rounded-xl border border-[#D4D6E4] bg-white px-2 py-1.5"
-                            />
-                          </label>
-                          <label className="space-y-1">
-                            <span className="text-[11px] text-[#55536B]">To</span>
-                            <input
-                              type="date"
-                              value={ruleEndDate}
-                              onChange={(e) => setRuleEndDate(e.target.value)}
-                              className="w-full rounded-xl border border-[#D4D6E4] bg-white px-2 py-1.5"
-                            />
-                          </label>
-                        </div>
-                      )}
-
-                      <label className="space-y-1">
-                        <span className="text-[11px] text-[#55536B]">Place them at</span>
+                      <label className="space-y-1 sm:col-span-2">
+                        <span className="text-[11px] text-[#55536B]">Instead place them at</span>
                         <select
                           value={ruleAltAction}
                           onChange={(e) =>
                             setRuleAltAction(
-                              e.target.value as "main_office" | "off_visit" | "other_campus"
+                              e.target.value as
+                                | "auto_campus"
+                                | "main_office"
+                                | "off_visit"
+                                | "other_campus"
                             )
                           }
                           className="w-full rounded-xl border border-[#D4D6E4] bg-white px-2.5 py-1.5"
                         >
+                          <option value="auto_campus">
+                            Auto-place at another open campus (Recommended)
+                          </option>
+                          <option value="other_campus">Choose a specific campus</option>
                           <option value="main_office">Main Office (Admin / Work)</option>
                           <option value="off_visit">Not Visiting (Off / Leave)</option>
-                          <option value="other_campus">Visit another campus</option>
                         </select>
                       </label>
                     </div>
+
+                    {ruleWhenMode === "campus" ? (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-[#55536B]">
+                            Campuses not visited ({ruleCampuses.length} selected)
+                          </span>
+                          {ruleCampuses.length > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => setRuleCampuses([])}
+                              className="text-[11px] font-semibold text-[#1B1361] underline"
+                            >
+                              Clear selection
+                            </button>
+                          ) : null}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto rounded-xl border border-[#E4E6F0] bg-white p-2">
+                          {campuses.map((c) => {
+                            const selected = ruleCampuses.includes(c.name);
+                            return (
+                              <label
+                                key={c.name}
+                                className={`flex items-center gap-2 rounded-lg px-2 py-1 text-[11px] cursor-pointer ${
+                                  selected
+                                    ? "bg-[#FDF3E1] font-semibold text-[#8A5300]"
+                                    : "text-[#18153A] hover:bg-[#FAFBFD]"
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={selected}
+                                  onChange={(e) =>
+                                    setRuleCampuses((prev) =>
+                                      e.target.checked
+                                        ? Array.from(new Set([...prev, c.name]))
+                                        : prev.filter((item) => item !== c.name)
+                                    )
+                                  }
+                                  className="h-3.5 w-3.5 accent-[#8A5300]"
+                                />
+                                <span className="truncate">{c.name}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="space-y-1">
+                          <span className="text-[11px] text-[#55536B]">From</span>
+                          <input
+                            type="date"
+                            value={ruleStartDate}
+                            onChange={(e) => setRuleStartDate(e.target.value)}
+                            className="w-full rounded-xl border border-[#D4D6E4] bg-white px-2 py-1.5"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[11px] text-[#55536B]">To</span>
+                          <input
+                            type="date"
+                            value={ruleEndDate}
+                            onChange={(e) => setRuleEndDate(e.target.value)}
+                            className="w-full rounded-xl border border-[#D4D6E4] bg-white px-2 py-1.5"
+                          />
+                        </label>
+                      </div>
+                    )}
 
                     {ruleAltAction === "other_campus" ? (
                       <label className="block space-y-1">
@@ -1827,37 +1865,45 @@ export function WorkplansWorkspace() {
 
                     {memberRules.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5 pt-1">
-                        {memberRules.map((r) => (
-                          <span
-                            key={r.id}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-[#F3D9A6] bg-white px-3 py-1 text-[11px]"
-                          >
-                            <span className="rounded bg-[#FDF3E1] px-1.5 py-0.5 text-[10px] font-bold text-[#8A5300]">
-                              {r.scope === "always" ? "Always" : "This month"}
-                            </span>
-                            <span className="font-semibold text-[#18153A]">{r.officerName}:</span>
-                            <span>
-                              {r.campus || `${formatDateDMY(r.startDate)} – ${formatDateDMY(r.endDate)}`}{" "}
-                              →{" "}
-                              {r.alternativeAction === "main_office"
+                        {memberRules.map((r) => {
+                          const targetList =
+                            r.campuses && r.campuses.length > 0
+                              ? r.campuses.join(", ")
+                              : r.campus ||
+                                `${formatDateDMY(r.startDate)} – ${formatDateDMY(r.endDate)}`;
+                          const destLabel =
+                            r.alternativeAction === "auto_campus"
+                              ? "Auto-placed at another campus"
+                              : r.alternativeAction === "main_office"
                                 ? "Main Office"
                                 : r.alternativeAction === "off_visit"
                                   ? "Not Visiting"
-                                  : r.alternativeCampus}{" "}
-                              ({r.reason})
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`Remove exception for ${r.officerName}`}
-                              onClick={() =>
-                                setMemberRules((prev) => prev.filter((item) => item.id !== r.id))
-                              }
-                              className="text-[#B42318] font-bold hover:opacity-75"
+                                  : r.alternativeCampus;
+                          return (
+                            <span
+                              key={r.id}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-[#F3D9A6] bg-white px-3 py-1 text-[11px]"
                             >
-                              ×
-                            </button>
-                          </span>
-                        ))}
+                              <span className="rounded bg-[#FDF3E1] px-1.5 py-0.5 text-[10px] font-bold text-[#8A5300]">
+                                {r.scope === "always" ? "Always" : "This month"}
+                              </span>
+                              <span className="font-semibold text-[#18153A]">{r.officerName}:</span>
+                              <span>
+                                {targetList} → {destLabel} ({r.reason})
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`Remove exception for ${r.officerName}`}
+                                onClick={() =>
+                                  setMemberRules((prev) => prev.filter((item) => item.id !== r.id))
+                                }
+                                className="text-[#B42318] font-bold hover:opacity-75"
+                              >
+                                ×
+                              </button>
+                            </span>
+                          );
+                        })}
                       </div>
                     ) : null}
                   </div>

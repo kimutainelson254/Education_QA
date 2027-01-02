@@ -88,9 +88,10 @@ const MemberRuleSchema = z.object({
   scope: z.enum(["always", "month"]),
   month: z.string().regex(/^\d{4}-\d{2}$/).optional(),
   campus: z.string().trim().optional(),
+  campuses: z.array(z.string().trim().min(1)).optional(),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  alternativeAction: z.enum(["main_office", "off_visit", "other_campus"]),
+  alternativeAction: z.enum(["auto_campus", "main_office", "off_visit", "other_campus"]),
   alternativeCampus: z.string().trim().optional(),
   reason: z.string().trim().min(1).max(200),
 });
@@ -128,6 +129,35 @@ const ROLE_ORDER: Record<string, number> = {
   "Data Analyst": 2,
 };
 
+function ruleCampusesList(r: WorkplanMemberRule): string[] {
+  const out = new Set<string>();
+  for (const c of r.campuses || []) {
+    const clean = c.trim();
+    if (clean) out.add(clean);
+  }
+  if (r.campus?.trim()) out.add(r.campus.trim());
+  return Array.from(out);
+}
+
+function collectExcludedCampusesForMember(
+  officerEmail: string,
+  workDate: string,
+  rules: WorkplanMemberRule[]
+): Set<string> {
+  const emailLow = officerEmail.trim().toLowerCase();
+  const excluded = new Set<string>();
+  for (const r of rules) {
+    if (r.officerEmail.trim().toLowerCase() !== emailLow) continue;
+    if (r.startDate && r.endDate) {
+      if (workDate < r.startDate || workDate > r.endDate) continue;
+    }
+    for (const c of ruleCampusesList(r)) {
+      excluded.add(c.toLowerCase());
+    }
+  }
+  return excluded;
+}
+
 function findMatchingMemberRule(
   officerEmail: string,
   workDate: string,
@@ -135,12 +165,14 @@ function findMatchingMemberRule(
   rules: WorkplanMemberRule[]
 ): WorkplanMemberRule | null {
   const emailLow = officerEmail.trim().toLowerCase();
-  const isMainOffice = teamCampus.trim().toLowerCase() === "main office";
+  const teamLow = teamCampus.trim().toLowerCase();
+  const isMainOffice = teamLow === "main office";
   // Prefer specific date-range exceptions before standing campus rules
   for (const r of rules) {
     if (r.officerEmail.trim().toLowerCase() !== emailLow) continue;
     if (r.startDate && r.endDate && workDate >= r.startDate && workDate <= r.endDate) {
-      if (!r.campus || (!isMainOffice && r.campus === teamCampus)) {
+      const list = ruleCampusesList(r).map((c) => c.toLowerCase());
+      if (list.length === 0 || (!isMainOffice && list.includes(teamLow))) {
         return r;
       }
     }
@@ -149,7 +181,8 @@ function findMatchingMemberRule(
     for (const r of rules) {
       if (r.officerEmail.trim().toLowerCase() !== emailLow) continue;
       if (r.startDate || r.endDate) continue;
-      if (r.campus && r.campus === teamCampus) {
+      const list = ruleCampusesList(r).map((c) => c.toLowerCase());
+      if (list.includes(teamLow)) {
         return r;
       }
     }
@@ -157,11 +190,77 @@ function findMatchingMemberRule(
   return null;
 }
 
+function buildAllCandidateSlots(
+  settingsCampuses: Array<{ name: string; sections: string[] }>
+): Array<{ loc: string; campus: string; section: string }> {
+  const slots: Array<{ loc: string; campus: string; section: string }> = [];
+  const seen = new Set<string>();
+  const pushSlot = (loc: string, campus: string, section: string) => {
+    const key = `${campus.toLowerCase()}|${section.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    slots.push({ loc, campus, section });
+  };
+  for (const L of WP_LOCATIONS) {
+    for (const s of L.slots) pushSlot(L.loc, s.campus, s.section);
+  }
+  for (const a of WP_ALT) pushSlot(a.loc, a.campus, a.section);
+  for (const c of settingsCampuses) {
+    pushSlot(c.name, c.name, c.sections[0] || "Primary");
+  }
+  return slots;
+}
+
 function applyMemberRuleToSlot(
   teamCampus: string,
-  rule: WorkplanMemberRule
-): { location: string; campus: string; sectionVisited: string; focusNotes: string } {
+  rule: WorkplanMemberRule,
+  autoCtx?: {
+    officerEmail: string;
+    workDate: string;
+    rules: WorkplanMemberRule[];
+    allSlots: Array<{ loc: string; campus: string; section: string }>;
+    closedSections: Set<string>;
+    cursor: number;
+    prevAutoCampus?: string;
+    noObsDay?: boolean;
+  }
+): { location: string; campus: string; sectionVisited: string; focusNotes: string; pickedAutoCampus?: string } {
   const reason = rule.reason.trim();
+  if (rule.alternativeAction === "auto_campus" && autoCtx) {
+    const teamLow = teamCampus.trim().toLowerCase();
+    const excluded = collectExcludedCampusesForMember(
+      autoCtx.officerEmail,
+      autoCtx.workDate,
+      autoCtx.rules
+    );
+    const eligible = autoCtx.allSlots.filter((slot) => {
+      const cLow = slot.campus.trim().toLowerCase();
+      if (cLow === teamLow || cLow === "main office") return false;
+      if (excluded.has(cLow)) return false;
+      const sec = normalizeCalendarSection(slot.section);
+      if (sec && autoCtx.closedSections.has(sec)) return false;
+      return true;
+    });
+    if (eligible.length > 0) {
+      let pool = eligible;
+      if (autoCtx.prevAutoCampus && eligible.length > 1) {
+        const filtered = eligible.filter(
+          (s) => s.campus.toLowerCase() !== autoCtx.prevAutoCampus!.toLowerCase()
+        );
+        if (filtered.length > 0) pool = filtered;
+      }
+      const chosen = pool[autoCtx.cursor % pool.length];
+      return {
+        location: chosen.loc,
+        campus: chosen.campus,
+        sectionVisited: chosen.section,
+        focusNotes: `Separate visit (not joining ${teamCampus}): ${reason}${
+          autoCtx.noObsDay ? " (No lesson observations scheduled)" : ""
+        }`,
+        pickedAutoCampus: chosen.campus,
+      };
+    }
+  }
   if (rule.alternativeAction === "off_visit") {
     return {
       location: "Not Visiting",
@@ -554,11 +653,22 @@ export async function POST(request: NextRequest) {
       }
       const dow = dayOfWeekUtc(d.workDate);
       const isMainOffice = d.campus.trim().toLowerCase() === "main office";
+      const allSlots = buildAllCandidateSlots(settings.campuses);
+      const dayBd = getSectionHolidayBreakdown(d.workDate, settings.academic_calendar);
+      const closedSet = new Set<string>(dayBd.closedSections);
+      let autoCursor = 0;
       let updatedCount = 0;
       for (const member of teamMembers) {
         const matchedRule = findMatchingMemberRule(member.email, d.workDate, d.campus, activeRules);
         const resolved = matchedRule
-          ? applyMemberRuleToSlot(d.campus, matchedRule)
+          ? applyMemberRuleToSlot(d.campus, matchedRule, {
+              officerEmail: member.email,
+              workDate: d.workDate,
+              rules: activeRules,
+              allSlots,
+              closedSections: closedSet,
+              cursor: autoCursor++,
+            })
           : {
               location: d.location,
               campus: d.campus,
@@ -892,20 +1002,44 @@ export async function POST(request: NextRequest) {
     }
 
     // Write generated schedule for HOD + selected QUASO team members (applying any member exception + reason)
+    const allSlots = buildAllCandidateSlots(settings.campuses);
     let savedEntries = 0;
     let exceptionCount = 0;
-    for (const member of targetOfficers) {
+    for (let mi = 0; mi < targetOfficers.length; mi++) {
+      const member = targetOfficers[mi];
       const memberEmailLow = member.email.trim().toLowerCase();
+      let autoCursor = mi;
+      let prevAutoCampus = "";
       for (const g of generatedRows) {
         const matchedRule = findMatchingMemberRule(memberEmailLow, g.workDate, g.campus, activeRules);
+        const dayBd = getSectionHolidayBreakdown(g.workDate, cal, activities);
+        const act = activities.find((a) => g.workDate >= a.startDate && g.workDate <= a.endDate);
+        const noObsDay = Boolean(
+          act &&
+            (act.activityType === "no_obs_campus" ||
+              act.activityType === "no_obs_office" ||
+              act.activityType === "revision" ||
+              act.activityType === "mid_exams" ||
+              act.activityType === "end_exams")
+        );
         const applied = matchedRule
-          ? applyMemberRuleToSlot(g.campus, matchedRule)
+          ? applyMemberRuleToSlot(g.campus, matchedRule, {
+              officerEmail: memberEmailLow,
+              workDate: g.workDate,
+              rules: activeRules,
+              allSlots,
+              closedSections: new Set<string>(dayBd.closedSections),
+              cursor: autoCursor++,
+              prevAutoCampus,
+              noObsDay,
+            })
           : {
               location: g.location,
               campus: g.campus,
               sectionVisited: g.sectionVisited,
               focusNotes: g.focusNotes,
             };
+        if (applied.pickedAutoCampus) prevAutoCampus = applied.pickedAutoCampus;
         if (matchedRule) exceptionCount++;
 
         const existing = existingByOfficerDate.get(`${memberEmailLow}:${g.workDate}`);

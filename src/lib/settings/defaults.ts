@@ -206,9 +206,10 @@ export interface WorkplanMemberRule {
   scope: "always" | "month";
   month?: string;
   campus?: string;
+  campuses?: string[];
   startDate?: string;
   endDate?: string;
-  alternativeAction: "main_office" | "off_visit" | "other_campus";
+  alternativeAction: "auto_campus" | "main_office" | "off_visit" | "other_campus";
   alternativeCampus?: string;
   reason: string;
 }
