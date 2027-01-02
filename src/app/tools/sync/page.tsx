@@ -26,7 +26,7 @@ export default async function SyncToolsPage() {
               Google Sheet Sync &amp; Diagnostics
             </h1>
             <p className="text-sm text-[#55536B]">
-              One-way read-only sync runs every 15 minutes from the live QA Google Sheet into D1 during the parallel run.
+              Automatic 15-minute Sheet sync is turned off after cutover to the new dashboard. Manual read-only checks and database backups remain available here.
             </p>
           </div>
           <Phase1Console user={user} />

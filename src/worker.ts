@@ -86,13 +86,7 @@ const worker = {
   },
 
   async scheduled(controller: ScheduledController, env: QuasoEnv, _ctx: ExecutionContext): Promise<void> {
-    if (controller.cron === "*/15 * * * *" && env.GOOGLE_SA_KEY) {
-      await env.JOBS.send({
-        type: "sync_sheets",
-        triggeredBy: "cron",
-        createdAt: new Date().toISOString(),
-      });
-    }
+    // Legacy Google Sheet 15-minute auto-sync is turned off after full cutover to the dashboard.
     if (controller.cron === "*/15 * * * *" || controller.cron === "0 * * * *" || controller.cron === "0 6 * * *") {
       await env.JOBS.send({
         type: "evaluate_reminders",
